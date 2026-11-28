@@ -68,24 +68,27 @@
 
 ## 5. Tình trạng Mới nhất & Ngữ cảnh Hiện tại
 
-- **Giai đoạn hiện tại:** Hoàn tất **Milestone 1 (`zgo-core`)** (**Milestone 1 DONE** → sẵn sàng **Milestone 2: `zgo-tsf` COM TSF DLL + IPC**).
+- **Giai đoạn hiện tại:** Hoàn tất **Milestone 2 (`zgo-tsf` COM TSF DLL + IPC)** (**Milestone 1 & Milestone 2 DONE** → sẵn sàng **Milestone 3: Dịch thuật lai `zgo-translate` & Host Daemon `zgo-host`**).
 - **Trạng thái các thành phần:**
   - Đã bật `.github/workflows/ci.yml` và lưu token GitHub (scope `repo, workflow`) bảo mật ngoài workspace (`~/.config/zgo/git-credentials`, `chmod 600`).
-  - Đã hoàn thiện `crates/zgo-core`:
-    - `keys.rs`: `LogicalKey` + ánh xạ PS/2 Set 1 Windows ScanCode (`from_windows_scancode`, hỗ trợ QWERTY/QWERTZ/AZERTY).
-    - `types.rs` / `data.rs` / `buffer.rs`: bitmask 32-bit, bảng mã/phím, `TypingBuffer` stack-allocated 32 phần tử & `TypingHistory`.
-    - `vowel.rs` / `english.rs` / `dictionary.rs`: `VowelSequenceValidator`, `phf_set!` dò tiếng Anh siêu tốc, nhúng tĩnh FST `vi_daumoi.fst` (14 KB) & `vi_daucu.fst` (15 KB) qua `build.rs` (tương thích AppContainer).
-    - `macro_engine.rs` / `convert_tool.rs`: gõ tắt Macro (`auto_caps_macro`, import/export chuẩn OpenKey/XKey) và chuyển đổi hai chiều đủ 5 bảng mã (`Unicode`, `UnicodeCompound`, `Tcvn3`, `VniWindows`, `Cp1258`) + bỏ dấu/đổi hoa-thường.
-    - `engine/` + `session.rs`: `VNEngine` (Telex, VNI, SimpleTelex1/2, Adaptive, QuickTelex/Consonant, Undo, EarlyLiteralGuard) và `InputSession::peek(&self)` dry-run bất biến cho `ITfKeyEventSink::OnTestKeyDown`.
-  - **Kết quả kiểm thử & benchmark thực tế sau bản sửa cuối:**
-    - `cargo test --workspace`: **12/12 tests PASS** (`zgo-core` lib 1/1, `engine_features` 8/8, `corpus_regression` 1/1, `zgo-translate` 1/1, `zgo-tsf` 1/1).
-    - **Corpus `telex_test_suite.csv` (8.046 cases):** `transform` **401/401** *(floor 400)*, `keep_as_typed` **359/362** *(floor 355)*, `restore_raw` **6203/7217** *(floor 3776)*, `cancel_keep_composed` **66/66** *(floor 66)*.
-    - **Hiệu năng `--release` (`keystroke_perf`):** `20,000 x "truowngf "` trong `48.708 ms` → **`0.271 µs/keystroke`** *(đạt sâu dưới ngưỡng `1.5 µs/keystroke`)*; `session_peek_dry_run` **`1.864 µs`**.
-    - **Biên dịch chéo Windows MSVC (`cargo-xwin` + `rust-lld`):** Pass cả 3 DLL `zgo_tsf.dll` release (`x64`: **103 KB**, `x86`: **92 KB**, `ARM64`: **102 KB**) và 2 `zgo-host.exe` (`x64`, `ARM64`).
-- **Nhiệm vụ tiếp theo (Milestone 2 — `zgo-tsf` COM TSF DLL + IPC):**
-  1. Thiết kế & triển khai COM In-Process Server (`DllGetClassObject`, `ITfTextInputProcessorEx`, `ITfKeyEventSink`, `ITfCompositionSink`) thuần Win32/Rust trong `crates/zgo-tsf`.
-  2. Ánh xạ `OnTestKeyDown` → `InputSession::peek` và `OnKeyDown` → `InputSession::handle` + `ITfComposition`.
-  3. Thiết lập kênh cấu hình Named Pipe / shared memory an toàn cho AppContainer `S-1-15-2-1`.
+  - Đã hoàn thiện `crates/zgo-core` (Milestone 1 — corpus `transform` **401/401**, `keep_as_typed` **359/362**, `restore_raw` **6203/7217**, `cancel_keep_composed` **66/66**; `--release` latency **`0.271 µs/keystroke`**).
+  - Đã hoàn thiện `crates/zgo-tsf` (Milestone 2):
+    - `guids.rs`: Bộ GUID cố định cho `CLSID_ZGO_TEXT_SERVICE`, `GUID_ZGO_PROFILE_VI` (`LANGID 0x042A`), `GUID_ZGO_DISPLAY_ATTRIBUTE_INPUT`, `GUID_ZGO_PRESERVED_KEY_TOGGLE` (`Ctrl+Shift+V`), `GUID_ZGO_PRESERVED_KEY_TRANSLATE` (`Ctrl+Alt+T`).
+    - `ipc.rs` + `win/ipc_win.rs`: Shared Memory 64 KB (`Local\zGo_Config_Shm_v1`) bảo vệ bằng seqlock + CRC32 (đọc `O(1)` theo `generation`) và Named Pipe (`\\.\pipe\zGo_Control_Pipe_v1`) với ACL tương thích AppContainer `S-1-15-2-1`.
+    - `router.rs`: Chuẩn hóa ScanCode PS/2 Set 1 (`RawWinKeyEvent`), `TsfSessionController` tách `on_test_key_down(&self)` dry-run bất biến và `on_key_down(&mut self)` hỗ trợ song song **Composition Underline** & **Direct Commit** (tính chính xác độ dài UTF-16 code units).
+    - `win/`: COM In-Proc Server (`DllMain`, `DllGetClassObject`, `DllCanUnloadNow`, `DllRegisterServer`, `DllUnregisterServer`, `ZgoClassFactory`, `ZgoTextService` với đủ `ITfTextInputProcessorEx`, `ITfThreadMgrEventSink`, `ITfKeyEventSink`, `ITfCompositionSink`, `ITfTextEditSink`, `ITfDisplayAttributeProvider`, `ZgoEditSession` có fallback `TF_ES_SYNC` → `TF_ES_ASYNCDONTCARE`, kiểm tra `GUID_COMPARTMENT_KEYBOARD_DISABLED` / `TS_SS_NOHIDDENTEXT`).
+    - `zgo_tsf.def` + `build.rs` + `scripts/windows/{register,unregister}-zgo-tsf.ps1`: Export không trang trí tên trên cả `x86` (`i686`), `x64`, `ARM64` và cấp ACL `ALL APPLICATION PACKAGES` (`*S-1-15-2-1:RX`) cho thư mục cài đặt.
+  - **Kết quả kiểm chứng Milestone 2 sau bản sửa cuối:**
+    - `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings` và `cargo xwin clippy -p zgo-tsf --target x86_64-pc-windows-msvc -- -D warnings`: **PASS (0 warnings)**.
+    - `cargo test --workspace`: **19/19 tests PASS** (`zgo-core` 10 tests, `zgo-translate` 1 test, `zgo-tsf` 1 unit + 7 controller/IPC tests).
+    - **Biên dịch chéo Windows MSVC & kiểm tra PE 3 kiến trúc (`zgo_tsf.dll` `--release`):**
+      - `x86_64-pc-windows-msvc`: **432.640 bytes (423 KB)**
+      - `i686-pc-windows-msvc`: **394.752 bytes (386 KB)**
+      - `aarch64-pc-windows-msvc`: **405.504 bytes (396 KB)**
+      - Cả 3 DLL đều export chính xác `DllCanUnloadNow`, `DllGetClassObject`, `DllRegisterServer`, `DllUnregisterServer` (không bị `@N` decoration trên 32-bit `i686`) và hoàn toàn không import `winhttp`/`ws2_32`/`wininet`/`webview2`/`crypt32`.
+- **Nhiệm vụ tiếp theo (Milestone 3 — `zgo-translate` + `zgo-host`):**
+  1. Triển khai 3 provider Free Web (Google / Tencent TranSmart / Volcano) + 3 provider BYOK (Groq / OpenAI-Compatible / Gemini) + LRU cache trong `crates/zgo-translate`.
+  2. Xây dựng `zgo-host.exe`: tray app, Named Pipe server + Shared Memory writer (`SDDL` `S-1-15-2-1`), DPAPI key vault, UIA/`GetClipboardSequenceNumber()` capture, Floating Overlay `WS_EX_NOACTIVATE`.
 
 ---
 
@@ -95,4 +98,5 @@
 | :--- | :--- | :--- | :--- | :--- |
 | 2026-11-28 | `initial-setup` | Khởi tạo dự án **zGo**, debug `cargo-xwin` (`x86` SDK), `clippy` & GitHub `workflow` scope | Bổ sung `--xwin-arch x86_64,x86,aarch64` vào `scripts/check-windows.sh` (dùng `rust-lld`); thay manual `Default` bằng `#[derive(Default)]` cho `TsfKeyRouter`; chuyển `.github/workflows/ci.yml` sang `docs/ci/ci.yml` do token `gh` hiện tại chưa có scope `workflow`. | `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test --workspace` (3/3 pass), `./scripts/check-windows.sh` build thành công `zgo_tsf.dll` (`x64`/`x86`/`ARM64`) & `zgo-host.exe` (`x64`/`ARM64`), push `origin/main` thành công. |
 | 2026-11-28 | `686cf29` | Bảo mật token GitHub & bật CI + tải từ điển/corpus | Lưu token GitHub (scope `repo, workflow`) vào `~/.config/zgo/git-credentials` (`chmod 600`) cấu hình local git credential helper; chuyển `docs/ci/ci.yml` → `.github/workflows/ci.yml`; tải `vi-DauMoi.dic`, `vi-DauCu.dic` & `telex_test_suite.csv`. | `git push origin main` thành công kèm workflow `.github/workflows/ci.yml`. |
-| 2026-11-28 | `m1-zgo-core` | Hoàn tất **Milestone 1 (`zgo-core`)** & debug corpus regression / macro / orthography | Sửa 4 nguyên nhân gốc: (1) `process_word_break` reset `hook_state` trước khi trả về macro replacement (`"gv "` → `"giảng viên "`); (2) đồng bộ quy tắc `Dấu mới` cho `oa/oe/uy` theo `handleModernMark` và `vi-DauMoi.dic`; (3) miễn kiểm từ điển Hunspell cho chữ đơn có dấu & âm tiết mở CV có dấu mũ/móc hoặc phụ âm đầu thuần Việt (`transform` 355→399/401); (4) chuyển dấu trượt trên âm đệm `"gi"`/`"qu"` khi gõ tiếp nguyên âm (`"gisa"`→`"giá"`, `"qusy"`→`"quý"`, `transform` đạt 401/401); xử lý toàn bộ 8 cảnh báo `clippy -D warnings`. | `cargo fmt --check`, `clippy -D warnings`, `cargo test --workspace` (12/12 pass, `transform` 401/401, `keep_as_typed` 359/362, `restore_raw` 6203/7217, `cancel_keep_composed` 66/66), `--release` bench `0.271 µs/keystroke`, `./scripts/check-windows.sh` & release `zgo_tsf.dll` (`103K`/`92K`/`102K`) pass. |
+| 2026-11-28 | `02e46cd` | Hoàn tất **Milestone 1 (`zgo-core`)** & debug corpus regression / macro / orthography | Sửa 4 nguyên nhân gốc: (1) `process_word_break` reset `hook_state` trước khi trả về macro replacement (`"gv "` → `"giảng viên "`); (2) đồng bộ quy tắc `Dấu mới` cho `oa/oe/uy` theo `handleModernMark` và `vi-DauMoi.dic`; (3) miễn kiểm từ điển Hunspell cho chữ đơn có dấu & âm tiết mở CV có dấu mũ/móc hoặc phụ âm đầu thuần Việt (`transform` 355→399/401); (4) chuyển dấu trượt trên âm đệm `"gi"`/`"qu"` khi gõ tiếp nguyên âm (`"gisa"`→`"giá"`, `"qusy"`→`"quý"`, `transform` đạt 401/401); xử lý toàn bộ 8 cảnh báo `clippy -D warnings`. | `cargo fmt --check`, `clippy -D warnings`, `cargo test --workspace` (12/12 pass, `transform` 401/401, `keep_as_typed` 359/362, `restore_raw` 6203/7217, `cancel_keep_composed` 66/66), `--release` bench `0.271 µs/keystroke`, `./scripts/check-windows.sh` & release `zgo_tsf.dll` (`103K`/`92K`/`102K`) pass. |
+| 2026-11-28 | `m2-zgo-tsf` | Hoàn tất **Milestone 2 (`zgo-tsf` COM TSF DLL + IPC)** & debug `windows 0.58` feature/ABI exports | Sửa thiếu features `Win32_Storage_FileSystem`, `Win32_System_Variant`, `Win32_System_IO` và crate root `windows-core = "0.58"` cho macro `#[implement]`; dùng `TfAnchor::TF_ANCHOR_END`, `ctx.GetStatus()` trả về `TS_STATUS`, `unsafe { self.cast() }` và struct init `TF_DISPLAYATTRIBUTE` chuẩn `clippy -D warnings`; tách `OnTestKeyDown` dry-run bất biến & thêm `zgo_tsf.def` tránh `@N` stdcall decoration trên `i686`. | `cargo fmt --check`, `cargo clippy -- -D warnings` (native + Windows), `cargo test --workspace` (19/19 pass), `./scripts/check-windows.sh` & kiểm tra PE 3 kiến trúc (`423K` x64 / `386K` x86 / `396K` ARM64, đủ 4 COM exports, 0 import mạng/UI). |
