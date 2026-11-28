@@ -33,6 +33,16 @@ pub fn active_server_locks() -> u32 {
     SERVER_LOCK_COUNT.load(Ordering::Acquire)
 }
 
+pub(crate) fn saturating_dec(counter: &AtomicU32) {
+    let mut current = counter.load(Ordering::Acquire);
+    while let Some(next) = current.checked_sub(1) {
+        match counter.compare_exchange_weak(current, next, Ordering::AcqRel, Ordering::Acquire) {
+            Ok(_) => break,
+            Err(observed) => current = observed,
+        }
+    }
+}
+
 pub(crate) fn module_handle() -> HMODULE {
     HMODULE(DLL_INSTANCE.load(Ordering::Acquire) as *mut c_void)
 }

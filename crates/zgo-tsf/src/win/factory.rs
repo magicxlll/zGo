@@ -9,7 +9,7 @@ use windows::Win32::System::Com::{IClassFactory, IClassFactory_Impl};
 use windows::Win32::UI::TextServices::ITfTextInputProcessorEx;
 
 use super::text_service::ZgoTextService;
-use super::SERVER_LOCK_COUNT;
+use super::{saturating_dec, SERVER_LOCK_COUNT};
 
 #[implement(IClassFactory)]
 pub struct ZgoClassFactory;
@@ -50,8 +50,7 @@ impl IClassFactory_Impl for ZgoClassFactory_Impl {
         if flock.as_bool() {
             SERVER_LOCK_COUNT.fetch_add(1, Ordering::AcqRel);
         } else {
-            let _ = SERVER_LOCK_COUNT
-                .fetch_update(Ordering::AcqRel, Ordering::Acquire, |c| c.checked_sub(1));
+            saturating_dec(&SERVER_LOCK_COUNT);
         }
         Ok(())
     }

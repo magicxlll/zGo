@@ -1,10 +1,33 @@
-//! User-session daemon and UI host for zGo.
+//! User-session daemon and UI host executable (`zgo-host.exe`) for zGo.
 
-fn main() {
-    let providers = zgo_translate::provider_catalog();
+use zgo_translate::provider_catalog;
+
+fn print_status() {
+    let providers = provider_catalog();
     println!(
-        "zGo host scaffold v{} ({} translation providers registered)",
+        "zGo host v{} ({} translation providers registered)",
         zgo_core::version(),
         providers.len()
     );
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "--status") {
+        print_status();
+        return;
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        if let Err(err) = zgo_host::win::run_windows_host() {
+            eprintln!("zgo-host fatal error: {err}");
+            std::process::exit(1);
+        }
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        print_status();
+    }
 }

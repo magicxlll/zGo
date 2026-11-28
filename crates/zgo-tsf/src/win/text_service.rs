@@ -33,7 +33,7 @@ use crate::router::{RawWinKeyEvent, TsfEditPlan, TsfSessionController};
 use super::display_attr::{ZgoDisplayAttributeInfo, ZgoEnumDisplayAttributeInfo};
 use super::edit_session::{request_edit_session_with_fallback, CompositionSlot, ZgoEditSession};
 use super::ipc_win::{send_pipe_command, WinSharedConfigReader};
-use super::COM_OBJECT_COUNT;
+use super::{saturating_dec, COM_OBJECT_COUNT};
 
 const VK_V: u32 = 0x56;
 const VK_T: u32 = 0x54;
@@ -132,8 +132,7 @@ impl ZgoTextService {
 
 impl Drop for ZgoTextService {
     fn drop(&mut self) {
-        let _ = COM_OBJECT_COUNT
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |c| c.checked_sub(1));
+        saturating_dec(&COM_OBJECT_COUNT);
     }
 }
 
