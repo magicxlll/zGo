@@ -1,0 +1,9 @@
+[package]
+name = "zgo-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "OS-agnostic Vietnamese input engine and session core for zGo"
+
+[dependencies]
+serde = { workspace = true }

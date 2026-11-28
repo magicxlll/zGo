@@ -1,0 +1,12 @@
+[package]
+name = "zgo-tsf"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Ultra-lean Windows TSF COM In-Proc DLL (x64/x86/ARM64) for zGo"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+zgo-core = { workspace = true }

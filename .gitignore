@@ -1,0 +1,29 @@
+# Reference macOS repository (do not embed nested git repo)
+/xkey/
+
+# Build & cache artifacts
+/target/
+/.xwin-cache/
+**/*.rs.bk
+*.pdb
+*.exp
+*.lib
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# Secrets & certificates
+.env
+.env.*
+*.key
+*.pfx
+*.p12
+*.snk
+*.pem
+logs/
+*.log

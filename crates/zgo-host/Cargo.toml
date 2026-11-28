@@ -1,0 +1,10 @@
+[package]
+name = "zgo-host"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "User-session host daemon, UIA capture, overlay, and settings host for zGo"
+
+[dependencies]
+zgo-core = { workspace = true }
+zgo-translate = { workspace = true }

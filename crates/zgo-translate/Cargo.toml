@@ -1,0 +1,10 @@
+[package]
+name = "zgo-translate"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Hybrid translation layer (Free Web + BYOK Groq/OpenAI/Gemini) for zGo"
+
+[dependencies]
+serde = { workspace = true }
+thiserror = { workspace = true }
