@@ -1,8 +1,10 @@
 //! Windows runtime orchestrator for `zgo-host.exe`.
 
 mod dpapi;
+mod focus_watcher;
 mod ipc_server;
 mod overlay;
+mod settings_ui;
 mod tray;
 mod uia_capture;
 
@@ -27,10 +29,13 @@ use crate::overlay_model::OverlayState;
 use crate::vault::KeyVault;
 
 use dpapi::DpapiCrypto;
+use focus_watcher::ForegroundFocusWatcher;
 use ipc_server::{run_pipe_server_loop, WinShmPublisher};
 use overlay::{primary_work_area, FloatingOverlay};
+use settings_ui::{close_settings_window, show_settings_window};
 use tray::{
-    TrayIcon, CMD_EXIT, CMD_SWITCH_METHOD, CMD_TOGGLE_VN, CMD_TRANSLATE_NOW, WM_TRAY_CALLBACK,
+    TrayIcon, CMD_EXIT, CMD_OPEN_SETTINGS, CMD_SWITCH_METHOD, CMD_TOGGLE_SMARTSWITCH,
+    CMD_TOGGLE_VN, CMD_TRANSLATE_NOW, WM_TRAY_CALLBACK,
 };
 use uia_capture::WinCaptureBackend;
 
@@ -39,6 +44,7 @@ const WM_TRIGGER_TRANSLATE: u32 = 0x8000 + 102;
 
 struct WinRuntimeState {
     daemon: Arc<HostDaemon>,
+    vault: Arc<KeyVault<DpapiCrypto>>,
     overlay: FloatingOverlay,
     pending_overlay: Arc<std::sync::Mutex<Option<OverlayState>>>,
     rt: tokio::runtime::Runtime,
@@ -63,7 +69,12 @@ pub fn run_windows_host() -> Result<(), String> {
     let config = HostConfig::load_or_default(&cfg_path).map_err(|e| e.to_string())?;
     let vault = Arc::new(KeyVault::new(DpapiCrypto, Some(vault_path)).map_err(|e| e.to_string())?);
     let shm: Arc<dyn ShmPublisher> = Arc::new(WinShmPublisher::create()?);
-    let daemon = Arc::new(HostDaemon::new(config, vault, shm));
+    let daemon = Arc::new(HostDaemon::with_config_path(
+        config,
+        vault.clone(),
+        shm,
+        Some(cfg_path),
+    ));
     let _ = daemon.publish_current_config();
 
     let hinst = unsafe { GetModuleHandleW(None) }.map_err(|e| e.to_string())?;
@@ -98,6 +109,10 @@ pub fn run_windows_host() -> Result<(), String> {
 
     let _tray = TrayIcon::attach(hwnd)?;
     let overlay = FloatingOverlay::create()?;
+    let focus_daemon = Arc::clone(&daemon);
+    let _focus_watcher = ForegroundFocusWatcher::install(Arc::new(move |ctx| {
+        let _ = focus_daemon.on_active_context_changed(ctx);
+    }))?;
     let rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -106,6 +121,7 @@ pub fn run_windows_host() -> Result<(), String> {
 
     let state = Rc::new(WinRuntimeState {
         daemon: Arc::clone(&daemon),
+        vault: Arc::clone(&vault),
         overlay,
         pending_overlay: Arc::new(std::sync::Mutex::new(None)),
         rt,
@@ -185,6 +201,7 @@ unsafe extern "system" fn host_wnd_proc(
                 lparam,
                 cfg.ime.settings.vietnamese_enabled,
                 cfg.ime.settings.input_method == InputMethod::Telex,
+                cfg.smart_switch.enabled,
             );
             LRESULT(0)
         }
@@ -204,22 +221,30 @@ unsafe extern "system" fn host_wnd_proc(
             let cmd_id = wparam.0 & 0xFFFF;
             match cmd_id {
                 CMD_TOGGLE_VN => {
-                    let _ = st.daemon.update_config(|cfg| {
-                        cfg.ime.settings.vietnamese_enabled = !cfg.ime.settings.vietnamese_enabled;
-                    });
+                    let cur = st.daemon.config_snapshot().ime.settings.vietnamese_enabled;
+                    let _ = st.daemon.set_vietnamese_and_remember(!cur);
                 }
                 CMD_SWITCH_METHOD => {
+                    let cur = st.daemon.config_snapshot().ime.settings.input_method;
+                    let next = match cur {
+                        InputMethod::Telex => InputMethod::Vni,
+                        _ => InputMethod::Telex,
+                    };
+                    let _ = st.daemon.set_input_method_and_remember(next);
+                }
+                CMD_TOGGLE_SMARTSWITCH => {
                     let _ = st.daemon.update_config(|cfg| {
-                        cfg.ime.settings.input_method = match cfg.ime.settings.input_method {
-                            InputMethod::Telex => InputMethod::Vni,
-                            _ => InputMethod::Telex,
-                        };
+                        cfg.smart_switch.enabled = !cfg.smart_switch.enabled;
                     });
                 }
                 CMD_TRANSLATE_NOW => {
                     spawn_translate_job(&st, hwnd.0 as isize);
                 }
+                CMD_OPEN_SETTINGS => {
+                    let _ = show_settings_window(Arc::clone(&st.daemon), Arc::clone(&st.vault));
+                }
                 CMD_EXIT => {
+                    close_settings_window();
                     PostQuitMessage(0);
                 }
                 _ => {}

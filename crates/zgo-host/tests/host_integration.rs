@@ -3,13 +3,14 @@ use std::sync::{Arc, Mutex};
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
+use zgo_core::InputMethod;
 use zgo_host::{
-    base64_decode, base64_encode, compute_overlay_rect, CaptureBackend, DaemonEvent, HostConfig,
-    HostDaemon, InMemoryShmPublisher, InMemoryTestCrypto, KeyVault, Rect, TextCapturePipeline,
-    TextSource,
+    base64_decode, base64_encode, compute_overlay_rect, resolve_context, ActiveWindowContext,
+    CaptureBackend, DaemonEvent, HostConfig, HostDaemon, InMemoryShmPublisher, InMemoryTestCrypto,
+    KeyVault, Rect, SmartSwitchMap, TextCapturePipeline, TextSource,
 };
 use zgo_translate::{ApiKeyLookup, ProviderConfig, ProviderKind};
-use zgo_tsf::ipc::IpcCommand;
+use zgo_tsf::ipc::{AppRule, IpcCommand, PresentationMode, UiaControlKind};
 
 struct MockCaptureBackend {
     uia_selection: Option<(String, Option<Rect>)>,
@@ -289,4 +290,121 @@ async fn daemon_handles_ipc_commands_and_capture_translate_end_to_end() {
     assert!(overlay.error_message.is_none());
     assert_eq!(overlay.translated_text, "bộ gõ tiếng việt");
     assert_eq!(overlay.provider_id, "google_free");
+}
+
+#[test]
+fn smart_switch_learns_and_restores_per_app_preferences_and_rules_resolve() {
+    let dir = std::env::temp_dir().join(format!("zgo_m4_smart_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let cfg_path = dir.join("config.json");
+
+    let mut cfg = HostConfig::default();
+    cfg.user_rules.push(AppRule {
+        name: "browser-address-bar-en".to_string(),
+        process_pattern: "msedge.exe".to_string(),
+        title_contains: Some("New Tab".to_string()),
+        uia_control_type: Some(UiaControlKind::Edit),
+        presentation_mode: Some(PresentationMode::CompositionUnderline),
+        vietnamese_enabled: Some(false),
+        input_method: None,
+        priority: 40,
+        enabled: true,
+    });
+
+    let vault = Arc::new(KeyVault::new(InMemoryTestCrypto, None).unwrap());
+    let shm = Arc::new(InMemoryShmPublisher::default());
+    let daemon = HostDaemon::with_config_path(
+        cfg,
+        vault,
+        Arc::clone(&shm) as Arc<_>,
+        Some(cfg_path.clone()),
+    );
+
+    // 1. Focus notepad -> turn VN ON with VNI and record SmartSwitch
+    let _ = daemon
+        .handle_ipc_command(IpcCommand::ActiveContextChanged {
+            process_name: r"C:\Windows\System32\NOTEPAD.EXE".to_string(),
+            window_title: "Untitled - Notepad".to_string(),
+            uia_control: UiaControlKind::Document,
+        })
+        .unwrap();
+    daemon.set_vietnamese_and_remember(true).unwrap();
+    daemon
+        .set_input_method_and_remember(InputMethod::Vni)
+        .unwrap();
+
+    // 2. Focus Code.exe -> turn VN OFF with Telex and record SmartSwitch
+    let _ = daemon
+        .handle_ipc_command(IpcCommand::ActiveContextChanged {
+            process_name: "Code.exe".to_string(),
+            window_title: "zGo - main.rs".to_string(),
+            uia_control: UiaControlKind::Document,
+        })
+        .unwrap();
+    daemon.set_vietnamese_and_remember(false).unwrap();
+    daemon
+        .set_input_method_and_remember(InputMethod::Telex)
+        .unwrap();
+
+    // 3. Switch back to Notepad -> SmartSwitch restores VN=true, VNI automatically + persists to disk!
+    let ev = daemon
+        .handle_ipc_command(IpcCommand::ActiveProcessChanged {
+            process_name: "notepad.exe".to_string(),
+        })
+        .unwrap();
+    assert_eq!(
+        ev,
+        DaemonEvent::ActiveProcessUpdated("notepad.exe".to_string())
+    );
+    let snap_now = daemon.config_snapshot();
+    assert!(snap_now.ime.settings.vietnamese_enabled);
+    assert_eq!(snap_now.ime.settings.input_method, InputMethod::Vni);
+    assert!(
+        !snap_now
+            .smart_switch
+            .get("code.exe")
+            .unwrap()
+            .vietnamese_enabled
+    );
+
+    // 4. Built-in + user AppRuleEngine evaluation across Terminal, Password, and Title+UIA rule
+    let term_res = resolve_context(
+        &ActiveWindowContext {
+            process_name: "WindowsTerminal.exe".to_string(),
+            window_title: "PowerShell".to_string(),
+            uia_control: UiaControlKind::Terminal,
+        },
+        PresentationMode::CompositionUnderline,
+        &snap_now.user_rules,
+        &snap_now.ime.direct_commit_apps,
+    );
+    assert_eq!(term_res.presentation_mode, PresentationMode::DirectCommit);
+
+    let edge_res = resolve_context(
+        &ActiveWindowContext {
+            process_name: "msedge.exe".to_string(),
+            window_title: "New Tab - Personal".to_string(),
+            uia_control: UiaControlKind::Edit,
+        },
+        PresentationMode::CompositionUnderline,
+        &snap_now.user_rules,
+        &snap_now.ime.direct_commit_apps,
+    );
+    assert_eq!(
+        edge_res.matched_rule_name.as_deref(),
+        Some("browser-address-bar-en")
+    );
+    assert_eq!(edge_res.vietnamese_enabled, Some(false));
+
+    // 5. Export sanitized JSON preserves SmartSwitch + rules without secrets
+    let exported = snap_now.export_sanitized_json().expect("export json");
+    assert!(!exported.contains("api_key"));
+    let reimported = HostConfig::import_json(&exported).expect("reimport json");
+    assert_eq!(
+        SmartSwitchMap::normalize_app_key(r"C:\Apps\Code.EXE"),
+        "code.exe"
+    );
+    assert_eq!(reimported.user_rules, snap_now.user_rules);
+
+    let _ = std::fs::remove_dir_all(&dir);
 }

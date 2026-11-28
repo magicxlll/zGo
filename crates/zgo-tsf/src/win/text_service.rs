@@ -86,8 +86,7 @@ impl ZgoTextService {
     }
 
     fn current_underline_style(&self) -> UnderlineStyle {
-        let _ = self.controller.borrow().is_composition_active();
-        UnderlineStyle::Dot
+        self.controller.borrow().effective_underline_style()
     }
 
     fn unadvise_text_edit_sink(&self) {

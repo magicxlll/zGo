@@ -1,8 +1,11 @@
 //! OS-agnostic TSF key routing, scan-code normalization, and composition/direct-commit planning.
 
-use zgo_core::{InputAction, InputEvent, InputSession, LogicalKey, VNEngine};
+use zgo_core::{InputAction, InputEvent, InputMethod, InputSession, LogicalKey, VNEngine};
 
-use crate::ipc::{PresentationMode, SharedConfigSnapshot, UnderlineStyle};
+use crate::ipc::{
+    glob_match_ascii_ci, AppRule, PresentationMode, SharedConfigSnapshot, UiaControlKind,
+    UnderlineStyle,
+};
 
 /// Raw Windows `WM_KEYDOWN` / `ITfKeyEventSink` input state passed by TSF.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -153,7 +156,12 @@ pub struct TsfSessionController {
     is_secure_or_disabled: bool,
     last_config_generation: u64,
     process_name: String,
+    window_title: String,
+    uia_control: UiaControlKind,
     direct_commit_apps: Vec<String>,
+    app_rules: Vec<AppRule>,
+    base_vietnamese_enabled: bool,
+    base_input_method: InputMethod,
 }
 
 impl Default for TsfSessionController {
@@ -164,8 +172,11 @@ impl Default for TsfSessionController {
 
 impl TsfSessionController {
     pub fn new() -> Self {
+        let session = InputSession::default();
+        let base_vietnamese_enabled = session.settings().vietnamese_enabled;
+        let base_input_method = session.settings().input_method;
         Self {
-            session: InputSession::default(),
+            session,
             presentation_mode: PresentationMode::CompositionUnderline,
             underline_style: UnderlineStyle::Dot,
             composition_active: false,
@@ -173,7 +184,12 @@ impl TsfSessionController {
             is_secure_or_disabled: false,
             last_config_generation: 0,
             process_name: String::new(),
+            window_title: String::new(),
+            uia_control: UiaControlKind::Unknown,
             direct_commit_apps: Vec::new(),
+            app_rules: Vec::new(),
+            base_vietnamese_enabled,
+            base_input_method,
         }
     }
 
@@ -190,19 +206,47 @@ impl TsfSessionController {
     }
 
     pub fn is_secure_or_disabled(&self) -> bool {
-        self.is_secure_or_disabled
+        self.is_secure_or_disabled || self.uia_control == UiaControlKind::Password
     }
 
     pub fn last_config_generation(&self) -> u64 {
         self.last_config_generation
     }
 
+    pub fn effective_underline_style(&self) -> UnderlineStyle {
+        self.underline_style
+    }
+
+    fn best_matching_rule(&self) -> Option<&AppRule> {
+        self.app_rules
+            .iter()
+            .filter(|rule| rule.matches(&self.process_name, &self.window_title, self.uia_control))
+            .max_by_key(|rule| (rule.priority, rule.specificity()))
+    }
+
+    fn reconcile_active_rules(&mut self) {
+        let matched_vn = self
+            .best_matching_rule()
+            .and_then(|rule| rule.vietnamese_enabled);
+        let matched_method = self.best_matching_rule().and_then(|rule| rule.input_method);
+
+        let settings = self.session.settings_mut();
+        settings.vietnamese_enabled = matched_vn.unwrap_or(self.base_vietnamese_enabled);
+        settings.input_method = matched_method.unwrap_or(self.base_input_method);
+    }
+
     pub fn effective_presentation_mode(&self) -> PresentationMode {
+        if let Some(mode) = self
+            .best_matching_rule()
+            .and_then(|rule| rule.presentation_mode)
+        {
+            return mode;
+        }
         if !self.process_name.is_empty()
             && self
                 .direct_commit_apps
                 .iter()
-                .any(|app| app.eq_ignore_ascii_case(&self.process_name))
+                .any(|app| glob_match_ascii_ci(app, &self.process_name))
         {
             PresentationMode::DirectCommit
         } else {
@@ -212,6 +256,19 @@ impl TsfSessionController {
 
     pub fn set_process_name(&mut self, process_name: impl Into<String>) {
         self.process_name = process_name.into();
+        self.reconcile_active_rules();
+    }
+
+    pub fn set_window_context(
+        &mut self,
+        process_name: impl Into<String>,
+        window_title: impl Into<String>,
+        uia_control: UiaControlKind,
+    ) {
+        self.process_name = process_name.into();
+        self.window_title = window_title.into();
+        self.uia_control = uia_control;
+        self.reconcile_active_rules();
     }
 
     pub fn set_presentation_mode(&mut self, mode: PresentationMode) {
@@ -225,10 +282,29 @@ impl TsfSessionController {
     /// Applies an updated `SharedConfigSnapshot` pushed by `zgo-host.exe`.
     pub fn apply_config_snapshot(&mut self, generation: u64, snapshot: &SharedConfigSnapshot) {
         self.last_config_generation = generation;
+        self.base_vietnamese_enabled = snapshot.settings.vietnamese_enabled;
+        self.base_input_method = snapshot.settings.input_method;
         *self.session.settings_mut() = snapshot.settings.clone();
         self.presentation_mode = snapshot.presentation_mode;
         self.underline_style = snapshot.underline_style;
         self.direct_commit_apps = snapshot.direct_commit_apps.clone();
+        self.app_rules = snapshot.app_rules.clone();
+
+        if self.process_name.is_empty() && !snapshot.active_process_name.is_empty() {
+            self.process_name = snapshot.active_process_name.clone();
+        }
+        if snapshot.active_process_name.is_empty()
+            || self
+                .process_name
+                .eq_ignore_ascii_case(&snapshot.active_process_name)
+        {
+            self.window_title = snapshot.active_window_title.clone();
+            self.uia_control = snapshot.active_uia_control;
+        } else {
+            self.window_title.clear();
+            self.uia_control = UiaControlKind::Unknown;
+        }
+        self.reconcile_active_rules();
 
         self.session.macros_mut().clear();
         for (trigger, content) in &snapshot.macros {
@@ -244,7 +320,7 @@ impl TsfSessionController {
 
     /// Dry-run key inspection for `ITfKeyEventSink::OnTestKeyDown` — MUST NOT mutate engine state.
     pub fn on_test_key_down(&self, raw: RawWinKeyEvent) -> bool {
-        if self.is_secure_or_disabled {
+        if self.is_secure_or_disabled() {
             return false;
         }
         let ev = raw.to_input_event();
@@ -277,7 +353,7 @@ impl TsfSessionController {
 
     /// Handles a key event inside `ITfKeyEventSink::OnKeyDown` and returns an atomic edit plan.
     pub fn on_key_down(&mut self, raw: RawWinKeyEvent) -> TsfEditPlan {
-        if self.is_secure_or_disabled {
+        if self.is_secure_or_disabled() {
             let was_active = self.composition_active;
             self.clear_composition_tracking();
             self.session.reset();
@@ -493,6 +569,7 @@ impl TsfSessionController {
     pub fn toggle_vietnamese(&mut self) -> bool {
         let next = !self.session.settings().vietnamese_enabled;
         self.clear_composition_tracking();
+        self.base_vietnamese_enabled = next;
         self.session.set_vietnamese_enabled(next);
         next
     }

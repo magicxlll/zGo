@@ -6,8 +6,8 @@ use zgo_tsf::guids::{
     GUID_ZGO_PRESERVED_KEY_TRANSLATE, GUID_ZGO_PROFILE_VI,
 };
 use zgo_tsf::ipc::{
-    decode_pipe_frame, encode_pipe_frame, IpcCommand, PipeFrameError, PresentationMode,
-    SharedConfigSnapshot, ShmConfigBuffer, ShmError, UnderlineStyle,
+    decode_pipe_frame, encode_pipe_frame, AppRule, IpcCommand, PipeFrameError, PresentationMode,
+    SharedConfigSnapshot, ShmConfigBuffer, ShmError, UiaControlKind, UnderlineStyle,
 };
 use zgo_tsf::{RawWinKeyEvent, TsfEditPlan, TsfSessionController};
 
@@ -300,4 +300,89 @@ fn pipe_framing_and_guid_formatting() {
         GUID_ZGO_PRESERVED_KEY_TOGGLE,
         GUID_ZGO_PRESERVED_KEY_TRANSLATE
     );
+}
+
+#[test]
+fn app_rules_title_and_uia_control_type_precedence_and_password_safe_guard() {
+    let mut ctrl = TsfSessionController::new();
+    ctrl.set_process_name("code.exe");
+
+    let snap = SharedConfigSnapshot {
+        presentation_mode: PresentationMode::CompositionUnderline,
+        underline_style: UnderlineStyle::Solid,
+        app_rules: vec![
+            AppRule {
+                name: "vscode-default".to_string(),
+                process_pattern: "code.exe".to_string(),
+                title_contains: None,
+                uia_control_type: None,
+                presentation_mode: Some(PresentationMode::CompositionUnderline),
+                vietnamese_enabled: Some(true),
+                input_method: Some(InputMethod::Telex),
+                priority: 10,
+                enabled: true,
+            },
+            AppRule {
+                name: "vscode-terminal-pane".to_string(),
+                process_pattern: "code.exe".to_string(),
+                title_contains: Some("Terminal".to_string()),
+                uia_control_type: Some(UiaControlKind::Terminal),
+                presentation_mode: Some(PresentationMode::DirectCommit),
+                vietnamese_enabled: Some(false),
+                input_method: None,
+                priority: 20,
+                enabled: true,
+            },
+            AppRule {
+                name: "password-field-disable".to_string(),
+                process_pattern: "*".to_string(),
+                title_contains: None,
+                uia_control_type: Some(UiaControlKind::Password),
+                presentation_mode: Some(PresentationMode::DirectCommit),
+                vietnamese_enabled: Some(false),
+                input_method: None,
+                priority: 100,
+                enabled: true,
+            },
+        ],
+        active_process_name: "code.exe".to_string(),
+        active_window_title: "zGo - main.rs".to_string(),
+        active_uia_control: UiaControlKind::Document,
+        ..Default::default()
+    };
+
+    ctrl.apply_config_snapshot(1, &snap);
+    assert_eq!(ctrl.effective_underline_style(), UnderlineStyle::Solid);
+    assert_eq!(
+        ctrl.effective_presentation_mode(),
+        PresentationMode::CompositionUnderline
+    );
+    assert!(ctrl.session().settings().vietnamese_enabled);
+
+    // Switch active focus to embedded Terminal pane inside VS Code
+    ctrl.set_window_context(
+        "code.exe",
+        "zGo — Terminal powershell",
+        UiaControlKind::Terminal,
+    );
+    assert_eq!(
+        ctrl.effective_presentation_mode(),
+        PresentationMode::DirectCommit
+    );
+    assert!(!ctrl.session().settings().vietnamese_enabled);
+
+    // Password control forces safe pass-through regardless of prior state
+    ctrl.set_window_context("edge.exe", "Sign in", UiaControlKind::Password);
+    assert!(ctrl.is_secure_or_disabled());
+    assert!(!ctrl.on_test_key_down(sc(SC_T, false)));
+
+    // IpcCommand::ActiveContextChanged roundtrips cleanly
+    let ctx_cmd = IpcCommand::ActiveContextChanged {
+        process_name: "code.exe".to_string(),
+        window_title: "Terminal".to_string(),
+        uia_control: UiaControlKind::Terminal,
+    };
+    let frame = encode_pipe_frame(&ctx_cmd).expect("encode ctx cmd");
+    let (decoded, _) = decode_pipe_frame(&frame).expect("decode ctx cmd");
+    assert_eq!(decoded, ctx_cmd);
 }

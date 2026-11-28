@@ -1,0 +1,122 @@
+name: zGo Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version without v prefix (e.g. 0.1.0)'
+        required: false
+        default: '0.1.0'
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows:
+    name: Build & Package Windows Release (x64 / x86 / ARM64)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Determine release version
+        id: meta
+        shell: pwsh
+        run: |
+          if ("${{ github.ref_type }}" -eq "tag") {
+            $tag = "${{ github.ref_name }}"
+            $ver = $tag.TrimStart('v')
+          } else {
+            $ver = "${{ inputs.version }}"
+            if ([string]::IsNullOrWhiteSpace($ver)) { $ver = "0.1.0" }
+            $tag = "v$ver"
+          }
+          echo "version=$ver" >> $env:GITHUB_OUTPUT
+          echo "tag=$tag" >> $env:GITHUB_OUTPUT
+
+      - name: Install Rust targets (x64 / x86 / ARM64)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc,i686-pc-windows-msvc,aarch64-pc-windows-msvc
+
+      - name: Run workspace test suite
+        run: cargo test --workspace --locked
+
+      - name: Build release TSF COM DLLs (x64, x86, ARM64)
+        run: |
+          cargo build --release -p zgo-tsf --target x86_64-pc-windows-msvc
+          cargo build --release -p zgo-tsf --target i686-pc-windows-msvc
+          cargo build --release -p zgo-tsf --target aarch64-pc-windows-msvc
+
+      - name: Build release zgo-host executables (x64, ARM64)
+        run: |
+          cargo build --release -p zgo-host --target x86_64-pc-windows-msvc
+          cargo build --release -p zgo-host --target aarch64-pc-windows-msvc
+
+      - name: Stage multi-arch artifacts and create portable ZIP bundles
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.meta.outputs.version }}"
+          New-Item -ItemType Directory -Force -Path dist/x64, dist/x86, dist/arm64, dist/installer, dist/release | Out-Null
+
+          Copy-Item target/x86_64-pc-windows-msvc/release/zgo_tsf.dll dist/x64/zgo_tsf.dll
+          Copy-Item target/i686-pc-windows-msvc/release/zgo_tsf.dll dist/x86/zgo_tsf.dll
+          Copy-Item target/aarch64-pc-windows-msvc/release/zgo_tsf.dll dist/arm64/zgo_tsf.dll
+          Copy-Item target/x86_64-pc-windows-msvc/release/zgo-host.exe dist/x64/zgo-host.exe
+          Copy-Item target/aarch64-pc-windows-msvc/release/zgo-host.exe dist/arm64/zgo-host.exe
+
+          # Portable x64 zip (includes WoW64 x86 DLL + registration scripts)
+          $x64Stage = "dist/pkg-x64"
+          New-Item -ItemType Directory -Force -Path "$x64Stage/x64", "$x64Stage/x86", "$x64Stage/scripts" | Out-Null
+          Copy-Item dist/x64/zgo-host.exe "$x64Stage/zgo-host.exe"
+          Copy-Item dist/x64/zgo_tsf.dll "$x64Stage/x64/zgo_tsf.dll"
+          Copy-Item dist/x86/zgo_tsf.dll "$x64Stage/x86/zgo_tsf.dll"
+          Copy-Item scripts/windows/*.ps1 "$x64Stage/scripts/"
+          Copy-Item LICENSE "$x64Stage/LICENSE"
+          Compress-Archive -Path "$x64Stage/*" -DestinationPath "dist/release/zgo-$ver-windows-x64.zip" -Force
+
+          # Portable ARM64 zip
+          $armStage = "dist/pkg-arm64"
+          New-Item -ItemType Directory -Force -Path "$armStage/arm64", "$armStage/x86", "$armStage/scripts" | Out-Null
+          Copy-Item dist/arm64/zgo-host.exe "$armStage/zgo-host.exe"
+          Copy-Item dist/arm64/zgo_tsf.dll "$armStage/arm64/zgo_tsf.dll"
+          Copy-Item dist/x86/zgo_tsf.dll "$armStage/x86/zgo_tsf.dll"
+          Copy-Item scripts/windows/*.ps1 "$armStage/scripts/"
+          Copy-Item LICENSE "$armStage/LICENSE"
+          Compress-Archive -Path "$armStage/*" -DestinationPath "dist/release/zgo-$ver-windows-arm64.zip" -Force
+
+      - name: Install Inno Setup and compile unified multi-arch setup.exe
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.meta.outputs.version }}"
+          choco install innosetup -y --no-progress
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          & $iscc "/DAppVersion=$ver" "/DStagingDir=..\dist" "installer\zgo.iss"
+          Copy-Item "dist\installer\zgo-setup-$ver-windows.exe" "dist\release\zgo-setup-$ver-windows.exe"
+
+      - name: Generate SHA256SUMS.txt and version.json
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.meta.outputs.version }}"
+          $tag = "${{ steps.meta.outputs.tag }}"
+          Set-Location dist/release
+          $lines = Get-ChildItem -File | Sort-Object Name | ForEach-Object {
+            $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$h *$($_.Name)"
+          }
+          $lines | Out-File -FilePath SHA256SUMS.txt -Encoding ascii
+          $meta = @{
+            version = $ver
+            tag = $tag
+            url = "https://github.com/magicxlll/zGo/releases/tag/$tag"
+          } | ConvertTo-Json
+          $meta | Out-File -FilePath version.json -Encoding utf8
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/release/*
+          generate_release_notes: true

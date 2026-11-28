@@ -1,0 +1,21 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+PackageIdentifier: magicxlll.zGo
+PackageVersion: 0.1.0
+PackageLocale: en-US
+Publisher: zGo Contributors
+PublisherUrl: https://github.com/magicxlll/zGo
+PackageName: zGo
+PackageUrl: https://github.com/magicxlll/zGo
+License: MIT
+LicenseUrl: https://github.com/magicxlll/zGo/blob/main/LICENSE
+ShortDescription: Native Windows TSF Vietnamese IME and Hybrid Translator
+Description: zGo provides native Text Services Framework (TSF) composition-underline Vietnamese typing alongside an instant hybrid translator supporting Free Web and DPAPI-secured BYOK providers.
+Tags:
+  - vietnamese
+  - ime
+  - tsf
+  - translation
+  - telex
+  - vni
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

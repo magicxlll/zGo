@@ -14,6 +14,8 @@ pub const WM_TRAY_CALLBACK: u32 = 0x8000 + 42;
 pub const CMD_TOGGLE_VN: usize = 1001;
 pub const CMD_SWITCH_METHOD: usize = 1002;
 pub const CMD_TRANSLATE_NOW: usize = 1003;
+pub const CMD_TOGGLE_SMARTSWITCH: usize = 1004;
+pub const CMD_OPEN_SETTINGS: usize = 1005;
 pub const CMD_EXIT: usize = 1099;
 
 pub struct TrayIcon {
@@ -51,7 +53,13 @@ impl TrayIcon {
         Ok(Self { hwnd, id: 1 })
     }
 
-    pub fn handle_callback(hwnd: HWND, lparam: LPARAM, vn_enabled: bool, is_telex: bool) {
+    pub fn handle_callback(
+        hwnd: HWND,
+        lparam: LPARAM,
+        vn_enabled: bool,
+        is_telex: bool,
+        smart_switch_enabled: bool,
+    ) {
         if (lparam.0 as u32 & 0xFFFF) != WM_RBUTTONUP {
             return;
         }
@@ -69,6 +77,11 @@ impl TrayIcon {
         } else {
             "Switch Input Method (Current: VNI -> Telex)"
         };
+        let smart_label = if smart_switch_enabled {
+            "SmartSwitch per App: ON (Click to disable)"
+        } else {
+            "SmartSwitch per App: OFF (Click to enable)"
+        };
 
         let append = |id: usize, label: &str| {
             let wide: Vec<u16> = label.encode_utf16().chain(std::iter::once(0)).collect();
@@ -79,7 +92,9 @@ impl TrayIcon {
 
         append(CMD_TOGGLE_VN, toggle_label);
         append(CMD_SWITCH_METHOD, method_label);
+        append(CMD_TOGGLE_SMARTSWITCH, smart_label);
         append(CMD_TRANSLATE_NOW, "Translate Selection Now");
+        append(CMD_OPEN_SETTINGS, "Settings...");
         append(CMD_EXIT, "Exit zGo");
 
         let mut pt = POINT::default();

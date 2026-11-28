@@ -3,7 +3,7 @@
 use std::sync::atomic::{fence, AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
-use zgo_core::EngineSettings;
+use zgo_core::{EngineSettings, InputMethod};
 
 /// Shared memory mapping name (read-only for `zgo_tsf.dll`, written by `zgo-host.exe`).
 pub const SHM_NAME: &str = "Local\\zGo_Config_Shm_v1";
@@ -39,6 +39,147 @@ pub enum UnderlineStyle {
     None,
 }
 
+/// Coarse UI Automation / focus control classification passed from host or test harness.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+pub enum UiaControlKind {
+    #[default]
+    Unknown,
+    Edit,
+    Document,
+    ComboBox,
+    Terminal,
+    Password,
+    ButtonOrMenu,
+    Custom,
+}
+
+/// Per-application / Window-Title / UIA-ControlType rule evaluated by both `zgo-host` and `zgo-tsf`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct AppRule {
+    pub name: String,
+    #[serde(default)]
+    pub process_pattern: String,
+    #[serde(default)]
+    pub title_contains: Option<String>,
+    #[serde(default)]
+    pub uia_control_type: Option<UiaControlKind>,
+    #[serde(default)]
+    pub presentation_mode: Option<PresentationMode>,
+    #[serde(default)]
+    pub vietnamese_enabled: Option<bool>,
+    #[serde(default)]
+    pub input_method: Option<InputMethod>,
+    #[serde(default)]
+    pub priority: i32,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+impl AppRule {
+    /// Returns true if this rule is enabled and matches `(process_name, window_title, uia_control)`.
+    pub fn matches(
+        &self,
+        process_name: &str,
+        window_title: &str,
+        uia_control: UiaControlKind,
+    ) -> bool {
+        if !self.enabled {
+            return false;
+        }
+        let proc_pat = self.process_pattern.trim();
+        if !proc_pat.is_empty() && proc_pat != "*" {
+            let proc_base = basename_ascii(process_name);
+            let pat_base = basename_ascii(proc_pat);
+            if proc_base.is_empty() || !glob_match_ascii_ci(pat_base, proc_base) {
+                return false;
+            }
+        }
+        if let Some(title_sub) = self.title_contains.as_deref() {
+            let needle = title_sub.trim();
+            if !needle.is_empty() && !contains_ascii_ci(window_title, needle) {
+                return false;
+            }
+        }
+        if let Some(expected_uia) = self.uia_control_type {
+            if uia_control != expected_uia {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Specificity score used as tie-breaker when priorities are equal.
+    pub fn specificity(&self) -> u8 {
+        let mut score = 0u8;
+        let pat = self.process_pattern.trim();
+        if !pat.is_empty() && pat != "*" {
+            score += 1;
+        }
+        if self
+            .title_contains
+            .as_deref()
+            .is_some_and(|t| !t.trim().is_empty())
+        {
+            score += 2;
+        }
+        if self.uia_control_type.is_some() {
+            score += 4;
+        }
+        score
+    }
+}
+
+fn basename_ascii(path: &str) -> &str {
+    path.rsplit(['\\', '/']).next().unwrap_or(path)
+}
+
+fn contains_ascii_ci(haystack: &str, needle: &str) -> bool {
+    haystack
+        .to_ascii_lowercase()
+        .contains(&needle.to_ascii_lowercase())
+}
+
+/// Case-insensitive ASCII glob matcher supporting `*` and `?`.
+pub fn glob_match_ascii_ci(pattern: &str, text: &str) -> bool {
+    let p: Vec<u8> = pattern
+        .as_bytes()
+        .iter()
+        .map(|b| b.to_ascii_lowercase())
+        .collect();
+    let t: Vec<u8> = text
+        .as_bytes()
+        .iter()
+        .map(|b| b.to_ascii_lowercase())
+        .collect();
+    let (mut pi, mut ti) = (0usize, 0usize);
+    let (mut star_p, mut star_t) = (None, 0usize);
+
+    while ti < t.len() {
+        if pi < p.len() && (p[pi] == b'?' || p[pi] == t[ti]) {
+            pi += 1;
+            ti += 1;
+        } else if pi < p.len() && p[pi] == b'*' {
+            star_p = Some(pi);
+            pi += 1;
+            star_t = ti;
+        } else if let Some(sp) = star_p {
+            pi = sp + 1;
+            star_t += 1;
+            ti = star_t;
+        } else {
+            return false;
+        }
+    }
+    while pi < p.len() && p[pi] == b'*' {
+        pi += 1;
+    }
+    pi == p.len()
+}
+
 /// Configuration snapshot published atomically from `zgo-host.exe` to all loaded `zgo_tsf.dll` instances.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct SharedConfigSnapshot {
@@ -48,6 +189,14 @@ pub struct SharedConfigSnapshot {
     pub user_dictionary: Vec<String>,
     pub macros: Vec<(String, String)>,
     pub direct_commit_apps: Vec<String>,
+    #[serde(default)]
+    pub app_rules: Vec<AppRule>,
+    #[serde(default)]
+    pub active_process_name: String,
+    #[serde(default)]
+    pub active_window_title: String,
+    #[serde(default)]
+    pub active_uia_control: UiaControlKind,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -170,10 +319,19 @@ impl ShmConfigBuffer {
 /// Control messages sent from `zgo_tsf.dll` to `zgo-host.exe` over `PIPE_NAME`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum IpcCommand {
-    ToggleVietnamese { enabled: bool },
+    ToggleVietnamese {
+        enabled: bool,
+    },
     TriggerTranslate,
     Ping,
-    ActiveProcessChanged { process_name: String },
+    ActiveProcessChanged {
+        process_name: String,
+    },
+    ActiveContextChanged {
+        process_name: String,
+        window_title: String,
+        uia_control: UiaControlKind,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

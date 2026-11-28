@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.locale.1.6.0.schema.json
+PackageIdentifier: magicxlll.zGo
+PackageVersion: 0.1.0
+PackageLocale: vi-VN
+Publisher: zGo Contributors
+PublisherUrl: https://github.com/magicxlll/zGo
+PackageName: zGo
+PackageUrl: https://github.com/magicxlll/zGo
+License: MIT
+LicenseUrl: https://github.com/magicxlll/zGo/blob/main/LICENSE
+ShortDescription: Bộ gõ Tiếng Việt TSF gốc và Dịch thuật Lai cho Windows
+Description: zGo là bộ gõ Tiếng Việt dùng Windows TSF COM DLL gốc (x64/x86/ARM64) hỗ trợ gạch chân composition và dịch tức thì không mất phí kết hợp Free Web & BYOK bảo mật DPAPI.
+ManifestType: locale
+ManifestVersion: 1.6.0
