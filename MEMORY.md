@@ -48,7 +48,7 @@
 | **Báo cáo Phân tích REA & Tính khả thi từ XKey** | [`docs/specs/xkey_rea_windows_feasibility.md`](docs/specs/xkey_rea_windows_feasibility.md) | Bằng chứng REA trên `XKey.dmg`, giải phẫu engine XKey & ánh xạ macOS → Windows |
 | **Rules dự án cho Agent** | [`AGENTS.md`](AGENTS.md) | Quy tắc tự động nạp theo workspace |
 | **Script kiểm tra build đa kiến trúc** | [`scripts/check-windows.sh`](scripts/check-windows.sh) | Chạy `cargo test` + cross-build Windows MSVC `x64`/`x86`/`ARM64` từ macOS |
-| **CI Workflow Template ($0)** | [`docs/ci/ci.yml`](docs/ci/ci.yml) | Mẫu GitHub Actions (cần copy sang `.github/workflows/ci.yml` hoặc chạy `gh auth refresh -s workflow` trước khi push workflow) |
+| **CI Workflow ($0)** | [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | GitHub Actions CI tự động chạy test workspace & build Windows `x64`/`x86`/`ARM64` |
 | **Kho tham chiếu XKey (macOS)** | `xkey/` *(gitignored)* | Mã nguồn gốc `xmannv/xkey` dùng để đối chiếu thuật toán & `telex_test_suite.csv` |
 
 ---
@@ -71,7 +71,7 @@
 - **Giai đoạn hiện tại:** Hoàn tất khởi tạo nền tảng & môi trường build đa kiến trúc (**Pre-M1 Setup DONE** → sẵn sàng **Milestone 1: `zgo-core`**).
 - **Trạng thái các thành phần:**
   - Đã hoàn tất phân tích XKey (REA + source) và lưu đặc tả vào [`docs/specs/`](docs/specs/zgo_windows_architecture_spec.md).
-  - Đã dựng Cargo Workspace 4 crates (`zgo-core`, `zgo-tsf`, `zgo-translate`, `zgo-host`), `AGENTS.md`, `MEMORY.md`, `.gitignore` (loại trừ `xkey/`), `docs/ci/ci.yml`, `scripts/check-windows.sh`.
+  - Đã dựng Cargo Workspace 4 crates (`zgo-core`, `zgo-tsf`, `zgo-translate`, `zgo-host`), `AGENTS.md`, `MEMORY.md`, `.gitignore` (loại trừ `xkey/`), `.github/workflows/ci.yml`, `scripts/check-windows.sh`.
   - Đã biên dịch thành công thật cả 3 DLL Windows (`zgo_tsf.dll` cho `x64`, `x86`, `ARM64`) và `zgo-host.exe` (`x64`, `ARM64`) ngay trên macOS qua `cargo-xwin`.
 - **Nhiệm vụ tiếp theo (Milestone 1 — `zgo-core`):**
   1. Port `LogicalKey` (Windows ScanCode map hỗ trợ QWERTY/QWERTZ/AZERTY) và `TypingBuffer`.
