@@ -1,123 +1,29 @@
 //! Core OS-agnostic linguistic engine and input session layer for zGo.
 
-use serde::{Deserialize, Serialize};
+pub mod buffer;
+pub mod convert_tool;
+pub mod data;
+pub mod dictionary;
+pub mod engine;
+pub mod english;
+pub mod keys;
+pub mod macro_engine;
+pub mod session;
+pub mod types;
+pub mod vowel;
 
-/// Supported Vietnamese input methods.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum InputMethod {
-    Telex,
-    Vni,
-    SimpleTelex1,
-    SimpleTelex2,
-    Adaptive,
-}
-
-/// Supported Vietnamese output encodings.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum CodeTable {
-    Unicode,
-    UnicodeCompound,
-    Tcvn3,
-    VniWindows,
-    Cp1258,
-}
-
-/// Hardware-normalized key identity (QWERTY-aligned across QWERTY/QWERTZ/AZERTY).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum LogicalKey {
-    Char(char),
-    Backspace,
-    Space,
-    Enter,
-    Tab,
-    Escape,
-    ArrowLeft,
-    ArrowRight,
-    ArrowUp,
-    ArrowDown,
-    Home,
-    End,
-    PageUp,
-    PageDown,
-    Unknown(u16),
-}
-
-/// Normalized input event passed from transport layers (TSF or test harness).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct InputEvent {
-    pub key: LogicalKey,
-    pub is_uppercase: bool,
-    pub has_control_modifier: bool,
-    pub is_repeat: bool,
-}
-
-/// Action returned by `InputSession` to the transport layer.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum InputAction {
-    PassThrough,
-    Consume,
-    Replace {
-        backspaces: usize,
-        text: String,
-        full_composition: String,
-    },
-    Commit {
-        text: String,
-    },
-    Reset,
-}
-
-/// Stateful typing session coordinating `VNEngine`, macros, and policy state.
-#[derive(Debug)]
-pub struct InputSession {
-    method: InputMethod,
-    code_table: CodeTable,
-    vietnamese_enabled: bool,
-}
-
-impl Default for InputSession {
-    fn default() -> Self {
-        Self::new(InputMethod::Telex, CodeTable::Unicode)
-    }
-}
-
-impl InputSession {
-    pub fn new(method: InputMethod, code_table: CodeTable) -> Self {
-        Self {
-            method,
-            code_table,
-            vietnamese_enabled: true,
-        }
-    }
-
-    pub fn method(&self) -> InputMethod {
-        self.method
-    }
-
-    pub fn code_table(&self) -> CodeTable {
-        self.code_table
-    }
-
-    pub fn set_vietnamese_enabled(&mut self, enabled: bool) {
-        self.vietnamese_enabled = enabled;
-    }
-
-    /// Dry-run inspection for TSF `OnTestKeyDown` — MUST NOT mutate engine state.
-    pub fn peek(&self, event: &InputEvent) -> InputAction {
-        if !self.vietnamese_enabled || event.has_control_modifier {
-            return InputAction::PassThrough;
-        }
-        match event.key {
-            LogicalKey::Char(_) => InputAction::PassThrough,
-            _ => InputAction::PassThrough,
-        }
-    }
-
-    /// Processes a normalized key event and updates composition state.
-    pub fn handle(&mut self, event: &InputEvent) -> InputAction {
-        self.peek(event)
-    }
-}
+pub use convert_tool::{
+    convert_code_table, remove_marks, to_capitalize, to_lowercase, to_sentence_case, to_uppercase,
+};
+pub use dictionary::{dictionary_len, DictionaryStyle, UserDictionary};
+pub use engine::VNEngine;
+pub use keys::{char_to_keycode, keycode, keycode_to_char, KeyCode, LogicalKey};
+pub use macro_engine::{MacroEntry, MacroManager, MacroMatch};
+pub use session::InputSession;
+pub use types::{
+    CodeTable, EngineSettings, HookCodeState, HookResult, InputAction, InputEvent, InputMethod,
+    VNTone, VNVowel,
+};
 
 /// Returns the crate version for diagnostics and IPC handshake.
 pub fn version() -> &'static str {

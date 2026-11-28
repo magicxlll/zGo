@@ -6,4 +6,17 @@ license.workspace = true
 description = "OS-agnostic Vietnamese input engine and session core for zGo"
 
 [dependencies]
+fst = "0.4"
+phf = { version = "0.11", features = ["macros"] }
 serde = { workspace = true }
+smallvec = "1"
+
+[build-dependencies]
+fst = "0.4"
+
+[dev-dependencies]
+criterion = "0.5"
+
+[[bench]]
+name = "keystroke_perf"
+harness = false
