@@ -46,6 +46,10 @@ impl RawGuid {
 /// Vietnamese primary language ID (`0x042A`, `MAKELANGID(LANG_VIETNAMESE, SUBLANG_DEFAULT)`).
 pub const LANGID_VIETNAMESE: u16 = 0x042A;
 
+/// English (United States) language ID (`0x0409`) so users on EN-US Windows without a VN language pack
+/// can still select and type with zGo directly from `Win + Space`.
+pub const LANGID_ENGLISH_US: u16 = 0x0409;
+
 /// `{8E4A9F10-3C72-4B9E-9A51-7D2C6E8F1A01}` — COM Class ID for `ZgoTextService`.
 pub const CLSID_ZGO_TEXT_SERVICE: RawGuid = RawGuid::new(
     0x8E4A_9F10,
@@ -60,6 +64,14 @@ pub const GUID_ZGO_PROFILE_VI: RawGuid = RawGuid::new(
     0x3C72,
     0x4B9E,
     [0x9A, 0x51, 0x7D, 0x2C, 0x6E, 0x8F, 0x1A, 0x02],
+);
+
+/// `{8E4A9F10-3C72-4B9E-9A51-7D2C6E8F1A06}` — TSF Language Profile GUID (`en-US` US-keyboard entry).
+pub const GUID_ZGO_PROFILE_EN: RawGuid = RawGuid::new(
+    0x8E4A_9F10,
+    0x3C72,
+    0x4B9E,
+    [0x9A, 0x51, 0x7D, 0x2C, 0x6E, 0x8F, 0x1A, 0x06],
 );
 
 /// `{8E4A9F10-3C72-4B9E-9A51-7D2C6E8F1A03}` — TSF Display Attribute for composed text.

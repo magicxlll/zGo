@@ -2,10 +2,12 @@
 
 mod dpapi;
 mod focus_watcher;
+mod icon;
 mod ipc_server;
 mod overlay;
 mod settings_ui;
 mod tray;
+mod tsf_setup;
 mod uia_capture;
 
 use std::cell::RefCell;
@@ -17,8 +19,9 @@ use windows::core::PCWSTR;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, PostMessageW, PostQuitMessage,
-    RegisterClassW, TranslateMessage, HWND_MESSAGE, MSG, WM_COMMAND, WM_DESTROY, WNDCLASSW,
+    CreateWindowExW, DefWindowProcW, DispatchMessageW, FindWindowW, GetMessageW, PostMessageW,
+    PostQuitMessage, RegisterClassW, TranslateMessage, HWND_MESSAGE, MSG, WM_COMMAND, WM_DESTROY,
+    WNDCLASSW,
 };
 use zgo_core::InputMethod;
 use zgo_tsf::ipc::IpcCommand;
@@ -34,13 +37,16 @@ use ipc_server::{run_pipe_server_loop, WinShmPublisher};
 use overlay::{primary_work_area, FloatingOverlay};
 use settings_ui::{close_settings_window, show_settings_window};
 use tray::{
-    TrayIcon, CMD_EXIT, CMD_OPEN_SETTINGS, CMD_SWITCH_METHOD, CMD_TOGGLE_SMARTSWITCH,
-    CMD_TOGGLE_VN, CMD_TRANSLATE_NOW, WM_TRAY_CALLBACK,
+    TrayIcon, CMD_ACTIVATE_TSF, CMD_EXIT, CMD_OPEN_SETTINGS, CMD_SWITCH_METHOD,
+    CMD_TOGGLE_SMARTSWITCH, CMD_TOGGLE_VN, CMD_TRANSLATE_NOW, WM_TRAY_CALLBACK,
 };
+use tsf_setup::{activate_zgo_profile_now, install_user_tips};
 use uia_capture::WinCaptureBackend;
 
 const WM_SHOW_OVERLAY: u32 = 0x8000 + 101;
 const WM_TRIGGER_TRANSLATE: u32 = 0x8000 + 102;
+const WM_SHOW_SETTINGS: u32 = 0x8000 + 103;
+const HOST_MSG_CLASS: &str = "zGoMessageWindow";
 
 struct WinRuntimeState {
     daemon: Arc<HostDaemon>,
@@ -61,12 +67,25 @@ fn config_dir() -> PathBuf {
         .join("zGo")
 }
 
-pub fn run_windows_host() -> Result<(), String> {
+pub fn run_windows_host(show_settings_on_start: bool) -> Result<(), String> {
+    let class_w: Vec<u16> = format!("{HOST_MSG_CLASS}\0").encode_utf16().collect();
+    if let Ok(existing) = unsafe { FindWindowW(PCWSTR(class_w.as_ptr()), PCWSTR::null()) } {
+        if !existing.0.is_null() {
+            if show_settings_on_start {
+                unsafe {
+                    let _ = PostMessageW(existing, WM_SHOW_SETTINGS, WPARAM(0), LPARAM(0));
+                }
+            }
+            return Ok(());
+        }
+    }
+
     let dir = config_dir();
     let cfg_path = dir.join("config.json");
     let vault_path = dir.join("keys.vault.json");
 
     let config = HostConfig::load_or_default(&cfg_path).map_err(|e| e.to_string())?;
+    let auto_activate = config.ime.settings.vietnamese_enabled;
     let vault = Arc::new(KeyVault::new(DpapiCrypto, Some(vault_path)).map_err(|e| e.to_string())?);
     let shm: Arc<dyn ShmPublisher> = Arc::new(WinShmPublisher::create()?);
     let daemon = Arc::new(HostDaemon::with_config_path(
@@ -77,8 +96,13 @@ pub fn run_windows_host() -> Result<(), String> {
     ));
     let _ = daemon.publish_current_config();
 
+    // Ensure user-session HKCU TIP layout entries are registered and activated automatically.
+    let _ = install_user_tips();
+    if auto_activate {
+        let _ = activate_zgo_profile_now();
+    }
+
     let hinst = unsafe { GetModuleHandleW(None) }.map_err(|e| e.to_string())?;
-    let class_w: Vec<u16> = "zGoMessageWindow\0".encode_utf16().collect();
     let wc = WNDCLASSW {
         lpfnWndProc: Some(host_wnd_proc),
         hInstance: hinst.into(),
@@ -147,6 +171,10 @@ pub fn run_windows_host() -> Result<(), String> {
         }));
     });
 
+    if show_settings_on_start {
+        let _ = show_settings_window(Arc::clone(&daemon), Arc::clone(&vault));
+    }
+
     let mut msg = MSG::default();
     while unsafe { GetMessageW(&mut msg, HWND::default(), 0, 0) }.as_bool() {
         unsafe {
@@ -205,6 +233,10 @@ unsafe extern "system" fn host_wnd_proc(
             );
             LRESULT(0)
         }
+        WM_SHOW_SETTINGS => {
+            let _ = show_settings_window(Arc::clone(&st.daemon), Arc::clone(&st.vault));
+            LRESULT(0)
+        }
         WM_TRIGGER_TRANSLATE => {
             spawn_translate_job(&st, hwnd.0 as isize);
             LRESULT(0)
@@ -242,6 +274,9 @@ unsafe extern "system" fn host_wnd_proc(
                 }
                 CMD_OPEN_SETTINGS => {
                     let _ = show_settings_window(Arc::clone(&st.daemon), Arc::clone(&st.vault));
+                }
+                CMD_ACTIVATE_TSF => {
+                    let _ = activate_zgo_profile_now();
                 }
                 CMD_EXIT => {
                     close_settings_window();

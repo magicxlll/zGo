@@ -3,7 +3,7 @@
 ; Pass -DAppVersion=0.1.0 -DStagingDir=dist at compile time (defaults shown below)
 
 #ifndef AppVersion
-  #define AppVersion "0.1.0"
+  #define AppVersion "0.1.1"
 #endif
 #ifndef StagingDir
   #define StagingDir "..\dist"
@@ -53,7 +53,7 @@ Source: "..\scripts\windows\unregister-zgo-tsf.ps1"; DestDir: "{app}\scripts"; F
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 
 [Registry]
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "zGoHost"; ValueData: """{app}\zgo-host.exe"""; Tasks: autostart; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "zGoHost"; ValueData: """{app}\zgo-host.exe"" --background"; Tasks: autostart; Flags: uninsdeletevalue
 
 [Run]
 ; Ensure ALL APPLICATION PACKAGES (S-1-15-2-1) can read & execute TSF DLLs (required by Notepad/Edge/UWP AppContainer)
@@ -66,8 +66,8 @@ Filename: "{sys}\regsvr32.exe"; Parameters: "/s ""{app}\arm64\zgo_tsf.dll"""; Ch
 ; Register 32-bit WoW64 COM/TSF DLL for 32-bit applications on Windows
 Filename: "{syswow64}\regsvr32.exe"; Parameters: "/s ""{app}\x86\zgo_tsf.dll"""; Check: DirExists(ExpandConstant('{syswow64}')); Flags: runhidden waituntilterminated
 
-; Start host daemon after interactive setup
-Filename: "{app}\zgo-host.exe"; Description: "Launch zGo Host now"; Flags: nowait postinstall skipifsilent runasoriginaluser
+; Start host daemon in current interactive user session (also activates zGo TSF keyboard cleanly)
+Filename: "{app}\zgo-host.exe"; Description: "Launch zGo now"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [UninstallRun]
 Filename: "taskkill.exe"; Parameters: "/F /IM zgo-host.exe"; Flags: runhidden waituntilterminated
@@ -84,4 +84,12 @@ end;
 function IsX64OS: Boolean;
 begin
   Result := IsWin64 and (not IsArm64OS);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  ResultCode: Integer;
+begin
+  Exec('taskkill.exe', '/F /IM zgo-host.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Result := '';
 end;

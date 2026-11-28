@@ -45,7 +45,8 @@ impl ZgoEditSession {
 }
 
 /// Executes `session` synchronously (`TF_ES_SYNC | TF_ES_READWRITE`), falling back to
-/// `TF_ES_ASYNCDONTCARE | TF_ES_READWRITE` when target app denies synchronous locking.
+/// `TF_ES_ASYNCDONTCARE | TF_ES_READWRITE` whenever the target app denies a synchronous lock
+/// either via returned COM `Err(TF_E_SYNCHRONOUS)` or `Ok(phrSession == TF_E_SYNCHRONOUS)`.
 pub fn request_edit_session_with_fallback(
     context: &ITfContext,
     client_id: u32,
@@ -54,7 +55,10 @@ pub fn request_edit_session_with_fallback(
     let sync_hr =
         unsafe { context.RequestEditSession(client_id, session, TF_ES_SYNC | TF_ES_READWRITE) };
     match sync_hr {
-        Ok(inner_hr) => Ok(inner_hr),
+        Ok(inner_hr) if inner_hr != TF_E_SYNCHRONOUS => Ok(inner_hr),
+        Ok(_) => unsafe {
+            context.RequestEditSession(client_id, session, TF_ES_ASYNCDONTCARE | TF_ES_READWRITE)
+        },
         Err(err) if err.code() == TF_E_SYNCHRONOUS => unsafe {
             context.RequestEditSession(client_id, session, TF_ES_ASYNCDONTCARE | TF_ES_READWRITE)
         },

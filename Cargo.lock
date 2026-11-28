@@ -2115,7 +2115,7 @@ dependencies = [
 
 [[package]]
 name = "zgo-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "criterion",
  "fst",
@@ -2126,7 +2126,7 @@ dependencies = [
 
 [[package]]
 name = "zgo-host"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -2141,7 +2141,7 @@ dependencies = [
 
 [[package]]
 name = "zgo-translate"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "lru",
@@ -2154,7 +2154,7 @@ dependencies = [
 
 [[package]]
 name = "zgo-tsf"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",

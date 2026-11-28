@@ -17,9 +17,13 @@ use windows::Win32::UI::TextServices::{
     GUID_TFCAT_TIPCAP_UIELEMENTENABLED, GUID_TFCAT_TIP_KEYBOARD,
 };
 
-use crate::guids::{CLSID_ZGO_TEXT_SERVICE, GUID_ZGO_PROFILE_VI, LANGID_VIETNAMESE};
+use crate::guids::{
+    CLSID_ZGO_TEXT_SERVICE, GUID_ZGO_PROFILE_EN, GUID_ZGO_PROFILE_VI, LANGID_ENGLISH_US,
+    LANGID_VIETNAMESE,
+};
 
-const DISPLAY_NAME: &str = "zGo Vietnamese IME";
+const DISPLAY_NAME_VI: &str = "zGo Vietnamese";
+const DISPLAY_NAME_EN: &str = "zGo Vietnamese IME";
 
 fn to_wide_null(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -83,7 +87,7 @@ pub fn register_server() -> Result<()> {
     if status.is_err() {
         return Err(windows::core::Error::from(status));
     }
-    let _ = set_reg_sz(clsid_key, None, DISPLAY_NAME);
+    let _ = set_reg_sz(clsid_key, None, DISPLAY_NAME_EN);
     unsafe {
         let _ = RegCloseKey(clsid_key);
     }
@@ -113,13 +117,25 @@ pub fn register_server() -> Result<()> {
     res1?;
     res2?;
 
-    register_tsf_profile(&dll_path)?;
+    register_tsf_profile(
+        LANGID_VIETNAMESE,
+        &GUID_ZGO_PROFILE_VI.to_win(),
+        DISPLAY_NAME_VI,
+        &dll_path,
+    )?;
+    register_tsf_profile(
+        LANGID_ENGLISH_US,
+        &GUID_ZGO_PROFILE_EN.to_win(),
+        DISPLAY_NAME_EN,
+        &dll_path,
+    )?;
     register_tsf_categories()
 }
 
 pub fn unregister_server() -> Result<()> {
     let _ = unregister_tsf_categories();
-    let _ = unregister_tsf_profile();
+    let _ = unregister_tsf_profile(LANGID_VIETNAMESE, &GUID_ZGO_PROFILE_VI.to_win());
+    let _ = unregister_tsf_profile(LANGID_ENGLISH_US, &GUID_ZGO_PROFILE_EN.to_win());
 
     let clsid_str = CLSID_ZGO_TEXT_SERVICE.format_braced();
     let clsid_key_path = to_wide_null(&format!("CLSID\\{clsid_str}"));
@@ -129,16 +145,21 @@ pub fn unregister_server() -> Result<()> {
     Ok(())
 }
 
-fn register_tsf_profile(icon_path: &str) -> Result<()> {
+fn register_tsf_profile(
+    lang_id: u16,
+    profile_guid: &windows::core::GUID,
+    display_name: &str,
+    icon_path: &str,
+) -> Result<()> {
     let mgr: ITfInputProcessorProfileMgr =
         unsafe { CoCreateInstance(&CLSID_TF_InputProcessorProfiles, None, CLSCTX_INPROC_SERVER)? };
-    let desc_w = to_wide_slice(DISPLAY_NAME);
+    let desc_w = to_wide_slice(display_name);
     let icon_w = to_wide_slice(icon_path);
     unsafe {
         mgr.RegisterProfile(
             &CLSID_ZGO_TEXT_SERVICE.to_win(),
-            LANGID_VIETNAMESE,
-            &GUID_ZGO_PROFILE_VI.to_win(),
+            lang_id,
+            profile_guid,
             &desc_w,
             &icon_w,
             0,
@@ -150,17 +171,10 @@ fn register_tsf_profile(icon_path: &str) -> Result<()> {
     }
 }
 
-fn unregister_tsf_profile() -> Result<()> {
+fn unregister_tsf_profile(lang_id: u16, profile_guid: &windows::core::GUID) -> Result<()> {
     let mgr: ITfInputProcessorProfileMgr =
         unsafe { CoCreateInstance(&CLSID_TF_InputProcessorProfiles, None, CLSCTX_INPROC_SERVER)? };
-    unsafe {
-        mgr.UnregisterProfile(
-            &CLSID_ZGO_TEXT_SERVICE.to_win(),
-            LANGID_VIETNAMESE,
-            &GUID_ZGO_PROFILE_VI.to_win(),
-            0,
-        )
-    }
+    unsafe { mgr.UnregisterProfile(&CLSID_ZGO_TEXT_SERVICE.to_win(), lang_id, profile_guid, 0) }
 }
 
 fn required_categories() -> [windows::core::GUID; 6] {

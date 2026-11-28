@@ -1,0 +1,10 @@
+# Statically link VC++ runtime on Windows so AppContainer processes (Notepad, Edge, UWP)
+# and clean Windows 10/11 machines load `zgo_tsf.dll` without external `vcruntime140.dll`.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.i686-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.aarch64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

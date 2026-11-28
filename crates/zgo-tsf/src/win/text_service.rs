@@ -20,8 +20,10 @@ use windows::Win32::UI::TextServices::{
     ITfTextInputProcessorEx_Impl, ITfTextInputProcessor_Impl, ITfThreadMgr, ITfThreadMgrEventSink,
     ITfThreadMgrEventSink_Impl, GUID_COMPARTMENT_EMPTYCONTEXT, GUID_COMPARTMENT_KEYBOARD_DISABLED,
     GUID_MODEBIAS_NUMERIC, GUID_PROP_MODEBIAS, TF_INVALID_COOKIE, TF_MOD_ALT, TF_MOD_CONTROL,
-    TF_MOD_SHIFT, TF_PRESERVEDKEY, TS_SS_NOHIDDENTEXT,
+    TF_MOD_SHIFT, TF_PRESERVEDKEY,
 };
+
+const TS_SD_READONLY_FLAG: u32 = 0x0001;
 
 use crate::guids::{
     GUID_ZGO_DISPLAY_ATTRIBUTE_INPUT, GUID_ZGO_PRESERVED_KEY_TOGGLE,
@@ -113,7 +115,7 @@ impl ZgoTextService {
             }
         }
         if let Ok(status) = unsafe { ctx.GetStatus() } {
-            if (status.dwDynamicFlags & TS_SS_NOHIDDENTEXT) != 0 {
+            if (status.dwDynamicFlags & TS_SD_READONLY_FLAG) != 0 {
                 return true;
             }
         }
@@ -343,7 +345,11 @@ impl ITfKeyEventSink_Impl for ZgoTextService_Impl {
                 plan,
             )
             .into();
-            let _ = request_edit_session_with_fallback(ctx, self.client_id.get(), &session);
+            match request_edit_session_with_fallback(ctx, self.client_id.get(), &session) {
+                Ok(hr) if hr.is_err() => return Ok(FALSE),
+                Err(_) => return Ok(FALSE),
+                _ => {}
+            }
         }
         Ok(if pass_through { FALSE } else { TRUE })
     }

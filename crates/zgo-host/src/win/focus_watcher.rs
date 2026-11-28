@@ -132,6 +132,10 @@ unsafe extern "system" fn win_event_proc(
     let fg = GetForegroundWindow();
     let effective = if fg.0.is_null() { target } else { fg };
     let ctx = inspect_hwnd_context(effective);
+    // Keep displaying/remembering the actual target application rather than zgo-host itself.
+    if ctx.process_name.eq_ignore_ascii_case("zgo-host.exe") {
+        return;
+    }
     HOOK_CB.with(|cell| {
         if let Some(cb) = cell.borrow().as_ref() {
             cb(ctx);
