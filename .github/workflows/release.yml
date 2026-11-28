@@ -91,7 +91,11 @@ jobs:
         shell: pwsh
         run: |
           $ver = "${{ steps.meta.outputs.version }}"
-          choco install innosetup -y --no-progress
+          Copy-Item "dist/x64/zgo-host.exe" "dist/release/zgo-host-$ver-windows-x64.exe"
+          Copy-Item "dist/arm64/zgo-host.exe" "dist/release/zgo-host-$ver-windows-arm64.exe"
+          if (-not (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           & $iscc "/DAppVersion=$ver" "/DStagingDir=..\dist" "installer\zgo.iss"
           Copy-Item "dist\installer\zgo-setup-$ver-windows.exe" "dist\release\zgo-setup-$ver-windows.exe"
