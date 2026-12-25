@@ -50,6 +50,7 @@ pub const WM_APP_PING: u32 = WM_APP + 8;
 pub const WM_APP_TRANSLATE_SELECTION: u32 = WM_APP + 9;
 pub const WM_APP_OCR_TRANSLATE: u32 = WM_APP + 10;
 pub const WM_APP_SYNC_CLIPBOARD_LISTENER: u32 = WM_APP + 11;
+pub const WM_APP_OPEN_TRANSLATE: u32 = WM_APP + 12;
 
 /// Distinct non-zero reply returned by `WM_APP_PING` so newer builds can identify
 /// and take over from older or wedged instances that return `0` via `DefWindowProcW`.
@@ -72,6 +73,7 @@ pub enum SendJob {
         text: String,
         use_shift_left: bool,
         pace_ms: u32,
+        use_clipboard: bool,
     },
     PassVk {
         vk: u16,
@@ -105,6 +107,7 @@ pub struct EngineState {
 #[derive(Debug, Clone)]
 pub enum WebviewEvent {
     Open(WindowMode),
+    OpenTranslate,
     PageLoaded,
     RevealFallback,
     PushJson(String),
@@ -130,7 +133,7 @@ pub struct SharedApp {
     /// DPAPI-encrypted local API key vault.
     pub secrets: Mutex<SecretVault>,
     /// Suppresses auto-clipboard triggers while zGo itself writes clipboard.
-    pub clipboard_ignore_until_ms: AtomicU64,
+    pub clipboard_ignore_until_ms: Arc<AtomicU64>,
 
     pub sender_tx: SyncSender<SendJob>,
     pub config_save_tx: SyncSender<AppConfig>,
@@ -152,6 +155,13 @@ pub struct SharedApp {
     pub dark_mode_active: AtomicBool,
     pub has_active_ghost: AtomicBool,
     pub vn_enabled: AtomicBool,
+    pub cad_auto_clipboard: AtomicBool,
+    pub cad_smart_mode: AtomicBool,
+    pub english_autocorrect: AtomicBool,
+    /// Encoded hotkey IDs (`0x00MM_VVVV` where `MM` is ctrl=1|shift=2|alt=4 and `VVVV` is VK).
+    pub tr_hotkey_selection: AtomicU32,
+    pub tr_hotkey_ocr: AtomicU32,
+    pub tr_hotkey_panel: AtomicU32,
 
     pub ota_busy: AtomicBool,
     pub app_quitting: AtomicBool,
@@ -177,9 +187,13 @@ impl SharedApp {
         config_save_tx: SyncSender<AppConfig>,
         habits_save_tx: SyncSender<HabitMsg>,
         pending_jobs: Arc<AtomicUsize>,
+        clipboard_ignore_until_ms: Arc<AtomicU64>,
     ) -> Self {
         let session = TypingSession::new(&config);
         let dark_active = resolve_is_dark(config.theme);
+        let tr_hk_sel = encode_translate_hotkey(&translate_config.hotkey_selection);
+        let tr_hk_ocr = encode_translate_hotkey(&translate_config.hotkey_ocr);
+        let tr_hk_panel = encode_translate_hotkey(&translate_config.hotkey_quick_panel);
         let ota_initial = OtaSnapshot {
             current_version: env!("CARGO_PKG_VERSION").to_string(),
             ..OtaSnapshot::default()
@@ -198,7 +212,7 @@ impl SharedApp {
             translate_config: Mutex::new(translate_config),
             translate_engine: Mutex::new(TranslateEngine::new()),
             secrets: Mutex::new(secrets),
-            clipboard_ignore_until_ms: AtomicU64::new(0),
+            clipboard_ignore_until_ms,
             sender_tx,
             config_save_tx,
             habits_save_tx,
@@ -217,6 +231,12 @@ impl SharedApp {
             dark_mode_active: AtomicBool::new(dark_active),
             has_active_ghost: AtomicBool::new(false),
             vn_enabled: AtomicBool::new(config.enabled),
+            cad_auto_clipboard: AtomicBool::new(config.cad_auto_clipboard),
+            cad_smart_mode: AtomicBool::new(config.cad_smart_mode),
+            english_autocorrect: AtomicBool::new(config.english_autocorrect),
+            tr_hotkey_selection: AtomicU32::new(tr_hk_sel),
+            tr_hotkey_ocr: AtomicU32::new(tr_hk_ocr),
+            tr_hotkey_panel: AtomicU32::new(tr_hk_panel),
             ota_busy: AtomicBool::new(false),
             app_quitting: AtomicBool::new(false),
             hook_active: AtomicBool::new(false),
@@ -231,8 +251,27 @@ impl SharedApp {
         }
     }
 
+    pub fn sync_translate_hotkeys(&self, tcfg: &TranslateConfig) {
+        self.tr_hotkey_selection.store(
+            encode_translate_hotkey(&tcfg.hotkey_selection),
+            Ordering::Release,
+        );
+        self.tr_hotkey_ocr
+            .store(encode_translate_hotkey(&tcfg.hotkey_ocr), Ordering::Release);
+        self.tr_hotkey_panel.store(
+            encode_translate_hotkey(&tcfg.hotkey_quick_panel),
+            Ordering::Release,
+        );
+    }
+
     pub fn sync_hot_atomics(&self, config: &AppConfig, active_name: &str) {
         self.vn_enabled.store(config.enabled, Ordering::Release);
+        self.cad_auto_clipboard
+            .store(config.cad_auto_clipboard, Ordering::Release);
+        self.cad_smart_mode
+            .store(config.cad_smart_mode, Ordering::Release);
+        self.english_autocorrect
+            .store(config.english_autocorrect, Ordering::Release);
         self.terminal_pace_ms
             .store(config.terminal_pace_ms, Ordering::Release);
         self.ghost_enabled
@@ -256,7 +295,8 @@ impl SharedApp {
             let excluded = config.is_excluded_app(active_name);
             let profile = config.app_profile(active_name);
             let use_shift_left =
-                profile != AppProfile::CodeTerminal && config.uses_shift_left(active_name);
+                !matches!(profile, AppProfile::CodeTerminal | AppProfile::CadClipboard)
+                    && config.uses_shift_left(active_name);
             self.active_excluded.store(excluded, Ordering::Release);
             self.active_profile
                 .store(app_profile_to_u8(profile), Ordering::Release);
@@ -439,6 +479,9 @@ impl SharedApp {
                 strip_markup_tags: tcfg.preprocess.strip_markup_tags,
                 dedup_repeated_chars: tcfg.preprocess.dedup_repeated_chars,
                 dedup_repeated_phrases: tcfg.preprocess.dedup_repeated_phrases,
+                hotkey_selection: tcfg.hotkey_selection,
+                hotkey_ocr: tcfg.hotkey_ocr,
+                hotkey_quick_panel: tcfg.hotkey_quick_panel,
                 providers: tcfg
                     .providers
                     .into_iter()
@@ -487,6 +530,7 @@ impl SharedApp {
             },
             input_method: input_method_slug(config.input_method).to_string(),
             modern_tone_placement: config.modern_tone,
+            free_tone: config.free_tone,
             auto_restore_english: config.restore_non_vn,
             w_to_u_horn: config.w2u,
             bracket_keys: config.brackets,
@@ -507,6 +551,12 @@ impl SharedApp {
             accel_backspace_speed: config.accel_backspace_speed,
             ota_auto_check: config.ota_auto_check,
             learned_words,
+            vn_word_overrides: config.vn_word_overrides,
+            english_autocorrect: config.english_autocorrect,
+            browser_apps: config.browser_apps,
+            cad_auto_clipboard: config.cad_auto_clipboard,
+            cad_smart_mode: config.cad_smart_mode,
+            cad_apps: config.cad_apps,
             ota,
             translate,
             macros: config
@@ -587,6 +637,7 @@ pub const fn app_profile_to_u8(profile: AppProfile) -> u8 {
         AppProfile::Normal => 0,
         AppProfile::BrowserOmnibox => 1,
         AppProfile::CodeTerminal => 2,
+        AppProfile::CadClipboard => 3,
     }
 }
 
@@ -594,6 +645,7 @@ pub const fn u8_to_app_profile(val: u8) -> AppProfile {
     match val {
         1 => AppProfile::BrowserOmnibox,
         2 => AppProfile::CodeTerminal,
+        3 => AppProfile::CadClipboard,
         _ => AppProfile::Normal,
     }
 }
@@ -603,7 +655,46 @@ pub const fn app_profile_slug(profile: AppProfile) -> &'static str {
         AppProfile::Normal => "normal",
         AppProfile::BrowserOmnibox => "browser_omnibox",
         AppProfile::CodeTerminal => "code_terminal",
+        AppProfile::CadClipboard => "cad_clipboard",
     }
+}
+
+/// Encodes a translate hotkey preset slug into a packed `u32` (`(mods << 16) | vk`).
+/// `mods`: bit0 = Ctrl, bit1 = Shift, bit2 = Alt. Returns `0` for `"none"` or unknown.
+pub fn encode_translate_hotkey(slug: &str) -> u32 {
+    match slug.trim().to_ascii_lowercase().as_str() {
+        "ctrl_shift_d" => (0b011u32 << 16) | (b'D' as u32),
+        "ctrl_shift_o" => (0b011u32 << 16) | (b'O' as u32),
+        "ctrl_shift_q" => (0b011u32 << 16) | (b'Q' as u32),
+        "ctrl_shift_t" => (0b011u32 << 16) | (b'T' as u32),
+        "ctrl_alt_d" => (0b101u32 << 16) | (b'D' as u32),
+        "ctrl_alt_o" => (0b101u32 << 16) | (b'O' as u32),
+        "ctrl_alt_q" => (0b101u32 << 16) | (b'Q' as u32),
+        "ctrl_alt_t" => (0b101u32 << 16) | (b'T' as u32),
+        "alt_d" => (0b100u32 << 16) | (b'D' as u32),
+        "alt_o" => (0b100u32 << 16) | (b'O' as u32),
+        "alt_q" => (0b100u32 << 16) | (b'Q' as u32),
+        _ => 0,
+    }
+}
+
+/// Returns `true` if the live modifier state and `vk` match a packed translate hotkey.
+#[inline]
+pub fn matches_translate_hotkey(
+    packed: u32,
+    ctrl: bool,
+    shift: bool,
+    alt: bool,
+    win: bool,
+    vk: u16,
+) -> bool {
+    if packed == 0 || win {
+        return false;
+    }
+    let mods = (packed >> 16) & 0xFF;
+    let target_vk = (packed & 0xFFFF) as u16;
+    let cur_mods = (u32::from(ctrl)) | (u32::from(shift) << 1) | (u32::from(alt) << 2);
+    vk == target_vk && cur_mods == mods
 }
 
 pub const fn toggle_hotkey_to_u8(hotkey: ToggleHotkey) -> u8 {

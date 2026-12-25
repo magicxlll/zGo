@@ -36,6 +36,15 @@ fn english_sorted() -> &'static [&'static str] {
         .as_slice()
 }
 
+/// Returns `true` if `word` exists in the embedded offline English dictionary.
+pub fn is_known_english_word(word: &str) -> bool {
+    if word.len() < 3 || !word.bytes().all(|b| b.is_ascii_alphabetic()) {
+        return false;
+    }
+    let needle = word.to_ascii_lowercase();
+    english_sorted().binary_search(&needle.as_str()).is_ok()
+}
+
 /// Returns up to `limit` lowercase English words matching `prefix` using O(log N) binary search.
 pub fn english_dict_lookup(prefix: &str, limit: usize) -> Vec<&'static str> {
     if limit == 0 || prefix.is_empty() {

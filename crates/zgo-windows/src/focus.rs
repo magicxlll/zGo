@@ -125,7 +125,8 @@ fn handle_foreground_change(hwnd: HWND) {
             let profile = state.config.app_profile(&exe_name);
             let profile_u8 = app_profile_to_u8(profile);
             let use_shift_left =
-                profile != AppProfile::CodeTerminal && state.config.uses_shift_left(&exe_name);
+                !matches!(profile, AppProfile::CodeTerminal | AppProfile::CadClipboard)
+                    && state.config.uses_shift_left(&exe_name);
 
             state.active_app = ActiveApp {
                 name: exe_name,

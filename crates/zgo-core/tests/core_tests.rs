@@ -303,7 +303,13 @@ fn config_round_trip_patch_and_atomic_save() {
     assert!(partial.modern_tone);
     assert!(partial.smart_switch);
     assert!(partial.is_excluded_app(r"C:\Games\CS2.EXE"));
-    assert!(partial.uses_shift_left("CHROME.EXE"));
+    assert_eq!(
+        partial.app_profile("CHROME.EXE"),
+        AppProfile::BrowserOmnibox
+    );
+    assert!(!partial.uses_shift_left("CHROME.EXE"));
+    assert_eq!(partial.app_profile("acad.exe"), AppProfile::CadClipboard);
+    assert!(partial.is_cad_app(r"C:\Program Files\Autodesk\AutoCAD 2025\acad.exe"));
     assert!(!partial.is_excluded_app("notepad.exe"));
 
     let mut cfg = AppConfig {
@@ -896,4 +902,122 @@ fn ota_url_semver_release_parse_and_sha256_verification() {
     assert!(verify_file_sha256sums(&file_path, &sums, "zgo-x64.exe").unwrap());
     assert!(!verify_file_sha256sums(&file_path, &sums, "other.exe").unwrap());
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn her_backspace_learns_vn_override_and_persists_casing() {
+    let cfg = config_with_method(InputMethod::Telex);
+    let mut session = TypingSession::new(&cfg);
+    let mut screen = type_str(&mut session, "her");
+    // Simulate user typing 'her' (either restored as "her" or composed as "hẻ").
+    if screen == "her" {
+        let bs = session.process_key(SessionKey::Backspace);
+        apply_action(&mut screen, SessionKey::Backspace, bs);
+        assert_eq!(screen, "hẻ");
+        assert_eq!(
+            session.take_learned_vn_override(),
+            Some(("her".to_string(), "hẻ".to_string()))
+        );
+    } else {
+        // If engine kept "hẻ" during typing, test Space restore -> BS -> BS.
+        let sp = session.process_key(SessionKey::Space);
+        apply_action(&mut screen, SessionKey::Space, sp);
+        if screen.trim_end() == "her" {
+            let bs1 = session.process_key(SessionKey::Backspace);
+            apply_action(&mut screen, SessionKey::Backspace, bs1);
+            let bs2 = session.process_key(SessionKey::Backspace);
+            apply_action(&mut screen, SessionKey::Backspace, bs2);
+            assert_eq!(screen, "hẻ");
+            assert_eq!(
+                session.take_learned_vn_override(),
+                Some(("her".to_string(), "hẻ".to_string()))
+            );
+        }
+    }
+
+    // Applying learned override makes future "her"/"Her"/"HER" emit "hẻ"/"Hẻ"/"HẺ".
+    let mut cfg_with_ov = config_with_method(InputMethod::Telex);
+    cfg_with_ov
+        .vn_word_overrides
+        .insert("her".to_string(), "hẻ".to_string());
+    assert_eq!(TypingSession::preview_sequence(&cfg_with_ov, "her "), "hẻ ");
+    assert_eq!(TypingSession::preview_sequence(&cfg_with_ov, "Her "), "Hẻ ");
+    assert_eq!(TypingSession::preview_sequence(&cfg_with_ov, "HER "), "HẺ ");
+}
+
+#[test]
+fn free_tone_allows_q_without_u_and_preserves_english() {
+    let telex = AppConfig {
+        free_tone: true,
+        input_method: InputMethod::Telex,
+        ..AppConfig::default()
+    };
+    assert_eq!(TypingSession::preview_sequence(&telex, "qar "), "qả ");
+    assert_eq!(TypingSession::preview_sequence(&telex, "qowr "), "qở ");
+    assert_eq!(TypingSession::preview_sequence(&telex, "Qar "), "Qả ");
+    assert_eq!(TypingSession::preview_sequence(&telex, "test "), "test ");
+    assert_eq!(
+        TypingSession::preview_sequence(&telex, "windows "),
+        "windows "
+    );
+
+    let vni = AppConfig {
+        free_tone: true,
+        input_method: InputMethod::Vni,
+        ..AppConfig::default()
+    };
+    assert_eq!(TypingSession::preview_sequence(&vni, "qa3 "), "qả ");
+    assert_eq!(TypingSession::preview_sequence(&vni, "qo73 "), "qở ");
+
+    let strict = AppConfig {
+        free_tone: false,
+        input_method: InputMethod::Telex,
+        ..AppConfig::default()
+    };
+    assert_ne!(TypingSession::preview_sequence(&strict, "qar "), "qả ");
+}
+
+#[test]
+fn dynamic_output_charset_tcvn3_and_vni_windows() {
+    let cfg = config_with_method(InputMethod::Telex);
+    let mut session = TypingSession::new(&cfg);
+    session.set_output_charset("VNI Windows");
+    assert_eq!(session.output_charset(), "VNI Windows");
+    let screen = type_str(&mut session, "vieetj ");
+    let expected =
+        convert_clipboard_text("việt ", "Unicode", "VNI Windows", CaseMode::Keep, false).unwrap();
+    assert_eq!(screen, expected);
+
+    session.reset();
+    session.set_output_charset("TCVN3 (ABC)");
+    let screen2 = type_str(&mut session, "vieetj ");
+    let expected2 =
+        convert_clipboard_text("việt ", "Unicode", "TCVN3 (ABC)", CaseMode::Keep, false).unwrap();
+    assert_eq!(screen2, expected2);
+
+    session.set_output_charset("Unicode");
+    assert_eq!(session.output_charset(), "Unicode");
+}
+
+#[test]
+fn english_grammar_and_autocorrect_checker() {
+    use zgo_core::{autocorrect_english_word, check_english_text};
+
+    assert_eq!(autocorrect_english_word("teh").as_deref(), Some("the"));
+    assert_eq!(autocorrect_english_word("Teh").as_deref(), Some("The"));
+    assert_eq!(autocorrect_english_word("TEH"), None); // keep acronyms
+    assert_eq!(
+        autocorrect_english_word("recieve").as_deref(),
+        Some("receive")
+    );
+    assert_eq!(autocorrect_english_word("dont").as_deref(), Some("don't"));
+    assert_eq!(autocorrect_english_word("hello"), None);
+
+    let report = check_english_text("i recieve a apple. he are could of gone the the");
+    assert!(!report.issues.is_empty());
+    assert!(report.corrected_text.contains("I receive an apple."));
+    assert!(report.corrected_text.contains("He is"));
+    assert!(report.corrected_text.contains("could have"));
+    assert!(report.corrected_text.contains("the"));
+    assert!(!report.corrected_text.contains("the the"));
 }

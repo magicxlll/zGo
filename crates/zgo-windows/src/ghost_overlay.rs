@@ -41,6 +41,8 @@ use crate::state::to_wide_null;
 const GHOST_CLASS_NAME: &str = "zGo_GhostOverlay";
 const WM_APP_GHOST_WAKE: u32 = WM_APP + 40;
 const WM_APP_GHOST_QUIT: u32 = WM_APP + 41;
+const TIMER_GHOST_DEBOUNCE: usize = 1;
+const GHOST_PAUSE_MS: u32 = 420;
 
 #[derive(Debug, Clone)]
 pub enum GhostMsg {
@@ -53,6 +55,7 @@ struct GhostRenderState {
     dark: bool,
     dpi: u32,
     visible: bool,
+    pending: Option<(String, bool)>,
     rx: Option<Receiver<GhostMsg>>,
 }
 
@@ -66,6 +69,7 @@ thread_local! {
             dark: false,
             dpi: 96,
             visible: false,
+            pending: None,
             rx: None,
         })
     };
@@ -463,8 +467,42 @@ fn drain_messages_and_apply(hwnd: HWND) {
     });
 
     match latest {
-        Some(GhostMsg::Show { text, dark }) => show_overlay_window(hwnd, text, dark),
-        Some(GhostMsg::Hide) => hide_overlay_window(hwnd),
+        Some(GhostMsg::Show { text, dark }) => {
+            let currently_visible = RENDER_STATE.with(|cell| cell.borrow().visible);
+            if currently_visible {
+                // Shrink/update in place without delay when user keeps typing matching letters.
+                unsafe {
+                    let _ = windows::Win32::UI::WindowsAndMessaging::KillTimer(
+                        hwnd,
+                        TIMER_GHOST_DEBOUNCE,
+                    );
+                }
+                show_overlay_window(hwnd, text, dark);
+            } else {
+                // Wait 420ms pause before fading in ghost suggestion (Prompt #456 pacing).
+                RENDER_STATE.with(|cell| {
+                    cell.borrow_mut().pending = Some((text, dark));
+                });
+                unsafe {
+                    let _ = windows::Win32::UI::WindowsAndMessaging::SetTimer(
+                        hwnd,
+                        TIMER_GHOST_DEBOUNCE,
+                        GHOST_PAUSE_MS,
+                        None,
+                    );
+                }
+            }
+        }
+        Some(GhostMsg::Hide) => {
+            RENDER_STATE.with(|cell| {
+                cell.borrow_mut().pending = None;
+            });
+            unsafe {
+                let _ =
+                    windows::Win32::UI::WindowsAndMessaging::KillTimer(hwnd, TIMER_GHOST_DEBOUNCE);
+            }
+            hide_overlay_window(hwnd);
+        }
         None => {}
     }
 }
@@ -478,6 +516,21 @@ extern "system" fn ghost_wnd_proc(
     let handled = std::panic::catch_unwind(|| match msg {
         WM_APP_GHOST_WAKE => {
             drain_messages_and_apply(hwnd);
+            Some(LRESULT(0))
+        }
+        windows::Win32::UI::WindowsAndMessaging::WM_TIMER => {
+            if w_param.0 == TIMER_GHOST_DEBOUNCE {
+                unsafe {
+                    let _ = windows::Win32::UI::WindowsAndMessaging::KillTimer(
+                        hwnd,
+                        TIMER_GHOST_DEBOUNCE,
+                    );
+                }
+                let pending = RENDER_STATE.with(|cell| cell.borrow_mut().pending.take());
+                if let Some((text, dark)) = pending {
+                    show_overlay_window(hwnd, text, dark);
+                }
+            }
             Some(LRESULT(0))
         }
         WM_APP_GHOST_QUIT => {

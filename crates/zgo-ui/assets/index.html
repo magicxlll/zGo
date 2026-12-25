@@ -1068,6 +1068,203 @@
       border-radius: var(--radius-sm);
     }
 
+    /* Lucian UX/UI Prompt #456 · MIT License (c) 2026 Seokwoooo · lucianlabs.dev/uxui-prompt/#456 */
+    .u456 {
+      position: relative;
+      width: 100%;
+    }
+    .u456-box {
+      position: relative;
+      width: 100%;
+      padding: 12px 14px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      cursor: text;
+      transition: border-color .2s cubic-bezier(.2,.8,.2,1), box-shadow .2s cubic-bezier(.2,.8,.2,1);
+    }
+    .u456-box:focus-within {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-soft);
+    }
+    .u456-ta, .u456-ov {
+      display: block;
+      width: 100%;
+      min-height: 72px;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      font-family: var(--font-mono);
+      font-size: 14px;
+      font-weight: 400;
+      line-height: 22px;
+      letter-spacing: -0.01em;
+      white-space: pre-wrap;
+      overflow-wrap: break-word;
+      word-break: keep-all;
+    }
+    .u456-ta {
+      position: relative;
+      z-index: 1;
+      resize: none;
+      background: none;
+      outline: none;
+      color: var(--ink-primary);
+      caret-color: var(--accent);
+      overflow: hidden;
+    }
+    .u456-ta::placeholder {
+      color: var(--ink-muted);
+      opacity: 1;
+    }
+    .u456 .u456-ta:focus-visible {
+      outline: none;
+    }
+    .u456-ov {
+      position: absolute;
+      left: 14px;
+      top: 12px;
+      width: calc(100% - 28px);
+      height: calc(100% - 24px);
+      overflow: hidden;
+      pointer-events: none;
+      color: transparent;
+    }
+    .u456-gh {
+      opacity: 0;
+      filter: blur(3px);
+      transition: opacity .3s cubic-bezier(.2,.8,.2,1), filter .3s cubic-bezier(.2,.8,.2,1);
+    }
+    .u456.is-ghost .u456-gh {
+      opacity: 1;
+      filter: none;
+    }
+    .u456-gt {
+      background: linear-gradient(90deg, var(--ink-primary) 0 44%, var(--ink-muted) 56% 100%);
+      background-size: 240% 100%;
+      background-position: 100% 0;
+      -webkit-background-clip: text;
+      background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .u456.is-take .u456-gt {
+      background-position: 0 0;
+      transition: background-position .42s cubic-bezier(.45,0,.25,1);
+    }
+    .u456-kb {
+      display: inline-block;
+      height: 19px;
+      font-family: inherit;
+      margin-left: 7px;
+      padding: 0 5px;
+      border-radius: 5px;
+      vertical-align: 1px;
+      font-size: 10.5px;
+      font-weight: 600;
+      line-height: 18px;
+      letter-spacing: .01em;
+      color: var(--ink-muted);
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-strong);
+      transform: translateY(2px) scale(.6);
+      opacity: 0;
+      transition: transform .5s cubic-bezier(.34,1.7,.5,1) .14s, opacity .2s cubic-bezier(.2,.8,.2,1) .14s;
+    }
+    .u456.is-ghost .u456-kb {
+      transform: none;
+      opacity: 1;
+    }
+    .u456.is-take .u456-kb {
+      transform: translateY(1.5px) scale(.9);
+      opacity: 0;
+      transition: transform .1s cubic-bezier(.2,.8,.2,1), opacity .2s cubic-bezier(.2,.8,.2,1) .12s;
+    }
+    .u456-sr {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .u456, .u456 *, .u456 *::before, .u456 *::after {
+        animation-duration: .001ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: .001ms !important;
+      }
+    }
+
+    .tr-two-pane {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 10px;
+    }
+    @media (max-width: 680px) {
+      .tr-two-pane {
+        grid-template-columns: 1fr;
+      }
+    }
+    .tr-pane {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 0;
+    }
+    .tr-pane-out {
+      min-height: 112px;
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-subtle);
+      color: var(--ink-primary);
+      font-size: 13.5px;
+      line-height: 1.5;
+      white-space: pre-wrap;
+      overflow-wrap: break-word;
+    }
+    .tr-pane-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--ink-muted);
+      min-height: 18px;
+    }
+    .grammar-bar {
+      margin-top: 8px;
+      padding: 8px 10px;
+      border-radius: var(--radius-xs);
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-subtle);
+      font-size: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .grammar-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .grammar-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-surface);
+      color: var(--ink-primary);
+      font-size: 11.5px;
+      cursor: pointer;
+    }
+    .grammar-chip:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
     .sandbox-ghost-bar {
       display: flex;
       align-items: center;
@@ -2010,6 +2207,18 @@
 
             <div class="row">
               <div class="row-text">
+                <div class="row-label">Bỏ dấu tự do</div>
+                <div class="row-desc">Cho phép bỏ dấu trên nguyên âm đặc biệt như <code>qả</code>, <code>qở</code> mà vẫn giữ nguyên từ tiếng Anh.</div>
+              </div>
+              <div class="row-control">
+                <button type="button" class="switch" role="switch" id="sw-free-tone" aria-checked="true" aria-label="Bỏ dấu tự do">
+                  <span class="switch-thumb"></span>
+                </button>
+              </div>
+            </div>
+
+            <div class="row">
+              <div class="row-text">
                 <div class="row-label">Tự khôi phục từ tiếng Anh</div>
                 <div class="row-desc">Giữ nguyên chuỗi gốc khi nhận diện từ không khớp âm tiết tiếng Việt.</div>
               </div>
@@ -2084,15 +2293,16 @@
           </div>
           <div class="card card-pad sandbox">
             <div class="field">
-              <label class="field-label" for="sandbox-input">Gõ thử Telex, nhấn <kbd>Tab</kbd> nhận gợi ý, thử <code>- việc 1</code> + <kbd>Enter</kbd>, hoặc giữ <kbd>Backspace</kbd>.</label>
-              <div class="sandbox-stage">
-                <textarea id="sandbox-input" class="textarea input-mono" rows="2" autocomplete="off" spellcheck="false" placeholder="tieengs Vieejt, xin ch, hoặc - việc 1..."></textarea>
+              <label class="field-label" for="sandbox-input">Tạm dừng khi gõ để hiện gợi ý mờ; nhấn <kbd>Tab</kbd> (hoặc <kbd>&rarr;</kbd>) nhận gợi ý, <kbd>Esc</kbd> bỏ qua. Hỗ trợ <code>- việc 1</code> + <kbd>Enter</kbd> và giữ <kbd>Backspace</kbd>.</label>
+              <!-- Lucian UX/UI Prompt #456 · MIT License (c) 2026 Seokwoooo · lucianlabs.dev/uxui-prompt/#456 -->
+              <div class="u456" id="u456-root">
+                <div class="u456-box" id="u456-box">
+                  <div class="u456-ov" id="u456-ov" aria-hidden="true"></div>
+                  <textarea id="sandbox-input" class="u456-ta" rows="3" autocomplete="off" spellcheck="false" aria-describedby="u456-hint" placeholder="Gõ thử: tieengs Vieejt, qar, xin ch, hoặc - việc 1..."></textarea>
+                </div>
+                <p class="u456-sr" id="u456-hint">Nhấn Tab để nhận gợi ý mờ, hoặc Esc để ẩn</p>
+                <p class="u456-sr" id="u456-live" role="status"></p>
               </div>
-            </div>
-
-            <div class="sandbox-ghost-bar" id="sandbox-ghost-bar" aria-live="polite">
-              <span class="ghost-preview-text" id="sandbox-ghost-text">Gợi ý thông minh sẽ xuất hiện tại đây khi bạn gõ.</span>
-              <span id="sandbox-ghost-hint" hidden><kbd>Tab</kbd> nhận gợi ý</span>
             </div>
 
             <div class="sandbox-presets" aria-label="Ví dụ thử nhanh">
@@ -2147,6 +2357,18 @@
               </div>
               <div class="row-control">
                 <button type="button" class="switch" role="switch" id="sw-auto-learn" aria-checked="true" aria-label="Tự học từ theo thói quen">
+                  <span class="switch-thumb"></span>
+                </button>
+              </div>
+            </div>
+
+            <div class="row">
+              <div class="row-text">
+                <div class="row-label">Tự sửa chính tả tiếng Anh khi gõ</div>
+                <div class="row-desc">Tự sửa các lỗi đánh máy phổ biến (<code>teh</code> &rarr; <code>the</code>, <code>recieve</code> &rarr; <code>receive</code>, <code>dont</code> &rarr; <code>don't</code>) khi đang ở chế độ tiếng Anh. Tự bỏ qua Terminal và AutoCAD.</div>
+              </div>
+              <div class="row-control">
+                <button type="button" class="switch" role="switch" id="sw-en-autocorrect" aria-checked="true" aria-label="Tự sửa chính tả tiếng Anh khi gõ">
                   <span class="switch-thumb"></span>
                 </button>
               </div>
@@ -2280,6 +2502,20 @@
                 <button type="button" class="btn btn-sm" id="btn-clear-learned-cancel">Hủy</button>
                 <button type="button" class="btn btn-sm btn-danger-solid" id="btn-clear-learned-confirm">Xóa toàn bộ</button>
               </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="section">
+          <div class="section-head">
+            <h2 class="section-title">Ghi đè từ ưu tiên tiếng Việt</h2>
+            <span class="section-meta" id="vn-override-count">0 từ</span>
+          </div>
+          <div class="card card-pad">
+            <p class="row-desc" style="margin:0 0 10px;">Khi bạn gõ nhanh bị đổi sang tiếng Anh (vd: <code>her</code>) rồi nhấn <kbd>Backspace</kbd> xóa chữ <code>r</code>, zGo tự chuyển thành <code>hẻ</code> và ghi nhớ vĩnh viễn tại đây.</p>
+            <div class="app-list scroll-area" id="vn-override-list"></div>
+            <div style="display:flex; justify-content:flex-end; margin-top:10px;">
+              <button type="button" class="btn btn-sm btn-danger" id="btn-clear-overrides">Xóa tất cả ghi đè</button>
             </div>
           </div>
         </div>
@@ -2444,6 +2680,50 @@
                 <button type="submit" class="btn">Thêm</button>
               </form>
               <div class="app-list scroll-area" id="code-apps-list"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="section">
+          <div class="section-head">
+            <h2 class="section-title">Hỗ trợ AutoCAD (Clipboard &amp; LISP)</h2>
+            <span class="section-meta" id="cad-apps-count">0 ứng dụng</span>
+          </div>
+          <div class="card">
+            <div class="row">
+              <div class="row-text">
+                <div class="row-label">Tự dán qua Clipboard trong AutoCAD</div>
+                <div class="row-desc">Sửa triệt để lỗi dấu <code>?</code> trong <em>Enhanced Attribute Editor</em> và hộp thoại text cũ mà không cần bật tay chế độ Clipboard.</div>
+              </div>
+              <div class="row-control">
+                <button type="button" class="switch" role="switch" id="sw-cad-clipboard" aria-checked="true" aria-label="Tự dán qua Clipboard trong AutoCAD">
+                  <span class="switch-thumb"></span>
+                </button>
+              </div>
+            </div>
+            <div class="row">
+              <div class="row-text">
+                <div class="row-label">Tự nhận diện lệnh &amp; bảng mã font</div>
+                <div class="row-desc">Gõ lệnh CAD giữ tiếng Anh; vào sửa text/attribute tự chuyển tiếng Việt và bảng mã (Unicode / TCVN3 / VNI Windows).</div>
+              </div>
+              <div class="row-control">
+                <button type="button" class="switch" role="switch" id="sw-cad-smart" aria-checked="true" aria-label="Tự nhận diện lệnh và bảng mã font AutoCAD">
+                  <span class="switch-thumb"></span>
+                </button>
+              </div>
+            </div>
+            <div style="padding: var(--space-3) var(--space-4) var(--space-4); border-top: 1px solid var(--border-hairline);">
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
+                <span class="row-desc" style="margin:0;">Xuất tệp kèm <code>AutoZGo.lsp</code> rồi nạp bằng lệnh <code>APPLOAD</code> trong AutoCAD (lệnh bật/tắt: <code>AZGO</code>).</span>
+                <button type="button" class="btn btn-sm" id="btn-export-cad-lisp">Xuất AutoZGo.lsp</button>
+              </div>
+              <div class="feedback" id="cad-lisp-feedback" style="margin-bottom:8px;"></div>
+              <form class="app-add-row" id="cad-apps-form">
+                <label class="sr-only" for="cad-apps-input">Tên tiến trình CAD</label>
+                <input id="cad-apps-input" class="input input-mono" type="text" placeholder="vd: acad.exe, acadlt.exe, zwcad.exe" autocomplete="off">
+                <button type="submit" class="btn">Thêm</button>
+              </form>
+              <div class="app-list scroll-area" id="cad-apps-list"></div>
             </div>
           </div>
         </div>
@@ -2638,8 +2918,8 @@
         <!-- Live Translator -->
         <div class="section">
           <div class="section-head">
-            <h2 class="section-title">Dịch trực tiếp</h2>
-            <span class="section-meta"><kbd>Ctrl+Shift+D</kbd> vùng chọn · <kbd>Ctrl+Shift+O</kbd> OCR</span>
+            <h2 class="section-title">Dịch trực tiếp (2 khung)</h2>
+            <span class="section-meta" id="tr-hotkey-summary">Ctrl+Shift+D · Ctrl+Shift+O · Ctrl+Shift+Q</span>
           </div>
           <div class="card card-pad">
             <div class="tr-bar">
@@ -2653,8 +2933,28 @@
                 <option value="concise">Ngắn gọn</option>
               </select>
             </div>
-            <div style="margin-top:10px;">
-              <textarea class="tr-textarea" id="tr-input" placeholder="Nhập hoặc dán văn bản cần dịch (Ctrl+Enter để dịch ngay)..."></textarea>
+            <div class="tr-two-pane">
+              <div class="tr-pane">
+                <textarea class="tr-textarea" id="tr-input" placeholder="Nhập hoặc dán văn bản (tự dịch sau 0.65s hoặc Ctrl+Enter)..."></textarea>
+                <div class="tr-pane-meta">
+                  <span id="tr-src-count">0 ký tự</span>
+                  <button type="button" class="btn btn-sm" id="btn-tr-grammar">Kiểm tra tiếng Anh</button>
+                </div>
+              </div>
+              <div class="tr-pane">
+                <div class="tr-pane-out" id="tr-result-text" aria-live="polite">Bản dịch sẽ hiển thị tại đây...</div>
+                <div class="tr-pane-meta">
+                  <span id="tr-result-provider">—</span>
+                  <span id="tr-result-latency">—</span>
+                </div>
+              </div>
+            </div>
+            <div class="grammar-bar" id="tr-grammar-bar" hidden>
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+                <span id="tr-grammar-summary">—</span>
+                <button type="button" class="btn btn-sm" id="btn-tr-grammar-apply">Áp dụng tất cả</button>
+              </div>
+              <div class="grammar-chips" id="tr-grammar-chips"></div>
             </div>
             <div class="tr-actions">
               <button type="button" class="btn btn-primary" id="btn-tr-run">Dịch ngay</button>
@@ -2663,12 +2963,58 @@
               <button type="button" class="btn" id="btn-tr-speak">Đọc kết quả</button>
               <button type="button" class="btn" id="btn-tr-copy">Sao chép</button>
             </div>
-            <div class="tr-result" id="tr-result-box" hidden>
-              <div class="tr-result-head">
-                <span id="tr-result-provider">—</span>
-                <span id="tr-result-latency">—</span>
+            <div id="tr-result-box" hidden></div>
+          </div>
+        </div>
+
+        <!-- Configurable Translation Hotkeys -->
+        <div class="section">
+          <div class="section-head">
+            <h2 class="section-title">Phím tắt dịch thuật</h2>
+          </div>
+          <div class="card">
+            <div class="row">
+              <div class="row-text">
+                <div class="row-label">Dịch nhanh vùng chọn</div>
+                <div class="row-desc">Tự sao chép văn bản đang bôi đen và hiện bản dịch nổi.</div>
               </div>
-              <div class="tr-result-body" id="tr-result-text"></div>
+              <div class="row-control">
+                <select class="select" id="sel-tr-hk-sel" aria-label="Phím tắt dịch vùng chọn">
+                  <option value="ctrl_shift_d">Ctrl + Shift + D</option>
+                  <option value="ctrl_shift_t">Ctrl + Shift + T</option>
+                  <option value="ctrl_alt_d">Ctrl + Alt + D</option>
+                  <option value="alt_d">Alt + D</option>
+                  <option value="none">Tắt</option>
+                </select>
+              </div>
+            </div>
+            <div class="row">
+              <div class="row-text">
+                <div class="row-label">Chụp màn hình OCR &amp; dịch</div>
+                <div class="row-desc">Khoanh vùng trên màn hình để nhận diện chữ và dịch.</div>
+              </div>
+              <div class="row-control">
+                <select class="select" id="sel-tr-hk-ocr" aria-label="Phím tắt OCR màn hình">
+                  <option value="ctrl_shift_o">Ctrl + Shift + O</option>
+                  <option value="ctrl_alt_o">Ctrl + Alt + O</option>
+                  <option value="alt_o">Alt + O</option>
+                  <option value="none">Tắt</option>
+                </select>
+              </div>
+            </div>
+            <div class="row">
+              <div class="row-text">
+                <div class="row-label">Mở nhanh bảng dịch 2 khung</div>
+                <div class="row-desc">Mở thẳng cửa sổ nhập văn bản dịch và đặt con trỏ vào ô nhập.</div>
+              </div>
+              <div class="row-control">
+                <select class="select" id="sel-tr-hk-panel" aria-label="Phím tắt mở bảng dịch">
+                  <option value="ctrl_shift_q">Ctrl + Shift + Q</option>
+                  <option value="ctrl_alt_q">Ctrl + Alt + Q</option>
+                  <option value="alt_q">Alt + Q</option>
+                  <option value="none">Tắt</option>
+                </select>
+              </div>
             </div>
           </div>
         </div>
@@ -2882,7 +3228,9 @@
       const APP_PROFILE_LABELS = {
         normal: "Thông thường",
         address_bar: "Thanh địa chỉ",
-        code_terminal: "Terminal / IDE"
+        code_terminal: "Terminal / IDE",
+        browser_omnibox: "Trình duyệt / Chat",
+        cad_clipboard: "AutoCAD (Clipboard)"
       };
 
       const DEFAULT_STATE = {
@@ -2890,6 +3238,7 @@
         theme: "system",
         input_method: "telex",
         modern_tone_placement: true,
+        free_tone: true,
         auto_restore_english: true,
         w_to_u_horn: true,
         bracket_keys: false,
@@ -2913,6 +3262,12 @@
         accel_backspace_speed: 3,
         ota_auto_check: true,
         learned_words: [],
+        vn_word_overrides: {},
+        english_autocorrect: true,
+        browser_apps: ["chrome.exe", "msedge.exe", "brave.exe", "firefox.exe", "coccoc.exe", "browser.exe", "arc.exe"],
+        cad_auto_clipboard: true,
+        cad_smart_mode: true,
+        cad_apps: ["acad.exe", "acadlt.exe", "bricscad.exe", "zwcad.exe", "gstarcad.exe"],
         ota: {
           state: "idle",
           current_version: "0.0.1",
@@ -2935,6 +3290,9 @@
           strip_markup_tags: true,
           dedup_repeated_chars: false,
           dedup_repeated_phrases: false,
+          hotkey_selection: "ctrl_shift_d",
+          hotkey_ocr: "ctrl_shift_o",
+          hotkey_quick_panel: "ctrl_shift_q",
           providers: [
             { id: "free_google_gtx", label: "Dịch nhanh 1 (Miễn phí)", enabled: true, priority: 0, is_ai: false, supports_api_key: false, has_api_key: false, endpoint: "", model: "" },
             { id: "free_microsoft", label: "Dịch nhanh 2 (Miễn phí)", enabled: true, priority: 1, is_ai: false, supports_api_key: false, has_api_key: false, endpoint: "", model: "" },
@@ -3348,6 +3706,15 @@
           if (inp && inp.value) updateSandboxDisplay(inp.value, previewFallback(inp.value));
         } else if (msg.type === "translate_result" && msg.data) {
           handleTranslateResult(msg.data);
+        } else if (msg.type === "grammar_result" && msg.data) {
+          handleGrammarResult(msg.data);
+        } else if (msg.type === "autocad_lisp_result" && msg.data) {
+          const fb = $("cad-lisp-feedback");
+          if (fb) {
+            fb.className = msg.data.ok ? "feedback is-success" : "feedback is-error";
+            fb.textContent = msg.data.message || "";
+          }
+          showToast(msg.data.message || (msg.data.ok ? "Đã xuất AutoZGo.lsp." : "Xuất thất bại."), { error: !msg.data.ok });
         } else if (msg.type === "preview" && msg.data) {
           const inp = document.getElementById("sandbox-input");
           if (inp && msg.data.raw === inp.value) {
@@ -3560,31 +3927,109 @@
         $("btn-clear-learned-ask").disabled = list.length === 0;
       }
 
-      function updateGhostBar(raw) {
-        const ghostTextEl = $("sandbox-ghost-text");
-        const hintEl = $("sandbox-ghost-hint");
-        if (!state.ghost_enabled) {
+      // Lucian UX/UI Prompt #456 Ghost Suggestion controller (exact motion timing & a11y)
+      const u456Rm = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const u456State = { shown: false, taking: false, dismissed: false, ghost: "", pauseTimer: 0, hideTimer: 0 };
+
+      function u456Esc(s) {
+        return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c]));
+      }
+
+      function u456Paint() {
+        const ov = $("u456-ov");
+        const inp = $("sandbox-input");
+        if (!ov || !inp) return;
+        const g = u456State.ghost;
+        ov.innerHTML = "<span>" + u456Esc(inp.value) + "</span>"
+          + (g ? '<span class="u456-gh"><span class="u456-gt">' + u456Esc(g) + '</span><kbd class="u456-kb">Tab</kbd></span>' : "");
+        ov.scrollTop = inp.scrollTop;
+      }
+
+      function u456Hide() {
+        const root = $("u456-root");
+        window.clearTimeout(u456State.pauseTimer);
+        if (!u456State.shown) {
+          u456State.ghost = "";
           activeGhost = null;
-          ghostTextEl.textContent = "Ghost Inline đang tắt (bật trong mục Thông minh).";
-          hintEl.hidden = true;
+          u456Paint();
+          return;
+        }
+        u456State.shown = false;
+        activeGhost = null;
+        if (root) root.classList.remove("is-ghost");
+        u456State.hideTimer = window.setTimeout(() => {
+          if (!u456State.shown) {
+            u456State.ghost = "";
+            u456Paint();
+          }
+        }, u456Rm ? 0 : 320);
+      }
+
+      function u456Show(match) {
+        const root = $("u456-root");
+        const ov = $("u456-ov");
+        const live = $("u456-live");
+        window.clearTimeout(u456State.hideTimer);
+        u456State.ghost = match.suffix;
+        activeGhost = match;
+        u456Paint();
+        if (ov) void ov.offsetWidth;
+        u456State.shown = true;
+        if (root) root.classList.add("is-ghost");
+        if (live) live.textContent = "Gợi ý: " + match.suffix.trim();
+      }
+
+      function u456Accept() {
+        const root = $("u456-root");
+        const inp = $("sandbox-input");
+        const live = $("u456-live");
+        if (!u456State.shown || u456State.taking || !inp || !root) return false;
+        u456State.taking = true;
+        root.classList.add("is-take");
+        const full = inp.value + u456State.ghost;
+        window.setTimeout(() => {
+          inp.value = full;
+          inp.setSelectionRange(full.length, full.length);
+          u456State.shown = false;
+          u456State.ghost = "";
+          activeGhost = null;
+          root.classList.remove("is-ghost", "is-take");
+          u456Paint();
+          u456State.taking = false;
+          if (live) live.textContent = "Đã nhận gợi ý";
+          requestPreview(full);
+        }, u456Rm ? 0 : 460);
+        return true;
+      }
+
+      function updateGhostBar(raw) {
+        if (u456State.taking) return;
+        const inp = $("sandbox-input");
+        if (!state.ghost_enabled || !raw || !inp || inp.selectionStart !== raw.length || inp.selectionEnd !== raw.length) {
+          u456Hide();
           return;
         }
         const match = findGhostSuggestion(raw);
-        activeGhost = match;
-        if (!match) {
-          ghostTextEl.textContent = raw
-            ? "Chưa có gợi ý khớp cụm vừa gõ."
-            : "Gợi ý thông minh sẽ xuất hiện tại đây khi bạn gõ.";
-          hintEl.hidden = true;
+        if (!match || !match.suffix) {
+          u456Hide();
           return;
         }
-        ghostTextEl.textContent = "";
-        const pre = document.createTextNode(match.prefix);
-        const suf = document.createElement("span");
-        suf.className = "ghost-suffix";
-        suf.textContent = match.suffix;
-        ghostTextEl.append(pre, suf);
-        hintEl.hidden = false;
+        // Shrink in place without delay when typing matching letters.
+        if (u456State.shown && match.suffix.length < u456State.ghost.length) {
+          u456State.ghost = match.suffix;
+          activeGhost = match;
+          u456Paint();
+          return;
+        }
+        u456Hide();
+        if (u456State.dismissed) return;
+        u456State.pauseTimer = window.setTimeout(() => {
+          if (u456State.dismissed || u456State.taking || !state.ghost_enabled) return;
+          const cur = $("sandbox-input");
+          if (!cur || cur.selectionStart !== cur.value.length) return;
+          const m = findGhostSuggestion(cur.value);
+          if (m && m.suffix) u456Show(m);
+        }, u456Rm ? 0 : 420);
       }
 
       function updateSandboxDisplay(raw, result) {
@@ -3780,6 +4225,10 @@
         $("btn-tone-old").setAttribute("aria-pressed", String(!state.modern_tone_placement));
 
         // Switches
+        setSwitch($("sw-free-tone"), state.free_tone !== false);
+        setSwitch($("sw-en-autocorrect"), state.english_autocorrect !== false);
+        setSwitch($("sw-cad-clipboard"), state.cad_auto_clipboard !== false);
+        setSwitch($("sw-cad-smart"), state.cad_smart_mode !== false);
         setSwitch($("sw-auto-restore"), state.auto_restore_english);
         setSwitch($("sw-w-horn"), state.w_to_u_horn);
         setSwitch($("sw-brackets"), state.bracket_keys);
@@ -3814,6 +4263,15 @@
 
         renderMacros();
         renderLearnedWords();
+        renderVnOverrides();
+        renderChipList(
+          "cad-apps-list",
+          "cad-apps-count",
+          state.cad_apps || [],
+          "ứng dụng",
+          (name) => patchConfig({ cad_apps: (state.cad_apps || []).filter((x) => x !== name) }),
+          "Chưa có ứng dụng CAD nào."
+        );
         renderChipList(
           "code-apps-list",
           "code-apps-count",
@@ -3884,13 +4342,84 @@
         renderTranslate();
       }
 
+      function renderVnOverrides() {
+        const listEl = $("vn-override-list");
+        const countEl = $("vn-override-count");
+        if (!listEl || !countEl) return;
+        const map = state.vn_word_overrides || {};
+        const entries = Object.entries(map);
+        countEl.textContent = `${entries.length} từ`;
+        const clearBtn = $("btn-clear-overrides");
+        if (clearBtn) clearBtn.disabled = entries.length === 0;
+        listEl.textContent = "";
+        if (entries.length === 0) {
+          const empty = document.createElement("span");
+          empty.className = "cell-muted";
+          empty.style.fontSize = "12px";
+          empty.textContent = "Chưa có từ ghi đè nào. Ví dụ: gõ her rồi nhấn Backspace xóa r sẽ tự thêm her → hẻ.";
+          listEl.appendChild(empty);
+          return;
+        }
+        entries.forEach(([raw, vn]) => {
+          const chip = document.createElement("span");
+          chip.className = "chip";
+          const txt = document.createElement("span");
+          txt.textContent = `${raw} → ${vn}`;
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "chip-remove";
+          btn.setAttribute("aria-label", `Xóa ghi đè ${raw}`);
+          btn.textContent = "×";
+          btn.addEventListener("click", () => {
+            post({ cmd: "remove_vn_override", raw });
+          });
+          chip.append(txt, btn);
+          listEl.appendChild(chip);
+        });
+      }
+
+      let lastGrammarReport = null;
+      function handleGrammarResult(report) {
+        lastGrammarReport = report;
+        const bar = $("tr-grammar-bar");
+        const sum = $("tr-grammar-summary");
+        const chips = $("tr-grammar-chips");
+        const applyBtn = $("btn-tr-grammar-apply");
+        if (!bar || !sum || !chips) return;
+        const issues = (report && report.issues) || [];
+        bar.hidden = false;
+        chips.textContent = "";
+        if (issues.length === 0) {
+          sum.textContent = "Không phát hiện lỗi chính tả hoặc ngữ pháp tiếng Anh.";
+          if (applyBtn) applyBtn.hidden = true;
+          return;
+        }
+        sum.textContent = `Phát hiện ${issues.length} gợi ý sửa tiếng Anh:`;
+        if (applyBtn) applyBtn.hidden = false;
+        issues.slice(0, 12).forEach((issue) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "grammar-chip";
+          btn.title = issue.message || "";
+          btn.textContent = `${issue.original} → ${issue.suggestion}`;
+          btn.addEventListener("click", () => {
+            const inp = $("tr-input");
+            if (!inp) return;
+            inp.value = inp.value.replace(issue.original, issue.suggestion);
+            post({ cmd: "check_english_grammar", text: inp.value });
+            scheduleAutoTranslate();
+          });
+          chips.appendChild(btn);
+        });
+      }
+
       function handleTranslateResult(data) {
         const btn = $("btn-tr-run");
         btn.disabled = false;
         btn.textContent = "Dịch ngay";
         const box = $("tr-result-box");
         if (!data.ok) {
-          box.hidden = false;
+          if (box) box.hidden = false;
           $("tr-result-provider").textContent = "Lỗi dịch";
           $("tr-result-latency").textContent = "";
           $("tr-result-text").textContent = data.message || "Không thể dịch văn bản.";
@@ -3898,7 +4427,7 @@
           return;
         }
         lastTranslatedText = data.translated_text || "";
-        box.hidden = false;
+        if (box) box.hidden = false;
         $("tr-result-provider").textContent = (data.provider_label || "Dịch nhanh") + (data.from_cache ? " · bộ đệm" : "");
         $("tr-result-latency").textContent = typeof data.latency_ms === "number" ? `${data.latency_ms} ms` : "";
         $("tr-result-text").textContent = lastTranslatedText;
@@ -4138,6 +4667,14 @@
         setSwitch($("sw-tr-skip-punct"), tr.skip_only_punctuation);
         setSwitch($("sw-tr-strip-tags"), tr.strip_markup_tags);
         setSwitch($("sw-tr-dedup"), tr.dedup_repeated_chars || tr.dedup_repeated_phrases);
+        if ($("sel-tr-hk-sel")) $("sel-tr-hk-sel").value = tr.hotkey_selection || "ctrl_shift_d";
+        if ($("sel-tr-hk-ocr")) $("sel-tr-hk-ocr").value = tr.hotkey_ocr || "ctrl_shift_o";
+        if ($("sel-tr-hk-panel")) $("sel-tr-hk-panel").value = tr.hotkey_quick_panel || "ctrl_shift_q";
+        const hkSummary = $("tr-hotkey-summary");
+        if (hkSummary) {
+          const fmt = (s) => (!s || s === "none") ? "Tắt" : s.split("_").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join("+");
+          hkSummary.textContent = `${fmt(tr.hotkey_selection)} · ${fmt(tr.hotkey_ocr)} · ${fmt(tr.hotkey_quick_panel)}`;
+        }
         renderTranslateProviders();
         renderTranslateTables();
         renderTranslateHistory();
@@ -4200,17 +4737,19 @@
       document.querySelectorAll(".scroll-area").forEach(bindAutoHideScrollbar);
 
       // Navigation tabs
-      document.querySelectorAll(".nav-item").forEach((tab) => {
-        tab.addEventListener("click", () => {
-          const target = tab.dataset.tab;
-          document.querySelectorAll(".nav-item").forEach((t) => {
-            t.setAttribute("aria-selected", String(t === tab));
-          });
-          document.querySelectorAll(".pane").forEach((p) => {
-            p.classList.toggle("is-active", p.id === `pane-${target}`);
-          });
-          $("main-content").scrollTop = 0;
+      function selectTab(target) {
+        document.querySelectorAll(".nav-item").forEach((t) => {
+          t.setAttribute("aria-selected", String(t.dataset.tab === target));
         });
+        document.querySelectorAll(".pane").forEach((p) => {
+          p.classList.toggle("is-active", p.id === `pane-${target}`);
+        });
+        $("main-content").scrollTop = 0;
+      }
+      window.__zgoSelectTab = selectTab;
+
+      document.querySelectorAll(".nav-item").forEach((tab) => {
+        tab.addEventListener("click", () => selectTab(tab.dataset.tab));
       });
 
       // Quick V / E
@@ -4233,6 +4772,10 @@
 
       // Toggle switches
       [
+        ["sw-free-tone", "free_tone"],
+        ["sw-en-autocorrect", "english_autocorrect"],
+        ["sw-cad-clipboard", "cad_auto_clipboard"],
+        ["sw-cad-smart", "cad_smart_mode"],
         ["sw-auto-restore", "auto_restore_english"],
         ["sw-w-horn", "w_to_u_horn"],
         ["sw-brackets", "bracket_keys"],
@@ -4296,20 +4839,49 @@
       }
 
       const sandboxInput = $("sandbox-input");
-      sandboxInput.addEventListener("input", (e) => requestPreview(e.target.value));
+      const u456Box = $("u456-box");
+      if (u456Box) {
+        u456Box.addEventListener("mousedown", (e) => {
+          if (e.target === u456Box) {
+            e.preventDefault();
+            sandboxInput.focus({ preventScroll: true });
+          }
+        });
+      }
+      sandboxInput.addEventListener("input", (e) => {
+        u456State.dismissed = false;
+        requestPreview(e.target.value);
+      });
+      sandboxInput.addEventListener("click", () => {
+        if (u456State.shown && sandboxInput.selectionStart !== sandboxInput.value.length) u456Hide();
+      });
+      sandboxInput.addEventListener("blur", () => {
+        if (u456State.shown) u456Hide();
+      });
+      sandboxInput.addEventListener("scroll", () => {
+        const ov = $("u456-ov");
+        if (ov) ov.scrollTop = sandboxInput.scrollTop;
+      });
       sandboxInput.addEventListener("keyup", (e) => {
         if (e.key === "Backspace") bsRepeatCount = 0;
       });
       sandboxInput.addEventListener("keydown", (e) => {
-        // 1. Accept Ghost Inline suggestion on Tab
-        if (e.key === "Tab" && !e.shiftKey && state.ghost_enabled && activeGhost) {
+        // 1. Accept / dismiss Prompt #456 Ghost Suggestion
+        if (e.key === "Tab" && !e.shiftKey && u456State.shown) {
           e.preventDefault();
-          const start = sandboxInput.selectionStart;
-          const val = sandboxInput.value;
-          const inserted = activeGhost.suffix;
-          sandboxInput.value = val.slice(0, start) + inserted + val.slice(sandboxInput.selectionEnd);
-          sandboxInput.selectionStart = sandboxInput.selectionEnd = start + inserted.length;
-          requestPreview(sandboxInput.value);
+          u456Accept();
+          return;
+        }
+        if (e.key === "ArrowRight" && u456State.shown && sandboxInput.selectionStart === sandboxInput.value.length) {
+          e.preventDefault();
+          u456Accept();
+          return;
+        }
+        if (e.key === "Escape" && u456State.shown) {
+          e.preventDefault();
+          e.stopPropagation();
+          u456State.dismissed = true;
+          u456Hide();
           return;
         }
 
@@ -4523,9 +5095,22 @@
         });
       }
 
+      wireAppForm("cad-apps-form", "cad-apps-input", "cad_apps");
       wireAppForm("code-apps-form", "code-apps-input", "code_terminal_apps");
       wireAppForm("excluded-form", "excluded-input", "excluded_apps");
       wireAppForm("shiftleft-form", "shiftleft-input", "shift_left_apps");
+
+      if ($("btn-clear-overrides")) {
+        $("btn-clear-overrides").addEventListener("click", () => {
+          post({ cmd: "clear_vn_overrides" });
+          showToast("Đã xóa tất cả ghi đè Việt/Anh.");
+        });
+      }
+      if ($("btn-export-cad-lisp")) {
+        $("btn-export-cad-lisp").addEventListener("click", () => {
+          post({ cmd: "export_autocad_lisp" });
+        });
+      }
 
       // OTA Actions
       $("btn-check-update").addEventListener("click", () => {
@@ -4589,13 +5174,51 @@
           show_overlay: false
         });
       };
+      let autoTranslateTimer = 0;
+      function scheduleAutoTranslate() {
+        const inp = $("tr-input");
+        const countEl = $("tr-src-count");
+        if (countEl && inp) countEl.textContent = `${inp.value.length} ký tự`;
+        window.clearTimeout(autoTranslateTimer);
+        if (!inp || !inp.value.trim()) {
+          if ($("tr-result-text")) $("tr-result-text").textContent = "Bản dịch sẽ hiển thị tại đây...";
+          if ($("tr-grammar-bar")) $("tr-grammar-bar").hidden = true;
+          return;
+        }
+        autoTranslateTimer = window.setTimeout(() => {
+          triggerTranslate();
+        }, 650);
+      }
+
       $("btn-tr-run").addEventListener("click", triggerTranslate);
+      $("tr-input").addEventListener("input", scheduleAutoTranslate);
       $("tr-input").addEventListener("keydown", (e) => {
         if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
           e.preventDefault();
+          window.clearTimeout(autoTranslateTimer);
           triggerTranslate();
         }
       });
+      if ($("btn-tr-grammar")) {
+        $("btn-tr-grammar").addEventListener("click", () => {
+          const text = $("tr-input").value.trim();
+          if (!text) return;
+          post({ cmd: "check_english_grammar", text });
+        });
+      }
+      if ($("btn-tr-grammar-apply")) {
+        $("btn-tr-grammar-apply").addEventListener("click", () => {
+          if (lastGrammarReport && lastGrammarReport.corrected_text) {
+            $("tr-input").value = lastGrammarReport.corrected_text;
+            post({ cmd: "check_english_grammar", text: lastGrammarReport.corrected_text });
+            scheduleAutoTranslate();
+            showToast("Đã áp dụng các gợi ý sửa tiếng Anh.");
+          }
+        });
+      }
+      if ($("sel-tr-hk-sel")) $("sel-tr-hk-sel").addEventListener("change", (e) => patchTranslate({ hotkey_selection: e.target.value }));
+      if ($("sel-tr-hk-ocr")) $("sel-tr-hk-ocr").addEventListener("change", (e) => patchTranslate({ hotkey_ocr: e.target.value }));
+      if ($("sel-tr-hk-panel")) $("sel-tr-hk-panel").addEventListener("change", (e) => patchTranslate({ hotkey_quick_panel: e.target.value }));
       $("btn-tr-ocr").addEventListener("click", () => post({ cmd: "capture_ocr_translate" }));
       $("btn-tr-clip").addEventListener("click", () => post({ cmd: "translate_clipboard" }));
       $("btn-tr-speak").addEventListener("click", () => {

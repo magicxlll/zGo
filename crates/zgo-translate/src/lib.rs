@@ -18,7 +18,8 @@ pub mod preprocess;
 pub mod providers;
 
 pub use config::{
-    ProviderConfig, TonePreset, TranslateConfig, TranslateProviderKind, default_providers,
+    ProviderConfig, TRANSLATE_HOTKEY_PRESETS, TonePreset, TranslateConfig, TranslateProviderKind,
+    default_providers,
 };
 pub use crypto::{base64_encode, format_http_gmt_date, generate_hex_guid, hmac_sha256, url_encode};
 pub use engine::{

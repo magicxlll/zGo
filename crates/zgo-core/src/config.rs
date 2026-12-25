@@ -20,8 +20,8 @@ pub const DEFAULT_EXCLUDED_APPS: &[&str] = &[
     "dota2.exe",
 ];
 
-/// Default browser process names (lowercase) that benefit from Shift+Left selection replacement.
-pub const DEFAULT_SHIFT_LEFT_APPS: &[&str] = &[
+/// Default browser process names (lowercase) using [`AppProfile::BrowserOmnibox`] (paced `VK_BACK`).
+pub const DEFAULT_BROWSER_APPS: &[&str] = &[
     "chrome.exe",
     "msedge.exe",
     "brave.exe",
@@ -29,6 +29,23 @@ pub const DEFAULT_SHIFT_LEFT_APPS: &[&str] = &[
     "coccoc.exe",
     "browser.exe",
     "arc.exe",
+    "opera.exe",
+    "vivaldi.exe",
+    "chromium.exe",
+];
+
+/// Default legacy apps (lowercase) using `Shift+Left` selection replacement.
+///
+/// Empty by default because modern browser chat/contenteditable editors drop or lag on `Shift+Left`.
+pub const DEFAULT_SHIFT_LEFT_APPS: &[&str] = &[];
+
+/// Default CAD process names (lowercase) using [`AppProfile::CadClipboard`].
+pub const DEFAULT_CAD_APPS: &[&str] = &[
+    "acad.exe",
+    "acadlt.exe",
+    "bricscad.exe",
+    "zwcad.exe",
+    "gstarcad.exe",
 ];
 
 /// Default terminal and IDE process names / bundle IDs (lowercase) using [`AppProfile::CodeTerminal`].
@@ -70,6 +87,7 @@ pub enum AppProfile {
     Normal,
     BrowserOmnibox,
     CodeTerminal,
+    CadClipboard,
 }
 
 /// UI theme preference.
@@ -176,11 +194,22 @@ fn default_excluded_apps() -> Vec<String> {
         .collect()
 }
 
+fn default_browser_apps() -> Vec<String> {
+    DEFAULT_BROWSER_APPS
+        .iter()
+        .map(|s| (*s).to_string())
+        .collect()
+}
+
 fn default_shift_left_apps() -> Vec<String> {
     DEFAULT_SHIFT_LEFT_APPS
         .iter()
         .map(|s| (*s).to_string())
         .collect()
+}
+
+fn default_cad_apps() -> Vec<String> {
+    DEFAULT_CAD_APPS.iter().map(|s| (*s).to_string()).collect()
 }
 
 fn default_code_terminal_apps() -> Vec<String> {
@@ -214,6 +243,8 @@ pub struct AppConfig {
     #[serde(default = "default_true")]
     pub modern_tone: bool,
     #[serde(default = "default_true")]
+    pub free_tone: bool,
+    #[serde(default = "default_true")]
     pub restore_non_vn: bool,
     #[serde(default = "default_true")]
     pub w2u: bool,
@@ -229,8 +260,20 @@ pub struct AppConfig {
     pub macros: Vec<MacroEntry>,
     #[serde(default = "default_excluded_apps")]
     pub excluded_apps: Vec<String>,
+    #[serde(default = "default_browser_apps")]
+    pub browser_apps: Vec<String>,
     #[serde(default = "default_shift_left_apps")]
     pub shift_left_apps: Vec<String>,
+    #[serde(default = "default_true")]
+    pub cad_auto_clipboard: bool,
+    #[serde(default = "default_true")]
+    pub cad_smart_mode: bool,
+    #[serde(default = "default_cad_apps")]
+    pub cad_apps: Vec<String>,
+    #[serde(default)]
+    pub vn_word_overrides: BTreeMap<String, String>,
+    #[serde(default = "default_true")]
+    pub english_autocorrect: bool,
     pub app_lang_memory: BTreeMap<String, bool>,
     #[serde(default = "default_true")]
     pub code_mode: bool,
@@ -260,6 +303,7 @@ impl Default for AppConfig {
             enabled: true,
             input_method: InputMethod::Telex,
             modern_tone: true,
+            free_tone: true,
             restore_non_vn: true,
             w2u: true,
             brackets: false,
@@ -272,7 +316,13 @@ impl Default for AppConfig {
             theme: ThemeMode::System,
             macros: Vec::new(),
             excluded_apps: default_excluded_apps(),
+            browser_apps: default_browser_apps(),
             shift_left_apps: default_shift_left_apps(),
+            cad_auto_clipboard: true,
+            cad_smart_mode: true,
+            cad_apps: default_cad_apps(),
+            vn_word_overrides: BTreeMap::new(),
+            english_autocorrect: true,
             app_lang_memory: BTreeMap::new(),
             code_mode: true,
             code_terminal_apps: default_code_terminal_apps(),
@@ -303,6 +353,18 @@ impl AppConfig {
         if self.ota_repo.trim().is_empty() {
             self.ota_repo = default_ota_repo();
         }
+        let mut cleaned = BTreeMap::new();
+        for (k, v) in &self.vn_word_overrides {
+            let key = k.trim().to_ascii_lowercase();
+            let val = v.trim().to_string();
+            if !key.is_empty() && !val.is_empty() && key.len() <= 32 && val.chars().count() <= 32 {
+                cleaned.insert(key, val);
+                if cleaned.len() >= 500 {
+                    break;
+                }
+            }
+        }
+        self.vn_word_overrides = cleaned;
     }
 
     /// Applies a partial JSON object patch onto this config atomically.
@@ -331,11 +393,18 @@ impl AppConfig {
 
     /// Classifies `app_id` into an [`AppProfile`].
     ///
-    /// `code_terminal_apps` is checked first, followed by `shift_left_apps`.
+    /// Precedence: `cad_apps` -> `code_terminal_apps` -> `browser_apps`/`shift_left_apps` -> `Normal`.
     pub fn app_profile(&self, app_id: &str) -> AppProfile {
         let needle = normalize_app_id(app_id);
         if needle.is_empty() {
             return AppProfile::Normal;
+        }
+        if self
+            .cad_apps
+            .iter()
+            .any(|entry| normalize_app_id(entry) == needle)
+        {
+            return AppProfile::CadClipboard;
         }
         if self
             .code_terminal_apps
@@ -345,13 +414,19 @@ impl AppConfig {
             return AppProfile::CodeTerminal;
         }
         if self
-            .shift_left_apps
+            .browser_apps
             .iter()
+            .chain(self.shift_left_apps.iter())
             .any(|entry| normalize_app_id(entry) == needle)
         {
             return AppProfile::BrowserOmnibox;
         }
         AppProfile::Normal
+    }
+
+    /// Returns `true` if `app_id` (executable name or full path) is in `cad_apps`.
+    pub fn is_cad_app(&self, app_id: &str) -> bool {
+        self.app_profile(app_id) == AppProfile::CadClipboard
     }
 
     /// Returns `true` if `app_id` (executable name or full path) is in `code_terminal_apps`.

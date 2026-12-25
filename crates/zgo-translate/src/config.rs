@@ -38,6 +38,43 @@ fn default_context_window() -> usize {
     2
 }
 
+fn default_hotkey_selection() -> String {
+    "ctrl_shift_d".to_string()
+}
+
+fn default_hotkey_ocr() -> String {
+    "ctrl_shift_o".to_string()
+}
+
+fn default_hotkey_quick_panel() -> String {
+    "ctrl_shift_q".to_string()
+}
+
+/// Supported global hotkey presets for translation features.
+pub const TRANSLATE_HOTKEY_PRESETS: &[&str] = &[
+    "ctrl_shift_d",
+    "ctrl_shift_o",
+    "ctrl_shift_q",
+    "ctrl_shift_t",
+    "ctrl_alt_d",
+    "ctrl_alt_o",
+    "ctrl_alt_q",
+    "ctrl_alt_t",
+    "alt_d",
+    "alt_o",
+    "alt_q",
+    "none",
+];
+
+fn sanitize_hotkey(raw: &str, fallback: &str) -> String {
+    let lower = raw.trim().to_ascii_lowercase();
+    if TRANSLATE_HOTKEY_PRESETS.contains(&lower.as_str()) {
+        lower
+    } else {
+        fallback.to_string()
+    }
+}
+
 /// Supported translation engines (3 zero-cost web + 3 optional BYOK/local AI).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -247,6 +284,12 @@ pub struct TranslateConfig {
     pub tts_auto_speak: bool,
     #[serde(default = "default_context_window")]
     pub context_window: usize,
+    #[serde(default = "default_hotkey_selection")]
+    pub hotkey_selection: String,
+    #[serde(default = "default_hotkey_ocr")]
+    pub hotkey_ocr: String,
+    #[serde(default = "default_hotkey_quick_panel")]
+    pub hotkey_quick_panel: String,
     #[serde(default)]
     pub preprocess: PreprocessConfig,
     #[serde(default = "default_providers")]
@@ -270,6 +313,9 @@ impl Default for TranslateConfig {
             tts_enabled: true,
             tts_auto_speak: false,
             context_window: default_context_window(),
+            hotkey_selection: default_hotkey_selection(),
+            hotkey_ocr: default_hotkey_ocr(),
+            hotkey_quick_panel: default_hotkey_quick_panel(),
             preprocess: PreprocessConfig::default(),
             providers: default_providers(),
             glossary: Vec::new(),
@@ -283,6 +329,9 @@ impl TranslateConfig {
     pub fn sanitize(&mut self) {
         self.overlay_auto_hide_sec = self.overlay_auto_hide_sec.min(30);
         self.context_window = self.context_window.min(6);
+        self.hotkey_selection = sanitize_hotkey(&self.hotkey_selection, "ctrl_shift_d");
+        self.hotkey_ocr = sanitize_hotkey(&self.hotkey_ocr, "ctrl_shift_o");
+        self.hotkey_quick_panel = sanitize_hotkey(&self.hotkey_quick_panel, "ctrl_shift_q");
         if self.source_lang.trim().is_empty() {
             self.source_lang = default_source_lang();
         }

@@ -119,3 +119,33 @@
   - `diag.rs`: Ghi thêm `thread={thread_name}` trong `unhandled_exception_filter`.
   - `scripts/windows/zgo-diagnose.ps1`: Sửa định dạng hex cho mã thoát âm (`-1073740771` → `0xC000041D`) và chỉ gắn `[BLOCKER]` cho cảnh báo Defender liên quan `*zgo*`.
 - **Kiểm chứng:** `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (**45/45 PASS**), `cargo xwin clippy` x64+arm64 `-- -D warnings`, `./scripts/build-windows.sh` (`zgo-x64.exe` 5.95 MB, `zgo-arm64.exe` 5.40 MB), PE audit PASS (`Subsystem=2`, `vcrt=False`, manifest hợp lệ), mọi lời gọi `DrawTextW` đều đi qua `draw_text_safe`.
+
+---
+
+## 8. 7 Cải tiến Gõ phím, AutoCAD, Trình duyệt, Dịch 2 khung & Ghost #456 (`2026-12-25`)
+
+1. **Học ghi đè dấu hỏi (`her` → `hẻ`) & Bỏ dấu tự do (`qả`, `qở`):**
+   - `crates/zgo-core/src/session.rs` & `config.rs`: Thêm `free_tone` (mặc định `true`), `vn_word_overrides` (tối đa 500 mục, giữ kiểu chữ HOA/thường/Title), cơ chế phát hiện `her` (bị giữ tiếng Anh) + `Backspace` xóa `r` → tự đổi sang `hẻ` và lưu vĩnh viễn; `try_free_tone_compose` hỗ trợ `qả`, `qở` (Telex & VNI) mà không đụng từ tiếng Anh (`is_known_english_word` trong `lexicon.rs`).
+2. **Sửa lag/mất chữ trên trình duyệt & khung chat (`BrowserOmnibox`):**
+   - Đổi `DEFAULT_SHIFT_LEFT_APPS = &[]`, thêm `DEFAULT_BROWSER_APPS`; trình duyệt/chat luôn dùng `VK_BACK` tách đợt + nhịp `pace_ms = 1ms`.
+3. **Tự dán Clipboard trong AutoCAD (`AppProfile::CadClipboard`):**
+   - `sender.rs`: Tự động dùng Clipboard (`Ctrl+V`) cho ký tự tiếng Việt non-ASCII trong AutoCAD (sửa triệt để lỗi dấu `?` ở *Enhanced Attribute Editor*), tự sao lưu và hoàn trả Clipboard cũ sau 180ms rảnh, đồng thời cập nhật `clipboard_ignore_until_ms` để không kích hoạt tự dịch Clipboard.
+   - Đồng bộ `ZGO_PROFILE_CAD_CLIPBOARD = 3` trong `crates/zgo-ffi/include/zgo_ffi.h` và `crates/zgo-ffi/src/lib.rs`.
+4. **Cầu nối AutoCAD thông minh & bảng mã (`cad_bridge.rs` + `scripts/autocad/AutoZGo.lsp`):**
+   - Đọc `HKCU\Software\zGo\AutoCAD` (và tương thích sẵn `HKCU\Software\Sigma\AutoLang`/`AutoCharset`); khi chưa nạp LISP vẫn tự chuyển **Việt** khi vào hộp thoại text/attribute và **Anh** khi quay lại dòng lệnh/canvas (dựa theo chuyển trạng thái `last_in_text_editor`).
+   - Hỗ trợ chuyển động bảng mã `Unicode` / `TCVN3 (ABC)` / `VNI Windows` trong `TypingSession` và tự hoàn nguyên `Unicode` khi rời AutoCAD; đóng gói sẵn `dist/windows/AutoZGo.lsp` và nút **Xuất AutoZGo.lsp**.
+5. **Phím tắt dịch thuật tùy chỉnh & Giao diện Dịch 2 khung kiểu song song:**
+   - `crates/zgo-translate/src/config.rs`: Thêm `hotkey_selection` (`ctrl_shift_d`), `hotkey_ocr` (`ctrl_shift_o`), `hotkey_quick_panel` (`ctrl_shift_q`) kèm kiểm tra hợp lệ và đồng bộ lock-free qua `SharedApp::sync_translate_hotkeys`.
+   - `crates/zgo-ui/assets/index.html`: Nâng cấp tab Dịch thuật thành 2 khung song song tự dịch sau 650ms (cùng `Ctrl+Enter`), exposed `window.__zgoSelectTab` cho `WM_APP_OPEN_TRANSLATE`.
+6. **Kiểm tra chính tả & ngữ pháp tiếng Anh ngoại tuyến (`crates/zgo-core/src/english_check.rs`):**
+   - So sánh nghiên cứu `harper-core` (Apache-2.0, ~1.83 MiB, 0 runtime deps) vs mô-đun thuần Rust không thêm dependency; triển khai bộ kiểm tra nhẹ gồm ~160 lỗi đánh máy/rút gọn phổ biến, fallback edit-distance-1, `a`/`an`, hòa hợp chủ-vị, `could/should/would/must of`, lặp từ, đại từ `i`, viết hoa đầu câu; kèm `autocorrect_english_word` bảo thủ khi gõ chế độ tiếng Anh (bỏ qua Terminal & AutoCAD).
+7. **Áp dụng Ghost Suggestion (Prompt #456) & `ghost_overlay.rs`:**
+   - `crates/zgo-ui/assets/index.html`: Thay `.sandbox-ghost-bar` bằng `.u456` (tokens *Warm Paper & Matte Ink*, comment MIT bỏ `https://`, độ trễ dừng 420ms, blur fade 0.3s, ink-spread 0.42s, keycap `Tab` spring 0.5s, settle 460ms, `prefers-reduced-motion`, hỗ trợ `Tab`/`ArrowRight`/`Esc`).
+   - `crates/zgo-windows/src/ghost_overlay.rs`: Thêm debounce timer 420ms trước khi hiện và thu gọn trực tiếp khi gõ tiếp chữ khớp.
+
+- **Kiểm chứng:**
+  - `cc -std=c99 -fsyntax-only -Wall -Wextra -Werror crates/zgo-ffi/include/zgo_ffi.h`: **PASS**
+  - `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`: **PASS (0 warnings)**
+  - `cargo test --workspace`: **49/49 PASS** (`zgo-core` 22, `zgo-ffi` 7, `zgo-translate` 15, `zgo-ui` 5)
+  - `cargo xwin clippy` x64 & arm64 `-- -D warnings`: **PASS (0 warnings)**
+  - `./scripts/build-windows.sh` + PE audit: `zgo-x64.exe` **5.92 MB** (`Subsystem=2`, `vcruntime140=False`), `zgo-arm64.exe` **5.34 MB** (`Subsystem=2`, `vcruntime140=False`), đủ `AutoZGo.lsp` (3.9 KB), `zgo-diagnose.ps1`, `zgo-diagnose.cmd`.

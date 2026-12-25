@@ -2,6 +2,7 @@
 
 pub mod config;
 pub mod convert;
+pub mod english_check;
 pub mod error;
 pub mod lexicon;
 pub mod session;
@@ -9,14 +10,18 @@ pub mod smart;
 pub mod updater;
 
 pub use config::{
-    AppConfig, AppProfile, CaseMode, DEFAULT_CODE_TERMINAL_APPS, DEFAULT_EXCLUDED_APPS,
-    DEFAULT_OTA_REPO, DEFAULT_SHIFT_LEFT_APPS, InputMethod, MacroEntry, ThemeMode, ToggleHotkey,
+    AppConfig, AppProfile, CaseMode, DEFAULT_BROWSER_APPS, DEFAULT_CAD_APPS,
+    DEFAULT_CODE_TERMINAL_APPS, DEFAULT_EXCLUDED_APPS, DEFAULT_OTA_REPO, DEFAULT_SHIFT_LEFT_APPS,
+    InputMethod, MacroEntry, ThemeMode, ToggleHotkey,
 };
 pub use convert::{charset_names, convert_clipboard_text};
+pub use english_check::{
+    GrammarCategory, GrammarIssue, GrammarReport, autocorrect_english_word, check_english_text,
+};
 pub use error::CoreError;
 pub use lexicon::{
     GhostSuggestion, HabitStore, PhraseCount, WordCount, english_dict_lookup, fold_vi,
-    is_sensitive_text,
+    is_known_english_word, is_sensitive_text,
 };
 pub use ngosen_bamboo::typing;
 pub use session::{SessionAction, SessionKey, TypingSession, minimal_char_diff};

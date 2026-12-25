@@ -122,6 +122,7 @@ fn decode_app_profile(profile: u32) -> Option<AppProfile> {
         0 => Some(AppProfile::Normal),
         1 => Some(AppProfile::BrowserOmnibox),
         2 => Some(AppProfile::CodeTerminal),
+        3 => Some(AppProfile::CadClipboard),
         _ => None,
     }
 }

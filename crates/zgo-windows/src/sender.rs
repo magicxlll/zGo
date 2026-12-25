@@ -1,7 +1,11 @@
 use std::{
-    sync::{Arc, atomic::AtomicUsize, mpsc::Receiver},
+    sync::{
+        Arc,
+        atomic::{AtomicU64, AtomicUsize, Ordering},
+        mpsc::{Receiver, RecvTimeoutError},
+    },
     thread,
-    time::Duration,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -11,9 +15,18 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 
 use crate::{
-    hook,
+    clipboard, hook,
     state::{SendJob, ZGO_INJECTED_TAG},
 };
+
+const VK_V_CODE: VIRTUAL_KEY = VIRTUAL_KEY(0x56);
+
+fn now_unix_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
 
 struct PendingGuard(Arc<AtomicUsize>);
 
@@ -94,10 +107,41 @@ fn flush_inputs(inputs: &[INPUT]) {
     }
 }
 
-pub fn run_sender_loop(rx: Receiver<SendJob>, pending_jobs: Arc<AtomicUsize>) {
+pub fn run_sender_loop(
+    rx: Receiver<SendJob>,
+    pending_jobs: Arc<AtomicUsize>,
+    clipboard_ignore_until_ms: Arc<AtomicU64>,
+) {
     let mut buf: Vec<INPUT> = Vec::with_capacity(128);
+    let mut saved_clipboard: Option<String> = None;
 
-    while let Ok(job) = rx.recv() {
+    let restore_clipboard = |saved: &mut Option<String>| {
+        if let Some(prev) = saved.take() {
+            clipboard_ignore_until_ms.store(now_unix_ms() + 600, Ordering::Release);
+            let _ = clipboard::write_unicode(&prev);
+        }
+    };
+
+    loop {
+        let job = if saved_clipboard.is_some() {
+            match rx.recv_timeout(Duration::from_millis(180)) {
+                Ok(j) => j,
+                Err(RecvTimeoutError::Timeout) => {
+                    restore_clipboard(&mut saved_clipboard);
+                    continue;
+                }
+                Err(RecvTimeoutError::Disconnected) => {
+                    restore_clipboard(&mut saved_clipboard);
+                    break;
+                }
+            }
+        } else {
+            match rx.recv() {
+                Ok(j) => j,
+                Err(_) => break,
+            }
+        };
+
         let _guard = PendingGuard(Arc::clone(&pending_jobs));
         buf.clear();
 
@@ -107,11 +151,48 @@ pub fn run_sender_loop(rx: Receiver<SendJob>, pending_jobs: Arc<AtomicUsize>) {
                 text,
                 use_shift_left,
                 pace_ms,
+                use_clipboard,
             } => {
-                // Paced PTY injection for CodeTerminal:
-                // ALWAYS use VK_BACK (never Shift+Left, which emits ^[[1;2D),
-                // and split backspace batch from UTF-16 text batch with a small sleep.
-                if pace_ms > 0 {
+                // AutoCAD & legacy dialogs drop non-ASCII KEYEVENTF_UNICODE into '?'.
+                // Use clipboard paste (Ctrl+V) for non-ASCII text bursts, preserving prior clipboard.
+                if use_clipboard && !text.is_empty() && !text.is_ascii() {
+                    if backspaces > 0 {
+                        for _ in 0..backspaces {
+                            push_vk_tap(&mut buf, VK_BACK, false);
+                        }
+                        flush_inputs(&buf);
+                        buf.clear();
+                        thread::sleep(Duration::from_millis(2));
+                    }
+                    if saved_clipboard.is_none() {
+                        saved_clipboard = clipboard::read_unicode().ok();
+                    }
+                    clipboard_ignore_until_ms.store(now_unix_ms() + 800, Ordering::Release);
+                    if clipboard::write_unicode(&text).is_ok() {
+                        let need_release_shift = hook::is_shift_down();
+                        if need_release_shift {
+                            buf.push(vk_input(VK_SHIFT, KEYEVENTF_KEYUP));
+                        }
+                        let need_ctrl = !hook::is_ctrl_down();
+                        if need_ctrl {
+                            buf.push(vk_input(VK_LCONTROL, KEYBD_EVENT_FLAGS(0)));
+                        }
+                        push_vk_tap(&mut buf, VK_V_CODE, false);
+                        if need_ctrl {
+                            buf.push(vk_input(VK_LCONTROL, KEYEVENTF_KEYUP));
+                        }
+                        if need_release_shift {
+                            buf.push(vk_input(VK_SHIFT, KEYBD_EVENT_FLAGS(0)));
+                        }
+                        flush_inputs(&buf);
+                        thread::sleep(Duration::from_millis(12));
+                    } else {
+                        push_unicode_text(&mut buf, &text);
+                        flush_inputs(&buf);
+                    }
+                // Paced VK_BACK + split UTF-16 injection for CodeTerminal & BrowserOmnibox:
+                // NEVER send Shift+Left, split backspace batch from UTF-16 batch with a small sleep.
+                } else if pace_ms > 0 {
                     if backspaces > 0 {
                         for _ in 0..backspaces {
                             push_vk_tap(&mut buf, VK_BACK, false);

@@ -41,7 +41,7 @@ use wry::{
 use zgo_core::{AppConfig, AppProfile, CaseMode, ThemeMode, TypingSession};
 
 use crate::{
-    autostart, clipboard, diag,
+    autostart, cad_bridge, clipboard, diag,
     state::{
         IDI_APP, SharedApp, WM_APP_QUIT, WM_APP_SYNC_CLIPBOARD_LISTENER, WM_THREAD_REINSTALL_HOOK,
         WebviewEvent, WindowMode, app_profile_to_u8, resolve_is_dark, to_wide_null,
@@ -387,8 +387,9 @@ fn handle_ipc_command(
                         let profile = cfg_clone.app_profile(&app_name_snap);
                         state.active_app.excluded = cfg_clone.is_excluded_app(&app_name_snap);
                         state.active_app.profile = app_profile_to_u8(profile);
-                        state.active_app.use_shift_left = profile != AppProfile::CodeTerminal
-                            && cfg_clone.uses_shift_left(&app_name_snap);
+                        state.active_app.use_shift_left =
+                            !matches!(profile, AppProfile::CodeTerminal | AppProfile::CadClipboard)
+                                && cfg_clone.uses_shift_left(&app_name_snap);
                         new_profile = Some(profile);
                     }
                     if cfg_clone.launch_at_login != prev_launch {
@@ -506,6 +507,79 @@ fn handle_ipc_command(
             shared.queue_habits_save();
             shared.notify_state_changed();
         }
+        "check_english_grammar" => {
+            let text = value.get("text").and_then(|v| v.as_str()).unwrap_or("");
+            let report = zgo_core::check_english_text(text);
+            let json = serde_json::json!({
+                "type": "grammar_result",
+                "data": report,
+            })
+            .to_string();
+            push_json(webview, &json);
+        }
+        "remove_vn_override" => {
+            let raw = value
+                .get("raw")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_ascii_lowercase();
+            if !raw.is_empty() {
+                let cfg_to_save = if let Ok(mut state) = shared.engine.lock() {
+                    state.config.vn_word_overrides.remove(&raw);
+                    Some(state.config.clone())
+                } else {
+                    None
+                };
+                if let Some(cfg) = cfg_to_save {
+                    if let Ok(mut session) = shared.session.lock() {
+                        session.apply_config(&cfg);
+                    }
+                    shared.save_config_async(cfg);
+                    shared.notify_state_changed();
+                }
+            }
+        }
+        "clear_vn_overrides" => {
+            let cfg_to_save = if let Ok(mut state) = shared.engine.lock() {
+                state.config.vn_word_overrides.clear();
+                Some(state.config.clone())
+            } else {
+                None
+            };
+            if let Some(cfg) = cfg_to_save {
+                if let Ok(mut session) = shared.session.lock() {
+                    session.apply_config(&cfg);
+                }
+                shared.save_config_async(cfg);
+                shared.notify_state_changed();
+            }
+        }
+        "export_autocad_lisp" => {
+            let (ok, message, path_str) = match cad_bridge::export_autocad_lisp() {
+                Ok(path) => {
+                    let p = path.display().to_string();
+                    (
+                        true,
+                        format!(
+                            "Đã xuất tệp AutoZGo.lsp tại: {p} (nạp bằng lệnh APPLOAD trong AutoCAD)."
+                        ),
+                        p,
+                    )
+                }
+                Err(err) => (false, err, String::new()),
+            };
+            let json = serde_json::json!({
+                "type": "autocad_lisp_result",
+                "data": {
+                    "ok": ok,
+                    "message": message,
+                    "path": path_str,
+                }
+            })
+            .to_string();
+            push_json(webview, &json);
+        }
         "update_translate_config" => {
             let Some(patch) = value.get("patch") else {
                 return IpcOutcome::Continue;
@@ -530,6 +604,7 @@ fn handle_ipc_command(
                         eng.clear_cache();
                     }
                     let _ = cfg.save();
+                    shared.sync_translate_hotkeys(&cfg);
                 }
             }
             if sync_clip {
@@ -624,7 +699,8 @@ fn handle_ipc_command(
                     state.active_app.excluded = cfg.is_excluded_app(&app_name_snap);
                     state.active_app.profile = app_profile_to_u8(profile);
                     state.active_app.use_shift_left =
-                        profile != AppProfile::CodeTerminal && cfg.uses_shift_left(&app_name_snap);
+                        !matches!(profile, AppProfile::CodeTerminal | AppProfile::CadClipboard)
+                            && cfg.uses_shift_left(&app_name_snap);
                     new_profile = Some(profile);
                 }
             }
@@ -864,6 +940,40 @@ pub fn run_main_loop(
                                     ),
                                 );
                             }
+                        }
+                    }
+                }
+                WebviewEvent::OpenTranslate => {
+                    if let Some(ref mut h) = host {
+                        if h.mode != WindowMode::Advanced {
+                            apply_window_mode(
+                                &shared_loop,
+                                &h.window,
+                                &h.webview,
+                                h.hwnd,
+                                WindowMode::Advanced,
+                            );
+                            h.mode = WindowMode::Advanced;
+                            center_on_primary_monitor(h.hwnd);
+                        }
+                        reveal_host(h, &shared_loop, true);
+                        let _ = h.webview.evaluate_script(
+                            "window.__zgoSelectTab && window.__zgoSelectTab('translate'); setTimeout(function(){var el=document.getElementById('tr-input'); if(el) el.focus();}, 90);",
+                        );
+                    } else {
+                        let created = catch_unwind(AssertUnwindSafe(|| {
+                            create_settings_host(
+                                &shared_loop,
+                                target,
+                                &proxy_loop,
+                                WindowMode::Advanced,
+                            )
+                        }));
+                        if let Ok(Some(h)) = created {
+                            let _ = h.webview.evaluate_script(
+                                "setTimeout(function(){ window.__zgoSelectTab && window.__zgoSelectTab('translate'); var el=document.getElementById('tr-input'); if(el) el.focus(); }, 220);",
+                            );
+                            host = Some(h);
                         }
                     }
                 }

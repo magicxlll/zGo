@@ -67,6 +67,8 @@ EOF
 
 cp "$ROOT_DIR/scripts/windows/zgo-diagnose.ps1" "$DIST_DIR/zgo-diagnose.ps1"
 cp "$ROOT_DIR/scripts/windows/zgo-diagnose.cmd" "$DIST_DIR/zgo-diagnose.cmd"
+mkdir -p "$DIST_DIR"
+cp "$ROOT_DIR/scripts/autocad/AutoZGo.lsp" "$DIST_DIR/AutoZGo.lsp"
 
 echo "==> Done! Output in $DIST_DIR:"
 ls -lh "$DIST_DIR"

@@ -3,6 +3,8 @@
 #[cfg(windows)]
 mod autostart;
 #[cfg(windows)]
+mod cad_bridge;
+#[cfg(windows)]
 mod clipboard;
 #[cfg(windows)]
 mod diag;
@@ -418,6 +420,7 @@ fn run_windows() {
     let (save_tx, save_rx) = mpsc::sync_channel::<AppConfig>(32);
     let (habits_tx, habits_rx) = mpsc::sync_channel::<HabitMsg>(128);
     let pending_jobs = Arc::new(AtomicUsize::new(0));
+    let clipboard_ignore_until_ms = Arc::new(std::sync::atomic::AtomicU64::new(0));
 
     let shared = Arc::new(SharedApp::new(
         config,
@@ -428,6 +431,7 @@ fn run_windows() {
         save_tx,
         habits_tx,
         Arc::clone(&pending_jobs),
+        Arc::clone(&clipboard_ignore_until_ms),
     ));
     hook::set_shared(Arc::clone(&shared));
     focus::set_shared(Arc::clone(&shared));
@@ -458,9 +462,16 @@ fn run_windows() {
         .ok();
 
     let sender_pending = Arc::clone(&pending_jobs);
+    let sender_clip_ignore = Arc::clone(&clipboard_ignore_until_ms);
     let sender_thread = thread::Builder::new()
         .name("zgo-sender".to_string())
-        .spawn(move || sender::run_sender_loop(sender_rx, sender_pending))
+        .spawn(move || sender::run_sender_loop(sender_rx, sender_pending, sender_clip_ignore))
+        .ok();
+
+    let cad_shared = Arc::clone(&shared);
+    let cad_thread = thread::Builder::new()
+        .name("zgo-cad-bridge".to_string())
+        .spawn(move || cad_bridge::run_cad_bridge_loop(cad_shared))
         .ok();
 
     let saver_thread = thread::Builder::new()
@@ -575,6 +586,9 @@ fn run_windows() {
         let _ = t.join();
     }
     if let Some(t) = sender_thread {
+        let _ = t.join();
+    }
+    if let Some(t) = cad_thread {
         let _ = t.join();
     }
     if let Some(t) = ghost_thread {

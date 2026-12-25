@@ -31,14 +31,17 @@ use windows::Win32::{
         },
     },
 };
-use zgo_core::{AppProfile, BackspaceAction, SessionAction, SessionKey, SmartEnterResult};
+use zgo_core::{
+    AppProfile, BackspaceAction, SessionAction, SessionKey, SmartEnterResult,
+    autocorrect_english_word,
+};
 
 use crate::{
     diag, ghost_overlay,
     state::{
-        SendJob, SharedApp, WM_APP_CONVERT_CLIPBOARD, WM_APP_OCR_TRANSLATE,
+        SendJob, SharedApp, WM_APP_CONVERT_CLIPBOARD, WM_APP_OCR_TRANSLATE, WM_APP_OPEN_TRANSLATE,
         WM_APP_TRANSLATE_SELECTION, WM_THREAD_QUIT, WM_THREAD_REINSTALL_HOOK, ZGO_INJECTED_TAG,
-        u8_to_app_profile,
+        matches_translate_hotkey, u8_to_app_profile,
     },
 };
 
@@ -329,13 +332,18 @@ fn replace_job(
     profile: AppProfile,
 ) -> SendJob {
     let is_terminal = profile == AppProfile::CodeTerminal;
-    let use_shift_left = if is_terminal {
+    let is_cad = profile == AppProfile::CadClipboard;
+    let is_browser = profile == AppProfile::BrowserOmnibox;
+    let use_clipboard = is_cad && shared.cad_auto_clipboard.load(Ordering::Relaxed);
+    let use_shift_left = if is_terminal || is_cad {
         false
     } else {
         shared.active_use_shift_left.load(Ordering::Relaxed)
     };
     let pace_ms = if is_terminal {
         shared.terminal_pace_ms.load(Ordering::Relaxed)
+    } else if is_browser {
+        1
     } else {
         0
     };
@@ -344,6 +352,7 @@ fn replace_job(
         text,
         use_shift_left,
         pace_ms,
+        use_clipboard,
     }
 }
 
@@ -462,15 +471,42 @@ fn handle_keyboard(n_code: i32, w_param: WPARAM, l_param: LPARAM) -> Option<LRES
         return consume_key(vk);
     }
 
-    // Quick hotkey: Ctrl+Shift+D — translate selected text into floating overlay.
-    if ctrl && shift && !alt && !win && vk == b'D' as u16 {
+    // Configurable hotkey: translate selected text into floating overlay.
+    if matches_translate_hotkey(
+        shared.tr_hotkey_selection.load(Ordering::Relaxed),
+        ctrl,
+        shift,
+        alt,
+        win,
+        vk,
+    ) {
         shared.post_tray(WM_APP_TRANSLATE_SELECTION);
         return consume_key(vk);
     }
 
-    // Quick hotkey: Ctrl+Shift+O — capture screen region OCR & translate.
-    if ctrl && shift && !alt && !win && vk == b'O' as u16 {
+    // Configurable hotkey: capture screen region OCR & translate.
+    if matches_translate_hotkey(
+        shared.tr_hotkey_ocr.load(Ordering::Relaxed),
+        ctrl,
+        shift,
+        alt,
+        win,
+        vk,
+    ) {
         shared.post_tray(WM_APP_OCR_TRANSLATE);
+        return consume_key(vk);
+    }
+
+    // Configurable hotkey: open quick 2-pane translator panel.
+    if matches_translate_hotkey(
+        shared.tr_hotkey_panel.load(Ordering::Relaxed),
+        ctrl,
+        shift,
+        alt,
+        win,
+        vk,
+    ) {
+        shared.post_tray(WM_APP_OPEN_TRANSLATE);
         return consume_key(vk);
     }
 
@@ -596,12 +632,49 @@ fn handle_keyboard(n_code: i32, w_param: WPARAM, l_param: LPARAM) -> Option<LRES
     }
 
     let action = session.process_key(key);
+    let learned_override = session.take_learned_vn_override();
     let line_after = if matches!(key, SessionKey::Char(_) | SessionKey::Space) {
         Some(session.current_line().to_string())
     } else {
         None
     };
+
+    // Conservative live English autocorrect on Space when in English mode (skip Code/CAD).
+    let en_autocorrect_action = if key == SessionKey::Space
+        && !shared.vn_enabled.load(Ordering::Relaxed)
+        && shared.english_autocorrect.load(Ordering::Relaxed)
+        && !matches!(profile, AppProfile::CodeTerminal | AppProfile::CadClipboard)
+        && let Some(line) = line_after.as_deref()
+        && let Some(before_space) = line.strip_suffix(' ')
+    {
+        let word = before_space
+            .rsplit(|c: char| !c.is_ascii_alphabetic())
+            .next()
+            .unwrap_or("");
+        // Skip words attached to URLs, paths, or snake_case tokens.
+        let prefix_len = before_space.len().saturating_sub(word.len());
+        let prev_char = before_space[..prefix_len].chars().next_back();
+        let attached_to_code =
+            prev_char.is_some_and(|c| matches!(c, '_' | '/' | '\\' | '@' | ':' | '.' | '-' | '$'));
+        if !attached_to_code && let Some(fixed) = autocorrect_english_word(word) {
+            Some(SessionAction::Replace {
+                backspaces: word.len(),
+                text: format!("{fixed} "),
+            })
+        } else {
+            None
+        }
+    } else {
+        None
+    };
     drop(session);
+
+    if let Some((raw_ov, vn_ov)) = learned_override
+        && let Ok(mut state) = shared.engine.try_lock()
+    {
+        state.config.vn_word_overrides.insert(raw_ov, vn_ov);
+        shared.save_config_async(state.config.clone());
+    }
 
     if let Some(line) = line_after {
         update_ghost_prediction(shared, &line);
@@ -609,7 +682,8 @@ fn handle_keyboard(n_code: i32, w_param: WPARAM, l_param: LPARAM) -> Option<LRES
         hide_ghost(shared);
     }
 
-    dispatch_action(shared, vk, extended, shift, profile, action)
+    let final_action = en_autocorrect_action.unwrap_or(action);
+    dispatch_action(shared, vk, extended, shift, profile, final_action)
 }
 
 fn dispatch_action(

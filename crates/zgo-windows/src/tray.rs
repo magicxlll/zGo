@@ -42,9 +42,10 @@ use crate::{
     state::{
         IDI_TRAY_E, IDI_TRAY_V, SharedApp, TRAY_CLASS_NAME, WM_APP_CHECK_UPDATE,
         WM_APP_CONVERT_CLIPBOARD, WM_APP_OCR_TRANSLATE, WM_APP_OPEN_ADVANCED, WM_APP_OPEN_SETTINGS,
-        WM_APP_PING, WM_APP_QUIT, WM_APP_REFRESH_TRAY, WM_APP_SYNC_CLIPBOARD_LISTENER,
-        WM_APP_TRANSLATE_SELECTION, WM_APP_TRAY_CALLBACK, WM_THREAD_QUIT, WM_THREAD_REINSTALL_HOOK,
-        WebviewEvent, WindowMode, ZGO_PING_ACK, input_method_label, to_wide_null,
+        WM_APP_OPEN_TRANSLATE, WM_APP_PING, WM_APP_QUIT, WM_APP_REFRESH_TRAY,
+        WM_APP_SYNC_CLIPBOARD_LISTENER, WM_APP_TRANSLATE_SELECTION, WM_APP_TRAY_CALLBACK,
+        WM_THREAD_QUIT, WM_THREAD_REINSTALL_HOOK, WebviewEvent, WindowMode, ZGO_PING_ACK,
+        input_method_label, to_wide_null,
     },
     translate_overlay,
     translate_service::{self, TranslateJob},
@@ -517,6 +518,10 @@ extern "system" fn tray_wnd_proc(
             }
             WM_APP_OCR_TRANSLATE => {
                 translate_service::enqueue(TranslateJob::OcrRegion);
+                Some(windows::Win32::Foundation::LRESULT(0))
+            }
+            WM_APP_OPEN_TRANSLATE => {
+                shared.send_webview_event(WebviewEvent::OpenTranslate);
                 Some(windows::Win32::Foundation::LRESULT(0))
             }
             WM_APP_SYNC_CLIPBOARD_LISTENER => {

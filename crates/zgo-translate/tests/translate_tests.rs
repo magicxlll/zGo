@@ -400,16 +400,25 @@ fn translate_config_atomic_save_and_patch() {
     let path = std::env::temp_dir().join(format!("zgo-translate-test-{nonce}.json"));
 
     let mut cfg = TranslateConfig::default();
+    assert_eq!(cfg.hotkey_selection, "ctrl_shift_d");
+    assert_eq!(cfg.hotkey_ocr, "ctrl_shift_o");
+    assert_eq!(cfg.hotkey_quick_panel, "ctrl_shift_q");
     cfg.apply_patch(&json!({
         "auto_clipboard": true,
         "overlay_auto_hide_sec": 99,
         "context_window": 12,
+        "hotkey_selection": "ctrl_alt_d",
+        "hotkey_ocr": "invalid_hotkey",
+        "hotkey_quick_panel": "ctrl_shift_t",
         "preprocess": { "dedup_repeated_chars": true }
     }))
     .expect("patch");
     assert!(cfg.auto_clipboard);
     assert_eq!(cfg.overlay_auto_hide_sec, 30);
     assert_eq!(cfg.context_window, 6);
+    assert_eq!(cfg.hotkey_selection, "ctrl_alt_d");
+    assert_eq!(cfg.hotkey_ocr, "ctrl_shift_o");
+    assert_eq!(cfg.hotkey_quick_panel, "ctrl_shift_t");
     assert!(cfg.preprocess.dedup_repeated_chars);
     assert!(cfg.preprocess.skip_only_punctuation);
 

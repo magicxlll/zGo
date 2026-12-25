@@ -42,11 +42,13 @@ enum ZgoKeyKind {
  *   0 = Normal
  *   1 = BrowserOmnibox
  *   2 = CodeTerminal
+ *   3 = CadClipboard
  */
 enum ZgoAppProfile {
     ZGO_PROFILE_NORMAL = 0,
     ZGO_PROFILE_BROWSER_OMNIBOX = 1,
-    ZGO_PROFILE_CODE_TERMINAL = 2
+    ZGO_PROFILE_CODE_TERMINAL = 2,
+    ZGO_PROFILE_CAD_CLIPBOARD = 3
 };
 
 /**

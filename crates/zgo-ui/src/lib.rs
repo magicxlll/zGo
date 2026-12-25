@@ -101,6 +101,14 @@ pub enum UiCommand {
     RemoveLearnedWord { word: String },
     /// Clears all learned words from the local dictionary.
     ClearLearnedWords,
+    /// Checks English text offline for spelling, repetition, capitalization, and grammar issues.
+    CheckEnglishGrammar { text: String },
+    /// Removes a learned Vietnamese override entry (e.g. `"her"` -> `"hẻ"`).
+    RemoveVnOverride { raw: String },
+    /// Clears all learned Vietnamese override entries.
+    ClearVnOverrides,
+    /// Exports the companion AutoCAD LISP script (`AutoZGo.lsp`) to `%APPDATA%\zGo\`.
+    ExportAutocadLisp,
     /// Applies a partial patch onto the translation engine configuration.
     UpdateTranslateConfig { patch: Value },
     /// Saves an API key for a translation provider in OS secure storage (write-only).
@@ -157,6 +165,43 @@ fn default_translate_tone() -> String {
 
 fn default_overlay_auto_hide_sec() -> u32 {
     8
+}
+
+fn default_hotkey_selection() -> String {
+    "ctrl_shift_d".to_string()
+}
+
+fn default_hotkey_ocr() -> String {
+    "ctrl_shift_o".to_string()
+}
+
+fn default_hotkey_quick_panel() -> String {
+    "ctrl_shift_q".to_string()
+}
+
+fn default_browser_apps() -> Vec<String> {
+    vec![
+        "chrome.exe".to_string(),
+        "msedge.exe".to_string(),
+        "brave.exe".to_string(),
+        "firefox.exe".to_string(),
+        "coccoc.exe".to_string(),
+        "browser.exe".to_string(),
+        "arc.exe".to_string(),
+        "opera.exe".to_string(),
+        "vivaldi.exe".to_string(),
+        "chromium.exe".to_string(),
+    ]
+}
+
+fn default_cad_apps() -> Vec<String> {
+    vec![
+        "acad.exe".to_string(),
+        "acadlt.exe".to_string(),
+        "bricscad.exe".to_string(),
+        "zwcad.exe".to_string(),
+        "gstarcad.exe".to_string(),
+    ]
 }
 
 /// Non-secret metadata for a single translation provider shown in UI.
@@ -238,6 +283,12 @@ pub struct TranslateSnapshot {
     pub dedup_repeated_chars: bool,
     #[serde(default)]
     pub dedup_repeated_phrases: bool,
+    #[serde(default = "default_hotkey_selection")]
+    pub hotkey_selection: String,
+    #[serde(default = "default_hotkey_ocr")]
+    pub hotkey_ocr: String,
+    #[serde(default = "default_hotkey_quick_panel")]
+    pub hotkey_quick_panel: String,
     #[serde(default)]
     pub providers: Vec<TranslateProviderSnapshot>,
     #[serde(default)]
@@ -264,6 +315,9 @@ impl Default for TranslateSnapshot {
             strip_markup_tags: true,
             dedup_repeated_chars: false,
             dedup_repeated_phrases: false,
+            hotkey_selection: default_hotkey_selection(),
+            hotkey_ocr: default_hotkey_ocr(),
+            hotkey_quick_panel: default_hotkey_quick_panel(),
             providers: Vec::new(),
             glossary: Vec::new(),
             error_fixes: Vec::new(),
@@ -342,6 +396,8 @@ pub struct UiSnapshot {
     pub theme: ThemeMode,
     pub input_method: String,
     pub modern_tone_placement: bool,
+    #[serde(default = "default_true")]
+    pub free_tone: bool,
     pub auto_restore_english: bool,
     pub w_to_u_horn: bool,
     pub bracket_keys: bool,
@@ -373,6 +429,18 @@ pub struct UiSnapshot {
     #[serde(default)]
     pub learned_words: Vec<String>,
     #[serde(default)]
+    pub vn_word_overrides: std::collections::BTreeMap<String, String>,
+    #[serde(default = "default_true")]
+    pub english_autocorrect: bool,
+    #[serde(default = "default_browser_apps")]
+    pub browser_apps: Vec<String>,
+    #[serde(default = "default_true")]
+    pub cad_auto_clipboard: bool,
+    #[serde(default = "default_true")]
+    pub cad_smart_mode: bool,
+    #[serde(default = "default_cad_apps")]
+    pub cad_apps: Vec<String>,
+    #[serde(default)]
     pub ota: OtaSnapshot,
     #[serde(default)]
     pub translate: TranslateSnapshot,
@@ -389,6 +457,7 @@ impl Default for UiSnapshot {
             theme: ThemeMode::System,
             input_method: "telex".to_string(),
             modern_tone_placement: true,
+            free_tone: true,
             auto_restore_english: true,
             w_to_u_horn: true,
             bracket_keys: false,
@@ -409,6 +478,12 @@ impl Default for UiSnapshot {
             accel_backspace_speed: default_accel_backspace_speed(),
             ota_auto_check: true,
             learned_words: Vec::new(),
+            vn_word_overrides: std::collections::BTreeMap::new(),
+            english_autocorrect: true,
+            browser_apps: default_browser_apps(),
+            cad_auto_clipboard: true,
+            cad_smart_mode: true,
+            cad_apps: default_cad_apps(),
             ota: OtaSnapshot::default(),
             translate: TranslateSnapshot::default(),
             macros: Vec::new(),
@@ -600,6 +675,26 @@ mod tests {
             (
                 UiCommand::ClearLearnedWords,
                 json!({ "cmd": "clear_learned_words" }),
+            ),
+            (
+                UiCommand::CheckEnglishGrammar {
+                    text: "teh test".to_string(),
+                },
+                json!({ "cmd": "check_english_grammar", "text": "teh test" }),
+            ),
+            (
+                UiCommand::RemoveVnOverride {
+                    raw: "her".to_string(),
+                },
+                json!({ "cmd": "remove_vn_override", "raw": "her" }),
+            ),
+            (
+                UiCommand::ClearVnOverrides,
+                json!({ "cmd": "clear_vn_overrides" }),
+            ),
+            (
+                UiCommand::ExportAutocadLisp,
+                json!({ "cmd": "export_autocad_lisp" }),
             ),
             (
                 UiCommand::UpdateTranslateConfig {
