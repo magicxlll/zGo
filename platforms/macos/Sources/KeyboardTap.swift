@@ -9,6 +9,10 @@ let kZGoEventMarker: Int64 = 0x5A47_4F32
 
 /// Maximum UTF-16 code units sent per synthetic keyboard event (avoids Chromium/AppKit truncation).
 private let kMaxUTF16Chunk = 20
+/// Up to this length, text is sent one character per key; longer expansions go in chunks.
+private let kMaxTypedUnits = 64
+/// How often a key retries a busy session (50 us apart) before it passes through unprocessed.
+private let kSessionRetries = 40
 
 private let kKeyCodeBackspace: CGKeyCode = 0x33
 private let kKeyCodeReturn: CGKeyCode = 0x24
@@ -95,7 +99,8 @@ private enum BackspaceAccelAction {
 
 /// Owns the typing session and the event tap, which runs on its own thread.
 ///
-/// The tap callback never waits: when the session is busy, the key passes through unchanged.
+/// The tap callback waits at most a few milliseconds: when the session stays busy, the key passes
+/// through unchanged.
 final class KeyboardTap {
     /// Settings the tap reads on every key, replaced as a whole.
     struct Settings {
@@ -302,16 +307,22 @@ final class KeyboardTap {
 
     /// Runs `body` on the session, or returns nil at once if another thread is using it.
     private func trySession<T>(_ body: (inout SessionState) -> T) -> T? {
-        let result: T? = session.withLockIfAvailable { state in
-            if missedKey {
-                // The buffer no longer matches the screen.
-                missedKey = false
-                zgo_session_reset(state.handle)
+        // Other threads hold the session for microseconds. A short bounded retry keeps the word intact
+        // where giving up at once would leave it without its tone.
+        for attempt in 0...kSessionRetries {
+            if attempt > 0 { usleep(50) }
+            let result: T? = session.withLockIfAvailable { state in
+                if missedKey {
+                    // The buffer no longer matches the screen.
+                    missedKey = false
+                    zgo_session_reset(state.handle)
+                }
+                return body(&state)
             }
-            return body(&state)
+            if let result = result { return result }
         }
-        if result == nil { missedKey = true }
-        return result
+        missedKey = true
+        return nil
     }
 
     private func processKey(_ state: SessionState, _ kind: ZgoKeyKind, _ codepoint: UInt32 = 0) -> ZgoAction {
@@ -677,6 +688,16 @@ final class KeyboardTap {
         let config = config ?? settings.current
         if backspaces > 0, config.profile == ZGO_PROFILE_CODE_TERMINAL.rawValue, config.terminalPaceMs > 0 {
             usleep(useconds_t(min(config.terminalPaceMs, 15) * 1000))
+        }
+
+        // Web-based terminals treat a key that carries several characters as input method composition
+        // and guess the change from their text box, which can delete one letter too many ("sửa" became
+        // "ửa"). One character per key takes the ordinary typing path everywhere.
+        if text.utf16.count <= kMaxTypedUnits {
+            for character in text {
+                post(keyCode: 0, flags: [], proxy: proxy, text: Array(String(character).utf16))
+            }
+            return
         }
 
         let units = Array(text.utf16)

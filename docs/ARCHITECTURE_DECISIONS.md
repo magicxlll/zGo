@@ -39,5 +39,5 @@
 
 ### Case: Fixed Self-Signed Identity for macOS Builds and Updates
 - **Bối cảnh:** Chính sách 0đ không dùng chứng chỉ trả phí, nhưng ký ad-hoc làm người dùng phải xóa và cấp lại quyền sau mỗi bản.
-- **Quyết định:** Một chứng chỉ tự ký cố định, khóa riêng nằm ngoài repo, dùng chung cho build trên máy và CI. Điều kiện chữ ký công khai được ghi trong repo; bản phát hành phải thỏa điều kiện đó. Trình cập nhật từ chối gói có chữ ký khác.
+- **Quyết định:** Một chứng chỉ tự ký cố định, khóa riêng chỉ nằm trên máy người phát hành; CI build Windows vào bản nháp, bản macOS được ký tại máy rồi ghép vào. Điều kiện chữ ký công khai được ghi trong repo; bản phát hành phải thỏa điều kiện đó. Trình cập nhật từ chối gói có chữ ký khác.
 - **Kết quả:** Hai bản build khác `cdhash` cùng thỏa một điều kiện chữ ký. Ứng dụng vẫn chưa được Apple công chứng nên lần mở đầu tiên sau khi tải bằng trình duyệt vẫn có cảnh báo của Gatekeeper.

@@ -56,7 +56,7 @@
     - Quy tắc: Một nơi sở hữu lược đồ. Vỏ chỉ gửi bản vá và giữ nguyên tài liệu JSON do lõi trả về.
 14. **Giữ quyền macOS qua các bản cập nhật bằng một chứng chỉ tự ký cố định [GLOBAL:security]:**
     - TCC lưu quyền theo điều kiện chữ ký (designated requirement). Ad-hoc cho ra `cdhash`, đổi theo từng bản build, nên mọi quyền, kể cả quyền thư mục, bị hỏi lại.
-    - Quy tắc: Ký mọi bản, cả bản CI, bằng cùng một chứng chỉ; điều kiện khi đó là `identifier + certificate leaf` và không đổi. Không cần chứng chỉ trả phí hay đặt tin cậy. Đừng tìm chứng chỉ bằng `find-identity -v` vì lệnh này bỏ qua chứng chỉ tự ký. Khóa riêng để ngoài repo và phải sao lưu.
+    - Quy tắc: Ký mọi bản phát hành bằng cùng một chứng chỉ; điều kiện khi đó là `identifier + certificate leaf` và không đổi. Không cần chứng chỉ trả phí hay đặt tin cậy. Đừng tìm chứng chỉ bằng `find-identity -v` vì lệnh này bỏ qua chứng chỉ tự ký. Khóa riêng để ngoài repo và phải sao lưu.
 
 15. **SHA-256 đặt cạnh gói tải về không chứng minh nguồn gốc [GLOBAL:security]:**
     - Tệp tổng kiểm nằm cùng bản phát hành với gói, ai thay được gói thì thay được cả tổng kiểm.
@@ -65,3 +65,6 @@
 16. **Đừng dàn chữ trong hàm vẽ được gọi lại nhiều lần của thanh menu [GLOBAL:uiux]:**
     - Khối vẽ của `NSImage` chạy lại mỗi lần thanh menu vẽ; một ngoại lệ từ CoreText ở đó kết thúc cả ứng dụng.
     - Quy tắc: Biểu tượng cố định thì vẽ bằng nét, tạo một lần rồi dùng lại.
+17. **Chèn chữ thay thế từng ký tự một, không gộp vào một phím [GLOBAL:uiux]:**
+    - Một sự kiện phím mang nhiều ký tự bị trình duyệt báo là `keyCode 229` (đang soạn bằng bộ gõ). Terminal nền web khi đó đoán thay đổi từ ô nhập và có thể xóa thừa một chữ.
+    - Quy tắc: Thay chữ trong từ thì mỗi ký tự một sự kiện phím. Chỉ gộp với đoạn văn dài.

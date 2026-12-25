@@ -9,7 +9,7 @@ on:
       version:
         description: 'Release version without v prefix (e.g. 0.0.1)'
         required: false
-        default: '0.0.8'
+        default: '0.0.9'
 
 permissions:
   contents: write
@@ -40,33 +40,11 @@ jobs:
           name: zgo-windows
           path: dist/release/*
 
-  release-macos:
-    name: Build macOS App Bundle
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      # Without the fixed certificate every update would lose the permissions users granted.
-      - name: Import the signing certificate
-        env:
-          ZGO_SIGNING_P12_BASE64: ${{ secrets.ZGO_SIGNING_P12_BASE64 }}
-          ZGO_SIGNING_PASSWORD: ${{ secrets.ZGO_SIGNING_PASSWORD }}
-        run: ./scripts/setup-macos-signing.sh --import
-      - name: Build zGo.app
-        env:
-          ZGO_REQUIRE_FIXED_SIGNATURE: '1'
-        run: ./scripts/build-macos.sh
-      - name: Zip zGo.app
-        run: |
-          mkdir -p dist/release
-          ditto -c -k --keepParent dist/macos/zGo.app dist/release/zGo-macos.zip
-      - uses: actions/upload-artifact@v4
-        with:
-          name: zgo-macos
-          path: dist/release/zGo-macos.zip
-
-  publish:
-    needs: [release-windows, release-macos]
+  # The macOS app is built and signed on the maintainer's Mac (scripts/release-macos.sh), because the
+  # signing key never leaves it. This workflow therefore only prepares a draft, which nobody sees and
+  # the updater ignores, until that script adds the macOS package and the checksums.
+  draft:
+    needs: [release-windows]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/v')
     steps:
@@ -74,11 +52,8 @@ jobs:
         with:
           path: dist/release
           merge-multiple: true
-      - name: Generate SHA256SUMS.txt
-        run: |
-          cd dist/release
-          sha256sum * > SHA256SUMS.txt
       - uses: softprops/action-gh-release@v2
         with:
           files: dist/release/*
+          draft: true
           generate_release_notes: true

@@ -280,7 +280,17 @@ Spec, checklist và nhật ký: `docs/upgrade-v0.0.7/` (`SPEC.md`, `TASKS.md`, `
 - **Mất quyền sau mỗi bản:** macOS nhớ quyền (bắt phím, thư mục, ổ đĩa) theo điều kiện chữ ký. Ký ad-hoc thì điều kiện là `cdhash`, đổi theo từng bản build. Script cũ tìm chứng chỉ bằng `find-identity -v`, vốn không bao giờ liệt kê chứng chỉ tự ký, nên luôn rơi về ad-hoc.
 - **Cách làm mới:** `scripts/setup-macos-signing.sh` tạo một lần chứng chỉ tự ký trong `~/.config/zgo-signing` (chùm khóa riêng, không đụng chùm khóa đăng nhập, không cần đặt tin cậy). `build-macos.sh` tự dùng nó. Điều kiện chữ ký chính thức nằm ở `platforms/macos/signing-requirement.txt` (công khai).
 - **Khóa riêng không nằm trong repo.** Mất thư mục đó thì người dùng phải cấp quyền lại một lần, nên cần sao lưu.
-- **Phát hành:** `release.yml` cần hai secret `ZGO_SIGNING_P12_BASE64` và `ZGO_SIGNING_PASSWORD`; thiếu thì job macOS dừng thay vì phát hành bản làm mất quyền. Chưa đặt secret.
+- **Phát hành:** người dùng chọn giữ khóa trên máy, không đưa lên GitHub. `release.yml` chỉ build Windows vào bản nháp; `scripts/release-macos.sh` build và ký bản macOS tại máy, `--upload` ghép vào nháp kèm `SHA256SUMS.txt`, `--publish` công khai.
 - **OTA:** `UpdateSignature.swift` chỉ nhận gói mang cùng chữ ký với bản đang chạy.
 - **Sập ở v0.0.5 (`22:38:19`):** `makeMenuBarBadge` dựng chữ bằng CoreText mỗi lần thanh menu vẽ lại và CoreText ném `attempt to insert nil object`. Chưa rõ vì sao CoreText trả nil; `MenuBarBadge.swift` vẽ bằng nét, không còn dùng phông.
 - **Giao diện:** nhãn `</>` trong tìm kiếm bị hiểu là thẻ HTML; dòng nguồn dịch đè lên nút; ba phím tắt dịch chọn trong cài đặt trước đây không có tác dụng trên macOS.
+
+---
+
+## 18. Mất phụ âm đầu khi bỏ dấu ở cuối (`v0.0.9`, `2026-12-26`)
+
+- **Triệu chứng (người dùng báo, gõ trong Orca):** `s u w a r` ra `ửa`, `s u w r a` ra `sửa`.
+- **Đã loại trừ:** lõi Rust (5.832 chuỗi phím với cấu hình của người dùng, không mất chữ đầu) và Claude Code (gửi thẳng byte qua pty, đúng).
+- **Cơ chế:** `ửa` được chèn bằng một phím mang 2 ký tự. Terminal nền web (xterm.js) nhận `keyCode 229` và suy ra thay đổi bằng cách so ô nhập trước/sau; nhánh này có thể gửi thêm một lệnh xóa. Đo trên xterm.js 6.0.0: chèn 1 ký tự là phím thường, chèn 2 ký tự luôn là 229. Chưa tái hiện được việc mất chữ ngoài máy người dùng.
+- **Sửa:** `emitReplacement` gửi mỗi ký tự một phím (chuỗi tới 64 đơn vị UTF-16). Phím gặp lúc phiên bận được thử lại tối đa 2 ms thay vì bỏ qua ngay.
+- **Công cụ:** `tools/key-trace/run.sh` hiện phím bấm thật, tốc độ và chuỗi zGo gửi ra.
