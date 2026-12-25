@@ -508,7 +508,7 @@ final class TranslateService {
         }
     }
 
-    private func writeClipboardSuppressed(_ text: String) {
+    func writeClipboardSuppressed(_ text: String) {
         ignoreClipboardUntil = Date().addingTimeInterval(0.8)
         let pb = NSPasteboard.general
         pb.clearContents()

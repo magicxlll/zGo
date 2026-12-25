@@ -203,3 +203,18 @@
 4. **Kết nối an toàn vào `zapp-brain` (`$HOME/.zapp-brain`):**
    - Đăng ký túi tri thức riêng `05-Apps-Knowledge/zgo/` (`zgo-PROFILE.md`, `zgo-LESSONS.md`, `zgo-CASES.md`).
    - Tạo `docs/LESSONS_LEARNED.md` (6 bài học `[GLOBAL:...]`), `docs/ARCHITECTURE_DECISIONS.md` (3 `### Case:`), `GEMINI.md`, `scripts/sync_to_brain.sh` (dùng `--preserve-profile`, không đụng `.git/hooks`), và cập nhật `AGENTS.md`.
+
+---
+
+## 12. Nối Dịch, Tìm tệp (`zgo-search`) & Harper sang macOS (`v0.0.3`, `2026-12-25`)
+
+1. **Mở rộng C-ABI `crates/zgo-ffi`:**
+   - Thêm phụ thuộc `zgo-search`, khai báo `ZgoSearch` và các hàm C-ABI bọc `catch_unwind` + `// SAFETY:`: `zgo_check_english_grammar_json` (chọn `basic`/`harper`), `zgo_search_new`, `zgo_search_new_with_config`, `zgo_search_free`, `zgo_search_config_json`, `zgo_search_status_json`, `zgo_search_rebuild_json`, `zgo_search_swap_table`, `zgo_search_query_json`, `zgo_search_update_config_json`, `zgo_search_record_open`.
+   - Thêm test `grammar_and_search_ffi_round_trip` (`zgo-ffi` 8/8 PASS, toàn workspace **56/56 PASS**).
+2. **Tích hợp host Swift macOS (`platforms/macos` + `scripts/build-macos.sh`):**
+   - `build-macos.sh`: Đóng gói đủ 4 giao diện (`compact.html`, `index.html`, `translate.html`, `search.html`).
+   - `RustBridge.swift`: Bổ sung `grammar_engine`, `search_hotkey` (`alt_shift_space` / `Option+Shift+Space`), `ZgoSearch` với hàng đợi nền `dev.zgo.search` (swap bảng chỉ mục không khóa tìm kiếm), quét nền trễ 3.5s, kiểm tra ngữ pháp **Cơ bản / Harper**, và `copyTextSuppressed` tái dùng `TranslateService.writeClipboardSuppressed`.
+   - `SettingsWindowController.swift`: Bổ sung 2 cửa sổ độc lập `translateSlot` (`820×520`) và `searchSlot` (`780×540`) cùng đầy đủ IPC (`open_translate`, `open_translate_with_text`, `open_search`, `copy_text`, `paste_into_translate`, `check_english_grammar`, `search_query`, `search_open_file`, `search_reindex`, `search_update_config`).
+   - `AppDelegate.swift`: Khởi tạo sớm `settingsController` để phím tắt `Option+Shift+Space` hoạt động ngay khi mở app; thêm mục menu **Bảng dịch văn bản...** và **Tìm kiếm tệp & nội dung (Option+Shift+Space)...**.
+3. **Tăng phiên bản `v0.0.3` & Cài đặt trên Mac M4:**
+   - Cài đặt `/Applications/zGo.app` (`v0.0.3`, `Mach-O 64-bit arm64`, `24 MB`, `codesign --verify --deep --strict` OK, đang chạy PID `99547`).

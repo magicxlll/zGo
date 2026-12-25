@@ -7,10 +7,11 @@ use std::path::Path;
 use std::ptr;
 
 use zgo_core::{
-    AppConfig, AppProfile, CaseMode, GhostSuggestion, HabitStore, SessionAction, SessionKey,
-    TypingSession, charset_names, convert_clipboard_text, parse_github_release,
-    verify_file_sha256sums,
+    AppConfig, AppProfile, CaseMode, GhostSuggestion, GrammarEngineMode, HabitStore, SessionAction,
+    SessionKey, TypingSession, charset_names, check_english_text_with_mode, convert_clipboard_text,
+    parse_github_release, verify_file_sha256sums,
 };
+use zgo_search::{SearchConfig, SearchEngine, SearchRequest};
 use zgo_translate::{
     ApiKeyLookup, HttpResponse, LANGUAGES, PreparedCandidate, TranslateConfig, TranslateEngine,
     TranslateProviderKind, TranslationRequest,
@@ -30,6 +31,11 @@ pub struct ZgoHabits {
 pub struct ZgoTranslator {
     engine: TranslateEngine,
     config: TranslateConfig,
+}
+
+/// Opaque instant file & document-content search engine handle owned across the C ABI boundary.
+pub struct ZgoSearch {
+    inner: SearchEngine,
 }
 
 struct MapKeyLookup(HashMap<String, String>);
@@ -1058,6 +1064,252 @@ pub extern "C" fn zgo_languages_json() -> *mut c_char {
     catch_unwind(AssertUnwindSafe(|| json_to_c_string(&LANGUAGES))).unwrap_or(ptr::null_mut())
 }
 
+/// Checks English spelling & grammar in `text` using `engine` ("basic" or "harper").
+///
+/// # Safety
+/// Non-null pointers must reference valid NUL-terminated UTF-8 C strings.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zgo_check_english_grammar_json(
+    text: *const c_char,
+    engine: *const c_char,
+) -> *mut c_char {
+    catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: Caller guarantees non-null pointers reference valid NUL-terminated C strings.
+        let Ok(text_opt) = (unsafe { cstr_to_opt_str(text) }) else {
+            return ptr::null_mut();
+        };
+        // SAFETY: Caller guarantees non-null pointers reference valid NUL-terminated C strings.
+        let Ok(engine_opt) = (unsafe { cstr_to_opt_str(engine) }) else {
+            return ptr::null_mut();
+        };
+        let mode = match engine_opt.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
+            Some("harper") => GrammarEngineMode::Harper,
+            _ => GrammarEngineMode::Basic,
+        };
+        let report = check_english_text_with_mode(text_opt.unwrap_or(""), mode);
+        json_to_c_string(&report)
+    }))
+    .unwrap_or(ptr::null_mut())
+}
+
+/// Creates a new `ZgoSearch` handle loaded from disk. Free with [`zgo_search_free`].
+#[unsafe(no_mangle)]
+pub extern "C" fn zgo_search_new() -> *mut ZgoSearch {
+    catch_unwind(AssertUnwindSafe(|| {
+        Box::into_raw(Box::new(ZgoSearch {
+            inner: SearchEngine::load(),
+        }))
+    }))
+    .unwrap_or(ptr::null_mut())
+}
+
+/// Creates a temporary `ZgoSearch` handle from a JSON `SearchConfig` string.
+///
+/// # Safety
+/// `config_json` must be null or a valid NUL-terminated UTF-8 C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zgo_search_new_with_config(config_json: *const c_char) -> *mut ZgoSearch {
+    catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: Caller guarantees `config_json` is null or a valid NUL-terminated C string.
+        let Ok(cfg_opt) = (unsafe { cstr_to_opt_str(config_json) }) else {
+            return ptr::null_mut();
+        };
+        let mut cfg: SearchConfig = match cfg_opt {
+            Some(s) if !s.trim().is_empty() => serde_json::from_str(s).unwrap_or_default(),
+            _ => SearchConfig::default(),
+        };
+        cfg.sanitize();
+        Box::into_raw(Box::new(ZgoSearch {
+            inner: SearchEngine::with_config(cfg),
+        }))
+    }))
+    .unwrap_or(ptr::null_mut())
+}
+
+/// Frees a `ZgoSearch` handle previously returned by `zgo_search_new*`. Safe on `NULL`.
+///
+/// # Safety
+/// `search` must be null or a pointer returned by `zgo_search_new*` not yet freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zgo_search_free(search: *mut ZgoSearch) {
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        if !search.is_null() {
+            // SAFETY: Non-null pointer came from `Box::into_raw` and is freed once here.
+            drop(unsafe { Box::from_raw(search) });
+        }
+    }));
+}
+
+/// Returns the active `SearchConfig` as JSON.
+///
+/// # Safety
+/// `search` must be null or a valid `ZgoSearch` pointer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zgo_search_config_json(search: *const ZgoSearch) -> *mut c_char {
+    catch_unwind(AssertUnwindSafe(|| {
+        if search.is_null() {
+            return ptr::null_mut();
+        }
+        // SAFETY: Checked non-null; caller guarantees valid shared access.
+        let handle = unsafe { &*search };
+        json_to_c_string(&handle.inner.config)
+    }))
+    .unwrap_or(ptr::null_mut())
+}
+
+/// Returns a `SearchStatus` snapshot as JSON.
+///
+/// # Safety
+/// `search` must be null or a valid `ZgoSearch` pointer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zgo_search_status_json(
+    search: *const ZgoSearch,
+    indexing: bool,
+) -> *mut c_char {
+    catch_unwind(AssertUnwindSafe(|| {
+        if search.is_null() {
+            return ptr::null_mut();
+        }
+        // SAFETY: Checked non-null; caller guarantees valid shared access.
+        let handle = unsafe { &*search };
+        json_to_c_string(&handle.inner.status(indexing))
+    }))
+    .unwrap_or(ptr::null_mut())
+}
+
+/// Rebuilds the index of `search` and returns summary metrics as JSON.
+///
+/// # Safety
+/// `search` must be null or a valid uniquely accessed `ZgoSearch` pointer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zgo_search_rebuild_json(search: *mut ZgoSearch) -> *mut c_char {
+    catch_unwind(AssertUnwindSafe(|| {
+        if search.is_null() {
+            return ptr::null_mut();
+        }
+        // SAFETY: Checked non-null; caller guarantees unique access.
+        let handle = unsafe { &mut *search };
+        let (total_entries, indexed_contents, elapsed_ms) = handle.inner.rebuild_index();
+        json_to_c_string(&serde_json::json!({
+            "total_entries": total_entries,
+            "indexed_contents": indexed_contents,
+            "elapsed_ms": elapsed_ms,
+        }))
+    }))
+    .unwrap_or(ptr::null_mut())
+}
+
+/// Swaps the index table and scan timing from `src` into `dst`. Safe on `NULL`.
+///
+/// # Safety
+/// Both non-null pointers must be valid, distinct, uniquely accessed `ZgoSearch` pointers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zgo_search_swap_table(dst: *mut ZgoSearch, src: *mut ZgoSearch) {
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        if dst.is_null() || src.is_null() || dst == src {
+            return;
+        }
+        // SAFETY: Checked non-null and distinct; caller guarantees unique access.
+        unsafe {
+            std::mem::swap(&mut (*dst).inner.table, &mut (*src).inner.table);
+            (*dst).inner.last_scan_ms = (*src).inner.last_scan_ms;
+        }
+    }));
+}
+
+/// Executes a search request described by `request_json` and returns a `SearchResponse` JSON.
+///
+/// # Safety
+/// `search` must be null or uniquely accessed; `request_json` must be null or valid UTF-8 C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zgo_search_query_json(
+    search: *mut ZgoSearch,
+    request_json: *const c_char,
+) -> *mut c_char {
+    catch_unwind(AssertUnwindSafe(|| {
+        if search.is_null() || request_json.is_null() {
+            return ptr::null_mut();
+        }
+        // SAFETY: Checked non-null; caller guarantees valid NUL-terminated C string.
+        let Ok(Some(req_str)) = (unsafe { cstr_to_opt_str(request_json) }) else {
+            return ptr::null_mut();
+        };
+        let Ok(req) = serde_json::from_str::<SearchRequest>(req_str) else {
+            return ptr::null_mut();
+        };
+        // SAFETY: Checked non-null; caller guarantees unique access.
+        let handle = unsafe { &mut *search };
+        let resp = handle.inner.search(&req);
+        json_to_c_string(&resp)
+    }))
+    .unwrap_or(ptr::null_mut())
+}
+
+/// Applies a partial JSON patch onto `search`'s config, saves `search.json`, and returns JSON
+/// containing `need_reindex`, `hotkey`, and updated `status`.
+///
+/// # Safety
+/// `search` must be null or uniquely accessed; `patch_json` must be null or valid UTF-8 C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zgo_search_update_config_json(
+    search: *mut ZgoSearch,
+    patch_json: *const c_char,
+) -> *mut c_char {
+    catch_unwind(AssertUnwindSafe(|| {
+        if search.is_null() || patch_json.is_null() {
+            return ptr::null_mut();
+        }
+        // SAFETY: Checked non-null; caller guarantees valid NUL-terminated C string.
+        let Ok(Some(patch_str)) = (unsafe { cstr_to_opt_str(patch_json) }) else {
+            return ptr::null_mut();
+        };
+        let Ok(patch) = serde_json::from_str::<serde_json::Value>(patch_str) else {
+            return ptr::null_mut();
+        };
+        // SAFETY: Checked non-null; caller guarantees unique access.
+        let handle = unsafe { &mut *search };
+        let prev_roots = handle.inner.config.roots.clone();
+        let prev_ic = handle.inner.config.index_contents;
+        if handle.inner.config.apply_patch(&patch).is_err() {
+            return ptr::null_mut();
+        }
+        let _ = handle.inner.config.save();
+        let need_reindex = handle.inner.config.roots != prev_roots
+            || handle.inner.config.index_contents != prev_ic;
+        let hotkey = handle.inner.config.hotkey.clone();
+        let status = handle.inner.status(false);
+        json_to_c_string(&serde_json::json!({
+            "need_reindex": need_reindex,
+            "hotkey": hotkey,
+            "status": status,
+        }))
+    }))
+    .unwrap_or(ptr::null_mut())
+}
+
+/// Records a file open event in `search` for usage-boosted ranking. Safe on `NULL`.
+///
+/// # Safety
+/// `search` must be null or uniquely accessed; `path` must be null or valid UTF-8 C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zgo_search_record_open(search: *mut ZgoSearch, path: *const c_char) {
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        if search.is_null() || path.is_null() {
+            return;
+        }
+        // SAFETY: Checked non-null; caller guarantees valid NUL-terminated C string.
+        let Ok(Some(path_str)) = (unsafe { cstr_to_opt_str(path) }) else {
+            return;
+        };
+        if !path_str.is_empty() {
+            // SAFETY: Checked non-null; caller guarantees unique access.
+            unsafe {
+                (*search).inner.record_open(path_str);
+            }
+        }
+    }));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1082,7 +1334,15 @@ mod tests {
         unsafe {
             zgo_session_free(ptr::null_mut());
             zgo_habits_free(ptr::null_mut());
+            zgo_search_free(ptr::null_mut());
             zgo_string_free(ptr::null_mut());
+            zgo_search_swap_table(ptr::null_mut(), ptr::null_mut());
+            zgo_search_record_open(ptr::null_mut(), ptr::null());
+            assert!(zgo_search_config_json(ptr::null()).is_null());
+            assert!(zgo_search_status_json(ptr::null(), false).is_null());
+            assert!(zgo_search_rebuild_json(ptr::null_mut()).is_null());
+            assert!(zgo_search_query_json(ptr::null_mut(), ptr::null()).is_null());
+            assert!(zgo_search_update_config_json(ptr::null_mut(), ptr::null()).is_null());
             assert!(!zgo_session_apply_config(ptr::null_mut(), ptr::null()));
             zgo_session_set_enabled(ptr::null_mut(), false);
             assert!(!zgo_session_is_enabled(ptr::null()));
@@ -1465,5 +1725,72 @@ mod tests {
                 .is_null()
             );
         }
+    }
+
+    #[test]
+    fn grammar_and_search_ffi_round_trip() {
+        let text = CString::new("This is an apple and a orange.").unwrap();
+        let basic = CString::new("basic").unwrap();
+        let harper = CString::new("harper").unwrap();
+        // SAFETY: Valid C strings passed to grammar FFI.
+        let (basic_json, harper_json) = unsafe {
+            (
+                take_c_string(zgo_check_english_grammar_json(
+                    text.as_ptr(),
+                    basic.as_ptr(),
+                )),
+                take_c_string(zgo_check_english_grammar_json(
+                    text.as_ptr(),
+                    harper.as_ptr(),
+                )),
+            )
+        };
+        let basic_val: serde_json::Value = serde_json::from_str(&basic_json).unwrap();
+        let harper_val: serde_json::Value = serde_json::from_str(&harper_json).unwrap();
+        assert!(basic_val.get("issues").is_some());
+        assert!(harper_val.get("issues").is_some());
+
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir =
+            std::env::temp_dir().join(format!("zgo_search_ffi_{}_{nonce}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("BaoCaoTaiChinh.txt");
+        std::fs::write(&file, "Ket qua kinh doanh quy 4").unwrap();
+
+        let cfg_json = CString::new(
+            serde_json::json!({
+                "roots": [dir.display().to_string()],
+                "index_contents": true,
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let req_json = CString::new(
+            serde_json::json!({
+                "query": "baocao",
+                "mode": "all",
+                "category": "all",
+                "limit": 20,
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        // SAFETY: Handles allocated and freed cleanly within this test.
+        unsafe {
+            let search = zgo_search_new_with_config(cfg_json.as_ptr());
+            assert!(!search.is_null());
+            let rebuilt = take_c_string(zgo_search_rebuild_json(search));
+            assert!(rebuilt.contains("\"total_entries\":1"));
+            let results = take_c_string(zgo_search_query_json(search, req_json.as_ptr()));
+            assert!(results.contains("BaoCaoTaiChinh.txt"));
+            let path_c = CString::new(file.display().to_string()).unwrap();
+            zgo_search_record_open(search, path_c.as_ptr());
+            zgo_search_free(search);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

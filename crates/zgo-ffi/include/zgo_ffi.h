@@ -17,6 +17,9 @@ typedef struct ZgoHabits ZgoHabits;
 /** Opaque handle owning a zGo translation engine (cache, context, history, config). */
 typedef struct ZgoTranslator ZgoTranslator;
 
+/** Opaque handle owning a zGo instant file & document-content search engine. */
+typedef struct ZgoSearch ZgoSearch;
+
 /**
  * Key kinds accepted by `zgo_session_process_key_json`:
  *   0 = Char (uses `codepoint` as a Unicode scalar value)
@@ -294,6 +297,60 @@ void zgo_translator_clear_history(ZgoTranslator* translator);
  * Free with `zgo_string_free`.
  */
 char* zgo_languages_json(void);
+
+/**
+ * Checks English spelling & grammar in `text` using `engine` ("basic" or "harper";
+ * NULL/"" defaults to "basic") and returns a JSON `GrammarReport`.
+ * Free with `zgo_string_free`.
+ */
+char* zgo_check_english_grammar_json(const char* text, const char* engine);
+
+/**
+ * Creates a new `ZgoSearch` handle loaded from disk (`search.json` & `search_usage.json`).
+ * Free with `zgo_search_free`.
+ */
+ZgoSearch* zgo_search_new(void);
+
+/**
+ * Creates a temporary `ZgoSearch` handle from a JSON `SearchConfig` string for off-thread
+ * indexing. Free with `zgo_search_free`.
+ */
+ZgoSearch* zgo_search_new_with_config(const char* config_json);
+
+/** Frees a `ZgoSearch` handle previously returned by `zgo_search_new*`. Safe on NULL. */
+void zgo_search_free(ZgoSearch* search);
+
+/** Returns a JSON snapshot of the active `SearchConfig`. Free with `zgo_string_free`. */
+char* zgo_search_config_json(const ZgoSearch* search);
+
+/** Returns a JSON `SearchStatus` snapshot. Free with `zgo_string_free`. */
+char* zgo_search_status_json(const ZgoSearch* search, bool indexing);
+
+/**
+ * Rebuilds the in-memory index of `search` across its configured roots and returns JSON
+ * `{"total_entries":N,"indexed_contents":N,"elapsed_ms":N}`.
+ * Free with `zgo_string_free`.
+ */
+char* zgo_search_rebuild_json(ZgoSearch* search);
+
+/** Swaps the built index table & scan duration from `src` into `dst`. Safe on NULL. */
+void zgo_search_swap_table(ZgoSearch* dst, ZgoSearch* src);
+
+/**
+ * Executes a search query described by `request_json` (`SearchRequest`) and returns a JSON
+ * `SearchResponse`. Free with `zgo_string_free`.
+ */
+char* zgo_search_query_json(ZgoSearch* search, const char* request_json);
+
+/**
+ * Applies a partial JSON patch onto `search`'s config, saves `search.json`, and returns JSON
+ * `{"need_reindex":bool,"hotkey":"...","status":{...}}`.
+ * Free with `zgo_string_free`.
+ */
+char* zgo_search_update_config_json(ZgoSearch* search, const char* patch_json);
+
+/** Records a file open event in `search` for usage-boosted ranking. Safe on NULL. */
+void zgo_search_record_open(ZgoSearch* search, const char* path);
 
 /** Frees a C string previously returned by any `zgo_*` function. Safe on NULL. */
 void zgo_string_free(char* ptr);

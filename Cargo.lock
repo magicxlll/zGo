@@ -6949,7 +6949,7 @@ dependencies = [
 
 [[package]]
 name = "zgo-core"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "harper-core",
  "ngosen-bamboo",
@@ -6961,17 +6961,18 @@ dependencies = [
 
 [[package]]
 name = "zgo-ffi"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "serde",
  "serde_json",
  "zgo-core",
+ "zgo-search",
  "zgo-translate",
 ]
 
 [[package]]
 name = "zgo-search"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "flate2",
  "serde",
@@ -6980,7 +6981,7 @@ dependencies = [
 
 [[package]]
 name = "zgo-translate"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "serde",
  "serde_json",
@@ -6990,7 +6991,7 @@ dependencies = [
 
 [[package]]
 name = "zgo-ui"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "serde",
  "serde_json",
@@ -6998,7 +6999,7 @@ dependencies = [
 
 [[package]]
 name = "zgo-windows"
-version = "0.0.2"
+version = "0.0.3"
 dependencies = [
  "serde",
  "serde_json",

@@ -14,6 +14,8 @@ RESOURCES_DIR="${CONTENTS_DIR}/Resources"
 ICON_SRC="${ROOT_DIR}/assets/icons/zgo-icon.png"
 COMPACT_HTML_SRC="${ROOT_DIR}/crates/zgo-ui/assets/compact.html"
 INDEX_HTML_SRC="${ROOT_DIR}/crates/zgo-ui/assets/index.html"
+TRANSLATE_HTML_SRC="${ROOT_DIR}/crates/zgo-ui/assets/translate.html"
+SEARCH_HTML_SRC="${ROOT_DIR}/crates/zgo-ui/assets/search.html"
 PLIST_SRC="${MACOS_DIR}/Info.plist"
 LIB_FFI="${ROOT_DIR}/target/release/libzgo_ffi.a"
 
@@ -62,6 +64,8 @@ mkdir -p "${MACOS_BIN_DIR}" "${RESOURCES_DIR}"
 cp "${PLIST_SRC}" "${CONTENTS_DIR}/Info.plist"
 cp "${COMPACT_HTML_SRC}" "${RESOURCES_DIR}/compact.html"
 cp "${INDEX_HTML_SRC}" "${RESOURCES_DIR}/index.html"
+cp "${TRANSLATE_HTML_SRC}" "${RESOURCES_DIR}/translate.html"
+cp "${SEARCH_HTML_SRC}" "${RESOURCES_DIR}/search.html"
 cp "${ICON_ICNS}" "${RESOURCES_DIR}/AppIcon.icns"
 
 swiftc -O -swift-version 5 \

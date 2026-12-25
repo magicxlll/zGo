@@ -1,8 +1,8 @@
-# zGo (`v0.0.2`)
+# zGo (`v0.0.3`)
 
 Bộ gõ tiếng Việt tối giản, hiện đại và ngoại tuyến viết bằng **Rust**, hỗ trợ **Windows (1 file portable)** và **macOS (`zGo.app`)**, cùng hai tầng giao diện **Dark / Light**.
 
-## Điểm nổi bật (`v0.0.2`)
+## Điểm nổi bật (`v0.0.3`)
 
 - **Windows portable 1 file (`zgo-x64.exe` / `zgo-arm64.exe`):** Chạy thẳng không cần cài đặt, không cửa sổ dòng lệnh đen, không cần thư viện runtime rời, không chèn mã vào tiến trình ứng dụng khác.
 - **macOS native (`zGo.app`):** Chạy nền gọn trên thanh menu (`V` / `E`), giao diện mượt mà đồng bộ Sáng / Tối.

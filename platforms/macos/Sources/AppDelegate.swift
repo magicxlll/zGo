@@ -34,6 +34,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         bridge.onStateChanged = { [weak self] in
             self?.refreshUI()
         }
+        // Eagerly bind SettingsWindowController callbacks so global hotkeys (e.g. Option+Shift+Space)
+        // work immediately before the menu bar is clicked.
+        _ = settingsController
 
         setupStatusItem()
         bridge.start()
@@ -96,6 +99,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         statusMenu.addItem(.separator())
+
+        let trPanelItem = NSMenuItem(
+            title: "Bảng dịch văn bản...",
+            action: #selector(handleOpenTranslate),
+            keyEquivalent: ""
+        )
+        trPanelItem.target = self
+        statusMenu.addItem(trPanelItem)
+
+        let searchItem = NSMenuItem(
+            title: "Tìm kiếm tệp & nội dung (Option+Shift+Space)...",
+            action: #selector(handleOpenSearch),
+            keyEquivalent: ""
+        )
+        searchItem.target = self
+        statusMenu.addItem(searchItem)
 
         let trSelItem = NSMenuItem(
             title: "Dịch vùng chọn (Cmd+Shift+D)",
@@ -289,6 +308,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func handleRescueLastWord() {
         _ = bridge.rescueLastWord()
+    }
+
+    @objc private func handleOpenTranslate() {
+        settingsController.showTranslate()
+    }
+
+    @objc private func handleOpenSearch() {
+        settingsController.showSearch()
     }
 
     @objc private func handleTranslateSelection() {

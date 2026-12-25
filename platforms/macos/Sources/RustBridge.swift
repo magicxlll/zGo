@@ -20,6 +20,7 @@ private let kKeyCodeEscape: CGKeyCode = 0x35
 private let kKeyCodeR: CGKeyCode = 0x0F
 private let kKeyCodeZ: CGKeyCode = 0x06
 private let kKeyCodeD: CGKeyCode = 0x02
+private let kKeyCodeF: CGKeyCode = 0x03
 private let kKeyCodeO: CGKeyCode = 0x1F
 
 private let kNavigationKeyCodes: Set<CGKeyCode> = [
@@ -141,6 +142,8 @@ struct ZgoConfig: Codable, Equatable {
     var accel_backspace_speed: Int = 3
     var ota_auto_check: Bool = true
     var ota_repo: String = defaultOtaRepo
+    var grammar_engine: String = "basic"
+    var search_hotkey: String = "alt_shift_space"
 
     init() {}
 
@@ -173,6 +176,8 @@ struct ZgoConfig: Codable, Equatable {
         self.accel_backspace_speed = try c.decodeIfPresent(Int.self, forKey: .accel_backspace_speed) ?? 3
         self.ota_auto_check = try c.decodeIfPresent(Bool.self, forKey: .ota_auto_check) ?? true
         self.ota_repo = try c.decodeIfPresent(String.self, forKey: .ota_repo) ?? Self.defaultOtaRepo
+        self.grammar_engine = try c.decodeIfPresent(String.self, forKey: .grammar_engine) ?? "basic"
+        self.search_hotkey = try c.decodeIfPresent(String.self, forKey: .search_hotkey) ?? "alt_shift_space"
         sanitize()
     }
 
@@ -182,6 +187,11 @@ struct ZgoConfig: Codable, Equatable {
         if ota_repo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             ota_repo = Self.defaultOtaRepo
         }
+        let ge = grammar_engine.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        grammar_engine = (ge == "harper") ? "harper" : "basic"
+        let sh = search_hotkey.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let allowedHotkeys: Set<String> = ["alt_shift_space", "ctrl_shift_f", "ctrl_alt_space", "alt_space", "none"]
+        search_hotkey = allowedHotkeys.contains(sh) ? sh : "alt_shift_space"
     }
 
     static var configDirectoryURL: URL {
@@ -378,6 +388,10 @@ private func normalizeCharsetName(_ raw: String) -> String {
 final class RustBridge {
     private var session: OpaquePointer?
     private var habits: OpaquePointer?
+    private var searchHandle: OpaquePointer?
+    private let searchLock = NSLock()
+    private let searchQueue = DispatchQueue(label: "dev.zgo.search", qos: .utility)
+    private var searchIndexing: Bool = false
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
     private var workspaceObserver: NSObjectProtocol?
@@ -403,6 +417,9 @@ final class RustBridge {
 
     var onStateChanged: (() -> Void)?
     var onTranslateResult: (([String: Any]) -> Void)?
+    var onSearchStatus: ((String) -> Void)?
+    var onOpenTranslate: (() -> Void)?
+    var onOpenSearch: (() -> Void)?
 
     private var appVersion: String {
         (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "0.0.1"
@@ -427,6 +444,7 @@ final class RustBridge {
         }
 
         self.habits = zgo_habits_new(nil)
+        self.searchHandle = zgo_search_new()
         self.ghostOverlay.applyTheme(config.theme)
         self.translateService.applyTheme(config.theme)
 
@@ -449,6 +467,12 @@ final class RustBridge {
             zgo_habits_free(habits)
             self.habits = nil
         }
+        searchLock.lock()
+        if let searchHandle = searchHandle {
+            zgo_search_free(searchHandle)
+            self.searchHandle = nil
+        }
+        searchLock.unlock()
         if let session = session {
             zgo_session_free(session)
             self.session = nil
@@ -471,6 +495,10 @@ final class RustBridge {
                 guard let self = self, self.config.ota_auto_check else { return }
                 self.checkForUpdates()
             }
+        }
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { [weak self] in
+            self?.rebuildSearchIndexAsync()
         }
     }
 
@@ -646,6 +674,146 @@ final class RustBridge {
         updater.installUpdate()
     }
 
+    // MARK: - Grammar (Basic / Harper) & Search (zgo-search)
+
+    func checkEnglishGrammarJSON(text: String, engine: String?) -> String {
+        let mode = (engine?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()).flatMap {
+            $0.isEmpty ? nil : $0
+        } ?? config.grammar_engine
+        return text.withCString { textPtr in
+            mode.withCString { modePtr in
+                takeCString(zgo_check_english_grammar_json(textPtr, modePtr))
+            }
+        } ?? "{\"issues\":[],\"corrected_text\":\"\"}"
+    }
+
+    func copyTextSuppressed(_ text: String) {
+        guard !text.isEmpty else { return }
+        translateService.writeClipboardSuppressed(text)
+    }
+
+    func readClipboardText() -> String {
+        NSPasteboard.general.string(forType: .string) ?? ""
+    }
+
+    func currentSearchStatusJSON() -> String {
+        searchLock.lock()
+        defer { searchLock.unlock() }
+        guard let searchHandle = searchHandle else { return "{}" }
+        return takeCString(zgo_search_status_json(searchHandle, searchIndexing)) ?? "{}"
+    }
+
+    func searchQueryJSON(query: String, mode: String, category: String, limit: Int = 80) -> String {
+        let reqObj: [String: Any] = [
+            "query": query,
+            "mode": mode,
+            "category": category,
+            "limit": limit,
+        ]
+        guard let reqData = try? JSONSerialization.data(withJSONObject: reqObj),
+              let reqStr = String(data: reqData, encoding: .utf8)
+        else {
+            return "{\"query\":\"\",\"total\":0,\"elapsed_ms\":0,\"hits\":[]}"
+        }
+        searchLock.lock()
+        defer { searchLock.unlock() }
+        guard let searchHandle = searchHandle else {
+            return "{\"query\":\"\",\"total\":0,\"elapsed_ms\":0,\"hits\":[]}"
+        }
+        return reqStr.withCString { ptr in
+            takeCString(zgo_search_query_json(searchHandle, ptr))
+        } ?? "{\"query\":\"\",\"total\":0,\"elapsed_ms\":0,\"hits\":[]}"
+    }
+
+    func searchRecordOpen(path: String) {
+        guard !path.isEmpty else { return }
+        searchQueue.async { [weak self] in
+            guard let self = self else { return }
+            self.searchLock.lock()
+            if let handle = self.searchHandle {
+                path.withCString { zgo_search_record_open(handle, $0) }
+            }
+            self.searchLock.unlock()
+        }
+    }
+
+    func searchUpdateConfig(patch: [String: Any]) -> (statusJSON: String, needReindex: Bool) {
+        guard let patchData = try? JSONSerialization.data(withJSONObject: patch),
+              let patchStr = String(data: patchData, encoding: .utf8)
+        else {
+            return (currentSearchStatusJSON(), false)
+        }
+        var outStatus = "{}"
+        var needReindex = false
+        var newHotkey: String?
+
+        searchLock.lock()
+        if let handle = searchHandle,
+           let resStr = patchStr.withCString({ takeCString(zgo_search_update_config_json(handle, $0)) }),
+           let resData = resStr.data(using: .utf8),
+           let obj = (try? JSONSerialization.jsonObject(with: resData)) as? [String: Any]
+        {
+            needReindex = (obj["need_reindex"] as? Bool) ?? false
+            newHotkey = obj["hotkey"] as? String
+            if let stObj = obj["status"],
+               let stData = try? JSONSerialization.data(withJSONObject: stObj),
+               let stStr = String(data: stData, encoding: .utf8)
+            {
+                outStatus = stStr
+            }
+        }
+        searchLock.unlock()
+
+        if let hk = newHotkey, !hk.isEmpty {
+            config.search_hotkey = hk
+            saveConfig()
+            notifyStateChanged()
+        }
+        return (outStatus, needReindex)
+    }
+
+    func rebuildSearchIndexAsync() {
+        searchLock.lock()
+        if searchIndexing {
+            searchLock.unlock()
+            return
+        }
+        guard let handle = searchHandle else {
+            searchLock.unlock()
+            return
+        }
+        searchIndexing = true
+        let cfgJSON = takeCString(zgo_search_config_json(handle)) ?? "{}"
+        let startedStatus = takeCString(zgo_search_status_json(handle, true)) ?? "{}"
+        searchLock.unlock()
+
+        onSearchStatus?(startedStatus)
+
+        searchQueue.async { [weak self] in
+            guard let self = self else { return }
+            let tempHandle = cfgJSON.withCString { zgo_search_new_with_config($0) }
+            if let temp = tempHandle {
+                if let res = self.takeCString(zgo_search_rebuild_json(temp)) {
+                    _ = res
+                }
+            }
+            var finishedStatus = "{}"
+            self.searchLock.lock()
+            if let dst = self.searchHandle, let src = tempHandle {
+                zgo_search_swap_table(dst, src)
+            }
+            self.searchIndexing = false
+            if let dst = self.searchHandle {
+                finishedStatus = self.takeCString(zgo_search_status_json(dst, false)) ?? "{}"
+            }
+            self.searchLock.unlock()
+            if let temp = tempHandle {
+                zgo_search_free(temp)
+            }
+            self.onSearchStatus?(finishedStatus)
+        }
+    }
+
     // MARK: - Preview & Clipboard Conversion
 
     func previewSequence(raw: String) -> String {
@@ -757,6 +925,8 @@ final class RustBridge {
             "accel_backspace_speed": config.accel_backspace_speed,
             "ota_auto_check": config.ota_auto_check,
             "learned_words": topLearnedWords(limit: 100),
+            "grammar_engine": config.grammar_engine,
+            "search_hotkey": config.search_hotkey,
             "ota": updater.snapshotDict(),
             "translate": translateService.snapshotDict(),
             "macros": macros,
@@ -1001,6 +1171,14 @@ final class RustBridge {
             }
         }
 
+        // Configurable instant search hotkey.
+        if matchesSearchHotkey(keyCode: keyCode, mods: mods) {
+            DispatchQueue.main.async { [weak self] in
+                self?.onOpenSearch?()
+            }
+            return nil
+        }
+
         // Let Cmd/Ctrl shortcuts pass through and reset the active typing word.
         if flags.contains(.maskCommand) || flags.contains(.maskControl) {
             ghostOverlay.hide()
@@ -1231,6 +1409,21 @@ final class RustBridge {
             return keyCode == kKeyCodeEscape && mods == .maskShift
         default: // "ctrl_shift_r"
             return keyCode == kKeyCodeR && mods == [.maskControl, .maskShift]
+        }
+    }
+
+    private func matchesSearchHotkey(keyCode: CGKeyCode, mods: CGEventFlags) -> Bool {
+        switch config.search_hotkey {
+        case "alt_shift_space":
+            return mods == [.maskAlternate, .maskShift] && keyCode == kKeyCodeSpace
+        case "ctrl_shift_f":
+            return mods == [.maskControl, .maskShift] && keyCode == kKeyCodeF
+        case "ctrl_alt_space":
+            return mods == [.maskControl, .maskAlternate] && keyCode == kKeyCodeSpace
+        case "alt_space":
+            return mods == [.maskAlternate] && keyCode == kKeyCodeSpace
+        default:
+            return false
         }
     }
 

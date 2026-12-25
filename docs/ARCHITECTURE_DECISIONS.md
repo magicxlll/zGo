@@ -16,3 +16,8 @@
 - **Bối cảnh:** Cần giao diện tối giản, chạy 100% ngoại tuyến, Dark/Light tự động, mở nhanh không cuộn khi nhấn đúp khay và có bảng chuyên sâu khi cần.
 - **Quyết định:** Đóng gói HTML tự chứa (inline CSS/JS/SVG) trong `crates/zgo-ui/assets/` (`compact.html`, `index.html`, `translate.html`, `search.html`), biểu tượng cập nhật + mã phiên bản đặt gọn ở góc phải dưới (không chiếm thanh trên).
 - **Kết quả:** Đạt đầy đủ invariant kiểm thử tự động (0 CDN, 0 emoji, 0 tên bên thứ ba, Dark/Light chuẩn tokens).
+
+### Case: Off-Thread Search Reindex Swap Over C-ABI (`ZgoSearch`)
+- **Bối cảnh:** Khi nối `zgo-search` sang macOS qua C-ABI, việc khóa `SearchEngine` trong lúc quét hàng chục nghìn tệp sẽ làm treo ô tìm kiếm tức thì.
+- **Quyết định:** Cung cấp cặp `zgo_search_new_with_config` + `zgo_search_rebuild_json` trên luồng nền `DispatchQueue`, sau đó hoán đổi bảng chỉ mục O(1) qua `zgo_search_swap_table(dst, src)` dưới `NSLock`.
+- **Kết quả:** Giao diện `search.html` phản hồi ngay cả khi đang lập lại chỉ mục nền.

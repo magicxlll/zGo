@@ -44,6 +44,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
     private unowned let bridge: RustBridge
     private let compactSlot = ManagedWebWindow()
     private let advancedSlot = ManagedWebWindow()
+    private let translateSlot = ManagedWebWindow()
+    private let searchSlot = ManagedWebWindow()
+    private var pendingTranslatePrefill: String?
 
     init(bridge: RustBridge) {
         self.bridge = bridge
@@ -54,10 +57,21 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
                 "data": data,
             ], to: nil)
         }
+        self.bridge.onSearchStatus = { [weak self] statusJSON in
+            guard let self = self else { return }
+            let wrapped = "{\"type\":\"search_status\",\"data\":\(statusJSON)}"
+            self.pushJSON(wrapped, to: self.searchSlot)
+        }
+        self.bridge.onOpenTranslate = { [weak self] in
+            self?.showTranslate()
+        }
+        self.bridge.onOpenSearch = { [weak self] in
+            self?.showSearch()
+        }
     }
 
     var isAnyOpen: Bool {
-        compactSlot.isOpen || advancedSlot.isOpen
+        compactSlot.isOpen || advancedSlot.isOpen || translateSlot.isOpen || searchSlot.isOpen
     }
 
     func showCompact() {
@@ -104,10 +118,60 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
         )
     }
 
+    func showTranslate(prefillText: String? = nil) {
+        if let existing = translateSlot.window {
+            applyThemeAppearance(bridge.config.theme)
+            existing.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            pushSnapshot(to: translateSlot)
+            if let prefillText = prefillText, !prefillText.isEmpty {
+                pushObject([
+                    "type": "prefill_translate",
+                    "data": ["text": prefillText],
+                ], to: translateSlot)
+            }
+            return
+        }
+
+        if let prefillText = prefillText, !prefillText.isEmpty {
+            pendingTranslatePrefill = prefillText
+        }
+        openWindow(
+            slot: translateSlot,
+            title: "zGo — Dịch văn bản",
+            resourceName: "translate",
+            size: NSSize(width: 820, height: 520),
+            minSize: NSSize(width: 560, height: 400),
+            resizable: true
+        )
+    }
+
+    func showSearch() {
+        if let existing = searchSlot.window {
+            applyThemeAppearance(bridge.config.theme)
+            existing.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            pushSnapshot(to: searchSlot)
+            pushJSON("{\"type\":\"search_status\",\"data\":\(bridge.currentSearchStatusJSON())}", to: searchSlot)
+            return
+        }
+
+        openWindow(
+            slot: searchSlot,
+            title: "zGo — Tìm kiếm tức thì",
+            resourceName: "search",
+            size: NSSize(width: 780, height: 540),
+            minSize: NSSize(width: 580, height: 400),
+            resizable: true
+        )
+    }
+
     func pushSnapshot() {
         let json = bridge.buildSnapshotJSON()
         pushJSON(json, to: compactSlot)
         pushJSON(json, to: advancedSlot)
+        pushJSON(json, to: translateSlot)
+        pushJSON(json, to: searchSlot)
     }
 
     func applyThemeAppearance(_ theme: String) {
@@ -123,6 +187,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
 
         compactSlot.window?.appearance = appearance
         advancedSlot.window?.appearance = appearance
+        translateSlot.window?.appearance = appearance
+        searchSlot.window?.appearance = appearance
         bridge.applyOverlayTheme(theme)
     }
 
@@ -200,6 +266,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
     private func slot(for window: NSWindow) -> ManagedWebWindow? {
         if compactSlot.window === window { return compactSlot }
         if advancedSlot.window === window { return advancedSlot }
+        if translateSlot.window === window { return translateSlot }
+        if searchSlot.window === window { return searchSlot }
         return nil
     }
 
@@ -207,6 +275,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
         guard let webView = webView else { return nil }
         if compactSlot.webView === webView { return compactSlot }
         if advancedSlot.webView === webView { return advancedSlot }
+        if translateSlot.webView === webView { return translateSlot }
+        if searchSlot.webView === webView { return searchSlot }
         return nil
     }
 
@@ -233,6 +303,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
         } else {
             pushJSON(json, to: compactSlot)
             pushJSON(json, to: advancedSlot)
+            pushJSON(json, to: translateSlot)
+            pushJSON(json, to: searchSlot)
         }
     }
 
@@ -253,6 +325,15 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
         guard let loadedSlot = slot(for: webView) else { return }
         loadedSlot.isPageLoaded = true
         pushSnapshot(to: loadedSlot)
+        if loadedSlot === searchSlot {
+            pushJSON("{\"type\":\"search_status\",\"data\":\(bridge.currentSearchStatusJSON())}", to: searchSlot)
+        } else if loadedSlot === translateSlot, let prefill = pendingTranslatePrefill {
+            pendingTranslatePrefill = nil
+            pushObject([
+                "type": "prefill_translate",
+                "data": ["text": prefill],
+            ], to: translateSlot)
+        }
     }
 
     // MARK: - WKScriptMessageHandler
@@ -282,12 +363,86 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
             if let senderSlot = senderSlot {
                 senderSlot.isPageLoaded = true
                 pushSnapshot(to: senderSlot)
+                if senderSlot === searchSlot {
+                    pushJSON("{\"type\":\"search_status\",\"data\":\(bridge.currentSearchStatusJSON())}", to: searchSlot)
+                } else if senderSlot === translateSlot, let prefill = pendingTranslatePrefill {
+                    pendingTranslatePrefill = nil
+                    pushObject([
+                        "type": "prefill_translate",
+                        "data": ["text": prefill],
+                    ], to: translateSlot)
+                }
             } else {
                 pushSnapshot()
             }
 
         case "open_advanced":
             showAdvanced()
+
+        case "open_translate":
+            showTranslate()
+
+        case "open_translate_with_text":
+            let text = (payload["text"] as? String) ?? ""
+            showTranslate(prefillText: text)
+
+        case "open_search":
+            showSearch()
+
+        case "copy_text":
+            let text = (payload["text"] as? String) ?? ""
+            bridge.copyTextSuppressed(text)
+
+        case "paste_into_translate":
+            let text = bridge.readClipboardText()
+            pushObject([
+                "type": "clipboard_text",
+                "data": ["text": text],
+            ], to: senderSlot ?? translateSlot)
+
+        case "check_english_grammar":
+            let text = (payload["text"] as? String) ?? ""
+            let engine = payload["engine"] as? String
+            let reportJSON = bridge.checkEnglishGrammarJSON(text: text, engine: engine)
+            let wrapped = "{\"type\":\"grammar_result\",\"data\":\(reportJSON)}"
+            if let senderSlot = senderSlot {
+                pushJSON(wrapped, to: senderSlot)
+            } else {
+                pushJSON(wrapped, to: translateSlot)
+                pushJSON(wrapped, to: advancedSlot)
+            }
+
+        case "search_query":
+            let query = (payload["query"] as? String) ?? ""
+            let mode = (payload["mode"] as? String) ?? "all"
+            let category = (payload["category"] as? String) ?? "all"
+            let respJSON = bridge.searchQueryJSON(query: query, mode: mode, category: category, limit: 80)
+            pushJSON("{\"type\":\"search_results\",\"data\":\(respJSON)}", to: senderSlot ?? searchSlot)
+
+        case "search_open_file":
+            let path = (payload["path"] as? String) ?? ""
+            let reveal = (payload["reveal_folder"] as? Bool) ?? false
+            if !path.isEmpty {
+                bridge.searchRecordOpen(path: path)
+                let url = URL(fileURLWithPath: path)
+                if reveal {
+                    NSWorkspace.shared.activateFileViewerSelecting([url])
+                } else {
+                    NSWorkspace.shared.open(url)
+                }
+            }
+
+        case "search_reindex":
+            bridge.rebuildSearchIndexAsync()
+
+        case "search_update_config":
+            if let patch = payload["patch"] as? [String: Any] {
+                let (statusJSON, needReindex) = bridge.searchUpdateConfig(patch: patch)
+                pushJSON("{\"type\":\"search_status\",\"data\":\(statusJSON)}", to: senderSlot ?? searchSlot)
+                if needReindex {
+                    bridge.rebuildSearchIndexAsync()
+                }
+            }
 
         case "update_config":
             if let patch = payload["patch"] as? [String: Any] {
