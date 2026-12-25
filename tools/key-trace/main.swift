@@ -105,7 +105,8 @@ private final class Recorder: NSObject, NSApplicationDelegate, NSWindowDelegate 
             words[index].sent += "⌫"
             if !words[index].result.isEmpty { words[index].result.removeLast() }
         } else {
-            words[index].sent += isZGo ? "[\(name.label)]" : name.label
+            let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
+            words[index].sent += isZGo ? "[\(name.label)\(isRepeat ? "‼" : "")]" : name.label
             if name.isText { words[index].result += name.label }
             if name.endsWord { sentWord += 1 }
         }
@@ -157,7 +158,7 @@ private final class Recorder: NSObject, NSApplicationDelegate, NSWindowDelegate 
         } else {
             lines.append("\(presses.count) phím")
         }
-        lines.append("Số nhỏ sau mỗi phím: ms kể từ phím trước. [x]: chữ do zGo chèn. ⌫: lệnh xóa.")
+        lines.append("Số nhỏ sau mỗi phím: ms kể từ phím trước. [x]: chữ do zGo chèn. ⌫: lệnh xóa. ‼: bị coi là phím lặp.")
         lines.append("")
         var previous: TimeInterval?
         for word in words where !word.presses.isEmpty || !word.sent.isEmpty {

@@ -287,10 +287,12 @@ Spec, checklist và nhật ký: `docs/upgrade-v0.0.7/` (`SPEC.md`, `TASKS.md`, `
 
 ---
 
-## 18. Mất phụ âm đầu khi bỏ dấu ở cuối (`v0.0.9`, `2026-12-26`)
+## 18. Mất chữ khi bỏ dấu ngay sau phím `A` (`v0.0.9`–`v0.0.10`, `2026-12-26`)
 
-- **Triệu chứng (người dùng báo, gõ trong Orca):** `s u w a r` ra `ửa`, `s u w r a` ra `sửa`.
-- **Đã loại trừ:** lõi Rust (5.832 chuỗi phím với cấu hình của người dùng, không mất chữ đầu) và Claude Code (gửi thẳng byte qua pty, đúng).
-- **Cơ chế:** `ửa` được chèn bằng một phím mang 2 ký tự. Terminal nền web (xterm.js) nhận `keyCode 229` và suy ra thay đổi bằng cách so ô nhập trước/sau; nhánh này có thể gửi thêm một lệnh xóa. Đo trên xterm.js 6.0.0: chèn 1 ký tự là phím thường, chèn 2 ký tự luôn là 229. Chưa tái hiện được việc mất chữ ngoài máy người dùng.
-- **Sửa:** `emitReplacement` gửi mỗi ký tự một phím (chuỗi tới 64 đơn vị UTF-16). Phím gặp lúc phiên bận được thử lại tối đa 2 ms thay vì bỏ qua ngay.
-- **Công cụ:** `tools/key-trace/run.sh` hiện phím bấm thật, tốc độ và chuỗi zGo gửi ra.
+- **Triệu chứng (người dùng báo):** `s u w a r` ra `ửa`, `s u w r a` ra `sửa`; trong ô thử, `quả ăn cá và mía` mất `ả ă á à í`.
+- **Bằng chứng từ `tools/key-trace`:** zGo gửi ra đúng, ứng dụng nhận thiếu; mọi từ hỏng đều có `A` là phím ngay trước phím dấu.
+- **Nguyên nhân:** chữ chèn mang mã phím 0, trùng phím `A`, tạo từ nguồn `hidSystemState`. Đã đo: cùng một chữ chèn, có cờ phím lặp thì TextEdit nuốt, không có cờ thì nhận. Việc macOS tự gắn cờ khi `A` còn đang giữ là suy luận, vì phím giả lập không tạo được trạng thái phần cứng.
+- **Sửa (`v0.0.10`):** chèn bằng mã phím `0x0A` (phím phụ của bàn phím ISO), nguồn `privateState`, luôn tắt cờ lặp.
+- **Sửa kèm (`v0.0.9`):** mỗi ký tự một phím. Đo trên xterm.js 6.0.0, một phím mang 2 ký tự bị báo là `keyCode 229` và đi vào nhánh đoán thay đổi. Phím gặp lúc phiên bận được thử lại vài mili giây thay vì bỏ qua ngay.
+- **Không phải lỗi zGo:** trong TextEdit, macOS tự viết hoa chữ đầu câu và hiếm khi chèn trùng (`Ququả`).
+- **Giới hạn của phép thử giả lập:** `CGEvent.post` không đổi trạng thái phần cứng của bàn phím, nên lỗi do phím đang giữ chỉ lộ khi người bấm thật.

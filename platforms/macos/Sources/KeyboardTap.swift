@@ -9,6 +9,9 @@ let kZGoEventMarker: Int64 = 0x5A47_4F32
 
 /// Maximum UTF-16 code units sent per synthetic keyboard event (avoids Chromium/AppKit truncation).
 private let kMaxUTF16Chunk = 20
+/// Key that carries inserted text: the extra key of ISO keyboards. Key code 0 is the letter A, and while
+/// a finger still rests on A, macOS takes the inserted text for a repeat of that key and drops it.
+private let kInsertKeyCode: CGKeyCode = 0x0A
 /// Up to this length, text is sent one character per key; longer expansions go in chunks.
 private let kMaxTypedUnits = 64
 /// How often a key retries a busy session (50 us apart) before it passes through unprocessed.
@@ -658,13 +661,15 @@ final class KeyboardTap {
     private func post(
         keyCode: CGKeyCode, flags: CGEventFlags, proxy: CGEventTapProxy?, text: [UniChar] = []
     ) {
-        let source = CGEventSource(stateID: .hidSystemState)
+        // A private source does not inherit the keys that are physically held down.
+        let source = CGEventSource(stateID: .privateState)
         for keyDown in [true, false] {
             guard let event = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: keyDown) else {
                 continue
             }
             event.flags = flags
             event.setIntegerValueField(.eventSourceUserData, value: kZGoEventMarker)
+            event.setIntegerValueField(.keyboardEventAutorepeat, value: 0)
             if !text.isEmpty {
                 event.keyboardSetUnicodeString(stringLength: text.count, unicodeString: text)
             }
@@ -695,7 +700,7 @@ final class KeyboardTap {
         // "ửa"). One character per key takes the ordinary typing path everywhere.
         if text.utf16.count <= kMaxTypedUnits {
             for character in text {
-                post(keyCode: 0, flags: [], proxy: proxy, text: Array(String(character).utf16))
+                post(keyCode: kInsertKeyCode, flags: [], proxy: proxy, text: Array(String(character).utf16))
             }
             return
         }
@@ -706,7 +711,7 @@ final class KeyboardTap {
             var end = min(start + kMaxUTF16Chunk, units.count)
             // Never separate the two halves of a surrogate pair.
             if end < units.count, UTF16.isLeadSurrogate(units[end - 1]) { end -= 1 }
-            post(keyCode: 0, flags: [], proxy: proxy, text: Array(units[start..<end]))
+            post(keyCode: kInsertKeyCode, flags: [], proxy: proxy, text: Array(units[start..<end]))
             start = end
         }
     }

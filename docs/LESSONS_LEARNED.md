@@ -65,6 +65,10 @@
 16. **Đừng dàn chữ trong hàm vẽ được gọi lại nhiều lần của thanh menu [GLOBAL:uiux]:**
     - Khối vẽ của `NSImage` chạy lại mỗi lần thanh menu vẽ; một ngoại lệ từ CoreText ở đó kết thúc cả ứng dụng.
     - Quy tắc: Biểu tượng cố định thì vẽ bằng nét, tạo một lần rồi dùng lại.
-17. **Chèn chữ thay thế từng ký tự một, không gộp vào một phím [GLOBAL:uiux]:**
-    - Một sự kiện phím mang nhiều ký tự bị trình duyệt báo là `keyCode 229` (đang soạn bằng bộ gõ). Terminal nền web khi đó đoán thay đổi từ ô nhập và có thể xóa thừa một chữ.
-    - Quy tắc: Thay chữ trong từ thì mỗi ký tự một sự kiện phím. Chỉ gộp với đoạn văn dài.
+17. **Chữ chèn không được mượn mã phím của một chữ cái [GLOBAL:uiux]:**
+    - Mã phím 0 trên macOS là phím `A`. Khi người dùng chưa nhả `A`, chữ chèn có thể bị coi là phím lặp và ứng dụng bỏ qua, nên mất chữ ở `quả`, `và`, `sửa`.
+    - Quy tắc: Dùng mã phím không có trên bàn phím thường (`0x0A`), nguồn `privateState`, tự tắt cờ lặp, và mỗi ký tự một sự kiện phím (nhiều ký tự trong một phím bị trình duyệt báo là `keyCode 229`).
+
+18. **Phím giả lập không thay được tay người khi kiểm bộ gõ [GLOBAL:uiux]:**
+    - Sự kiện tạo bằng `CGEvent.post` không đổi trạng thái phần cứng, nên hàng trăm lượt thử tự động vẫn đạt trong khi người dùng gõ là hỏng.
+    - Quy tắc: Có công cụ ghi song song phím bấm thật và chuỗi bộ gõ gửi ra, và cho người dùng gõ thử trước khi phát hành.
