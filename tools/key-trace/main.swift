@@ -133,7 +133,9 @@ private final class Recorder: NSObject, NSApplicationDelegate, NSWindowDelegate 
         var modifiers = ""
         if event.flags.contains(.maskCommand) { modifiers += "⌘" }
         if event.flags.contains(.maskControl) { modifiers += "⌃" }
-        return modifiers.isEmpty ? (text, false, false, true) : (modifiers + text, true, false, false)
+        if !modifiers.isEmpty { return (modifiers + text, true, false, false) }
+        // zGo types the space itself when it restores an English word.
+        return text == " " ? ("␣", true, false, false) : (text, false, false, true)
     }
 
     // MARK: - Report
