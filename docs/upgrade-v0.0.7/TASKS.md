@@ -49,7 +49,7 @@ Các tình huống dễ gây hại nhất mà người dùng thật sẽ gặp; 
 | T10 | macOS: dịch, clipboard, OCR, tìm kiếm | T3 | **Xong** |
 | T11 | Giao diện | T5, T8 | **Xong** |
 | T12 | Kiểm tra toàn phần và rà soát | T1–T11 | **Xong** |
-| T13 | Gõ thử tay | T12 | Chưa, cần người dùng |
+| T13 | Gõ thử tay | T12 | macOS: một phần; Windows: chưa |
 | T14 | Đưa v0.0.7 lên `main` (chưa tạo GitHub Release) | T12 | **Xong** |
 
 ---
@@ -251,14 +251,14 @@ Ghi kết quả thật: đạt / hỏng / chưa chạy. Cần người dùng ho�
 
 | Ca | Windows | macOS |
 |---|---|---|
-| Telex và VNI, gõ nhanh 60 giây, không rơi chữ | chưa chạy | chưa chạy |
-| Terminal: gõ lệnh, Tab hoàn thành lệnh vẫn chạy | chưa chạy | chưa chạy |
+| Telex và VNI, gõ nhanh 60 giây, không rơi chữ | chưa chạy | Telex: đạt (người dùng gõ thật 336 và 407 phím). VNI: đạt khi mô phỏng, chưa gõ thật |
+| Terminal: gõ lệnh, Tab hoàn thành lệnh vẫn chạy | chưa chạy | gõ lệnh và chữ có dấu: đạt; Tab hoàn thành: chưa chạy |
 | Trình soạn mã: vùng soạn thảo và terminal tích hợp | chưa chạy | chưa chạy |
-| Ô chat/prompt AI trên trình duyệt: Enter gửi bình thường | chưa chạy | chưa chạy |
-| Ô mật khẩu: ra phím thô, không ghost, từ đã học không tăng | chưa chạy | chưa chạy |
-| Trang ngân hàng: ô nội dung có và không bỏ dấu | chưa chạy | chưa chạy |
-| `her`, Backspace, `r` → `hẻ`; lần hai được nhớ sau khi khởi động lại | chưa chạy | chưa chạy |
-| Ghost: Tab, nhận từng từ, Esc | chưa chạy | chưa chạy |
+| Ô chat/prompt AI trên trình duyệt: Enter gửi bình thường | chưa chạy | đạt trên Chrome (trang thử); Safari chưa chạy |
+| Ô mật khẩu: ra phím thô, không ghost, từ đã học không tăng | chưa chạy | phím thô: đạt trên Chrome; phần học: chưa đo riêng |
+| Trang ngân hàng: ô nội dung có và không bỏ dấu | chưa chạy | có dấu, không ghost: đạt trên Chrome (trang mô phỏng); không dấu: đạt khi mô phỏng |
+| `her`, Backspace, `r` → `hẻ`; lần hai được nhớ sau khi khởi động lại | chưa chạy | `hẻ`: đạt khi mô phỏng; nhớ sau khởi động lại: chưa chạy |
+| Ghost: Tab, nhận từng từ, Esc | chưa chạy | Tab: đạt; nhận từng từ và Esc: chưa chạy |
 | Dịch vùng chọn: có chọn, không chọn, trong terminal | chưa chạy | chưa chạy |
 | Tìm kiếm có kết quả ngay sau khi mở lại ứng dụng | chưa chạy | chưa chạy |
 | Cửa sổ chạy quyền quản trị: có thông báo, không kẹt phím | chưa chạy | không áp dụng |
