@@ -163,7 +163,7 @@ fn is_tone_key(method: InputMethod, c: char) -> bool {
         InputMethod::Telex | InputMethod::SimpleTelex | InputMethod::TelexW => {
             matches!(lc, 's' | 'f' | 'r' | 'x' | 'j')
         }
-        InputMethod::Vni => matches!(lc, '1' | '2' | '3' | '4' | '5'),
+        InputMethod::Vni => matches!(lc, '1'..='5'),
         InputMethod::Viqr => matches!(lc, '\'' | '`' | '?' | '~' | '.'),
     }
 }
