@@ -14,9 +14,9 @@ use windows::{
         Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::Gdi::{
             BeginPaint, CLIP_DEFAULT_PRECIS, CreateFontW, CreatePen, CreateRoundRectRgn,
-            CreateSolidBrush, DEFAULT_CHARSET, DEFAULT_PITCH, DEFAULT_QUALITY, DT_LEFT,
-            DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DT_WORDBREAK, DeleteObject, DrawTextW,
-            EndPaint, FW_NORMAL, FW_SEMIBOLD, FillRect, GetMonitorInfoW, InvalidateRect,
+            CreateSolidBrush, DEFAULT_CHARSET, DEFAULT_PITCH, DEFAULT_QUALITY, DRAW_TEXT_FORMAT,
+            DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DT_WORDBREAK, DeleteObject, DrawTextW,
+            EndPaint, FW_NORMAL, FW_SEMIBOLD, FillRect, GetMonitorInfoW, HDC, InvalidateRect,
             MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint, OUT_DEFAULT_PRECIS,
             PAINTSTRUCT, PS_SOLID, RoundRect, SelectObject, SetBkMode, SetTextColor, SetWindowRgn,
             TRANSPARENT,
@@ -232,9 +232,27 @@ fn show_overlay_window(hwnd: HWND, content: OverlayContent) {
     }
 }
 
+/// Calls `DrawTextW` only for non-empty text so Rust's empty `Vec<u16>` dangling
+/// pointer (`0x2`) is never dereferenced inside `user32.dll`.
+fn draw_text_safe(hdc: HDC, text: &str, rc: &mut RECT, format: DRAW_TEXT_FORMAT) {
+    if text.is_empty() {
+        return;
+    }
+    let mut wide: Vec<u16> = text.encode_utf16().collect();
+    if wide.is_empty() {
+        return;
+    }
+    unsafe {
+        let _ = DrawTextW(hdc, &mut wide, rc, format);
+    }
+}
+
 fn draw_overlay(hwnd: HWND) {
     let mut ps = PAINTSTRUCT::default();
     let hdc = unsafe { BeginPaint(hwnd, &mut ps) };
+    if hdc.0.is_null() {
+        return;
+    }
     let mut rc = RECT::default();
     let _ = unsafe { windows::Win32::UI::WindowsAndMessaging::GetClientRect(hwnd, &mut rc) };
     let dpi = {
@@ -242,10 +260,17 @@ fn draw_overlay(hwnd: HWND) {
         if d == 0 { 96 } else { d }
     };
 
-    let (content, pinned) = STATE.with(|c| {
+    let (content, pinned, visible) = STATE.with(|c| {
         let st = c.borrow();
-        (st.content.clone(), st.pinned)
+        (st.content.clone(), st.pinned, st.visible)
     });
+
+    if !visible {
+        unsafe {
+            let _ = EndPaint(hwnd, &ps);
+        }
+        return;
+    }
 
     // Warm Paper & Matte Ink tokens
     let (bg, border, ink, muted, accent, chip_bg) = if content.dark {
@@ -329,10 +354,9 @@ fn draw_overlay(hwnd: HWND) {
             right: copy_r.left - s(6, dpi),
             bottom: s(9, dpi) + btn_h,
         };
-        let mut hdr_w: Vec<u16> = content.header.encode_utf16().collect();
-        let _ = DrawTextW(
+        draw_text_safe(
             hdc,
-            &mut hdr_w,
+            &content.header,
             &mut hdr_rc,
             DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
         );
@@ -347,10 +371,9 @@ fn draw_overlay(hwnd: HWND) {
             let mut b = btn_rc;
             let _ = FillRect(hdc, &b, chip_brush);
             let _ = SetTextColor(hdc, if active { accent } else { muted });
-            let mut lw: Vec<u16> = label.encode_utf16().collect();
-            let _ = DrawTextW(
+            draw_text_safe(
                 hdc,
-                &mut lw,
+                label,
                 &mut b,
                 windows::Win32::Graphics::Gdi::DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
             );
@@ -368,10 +391,9 @@ fn draw_overlay(hwnd: HWND) {
                 right: rc.right - pad,
                 bottom: top_y + s(30, dpi),
             };
-            let mut ow: Vec<u16> = orig.trim().encode_utf16().collect();
-            let _ = DrawTextW(
+            draw_text_safe(
                 hdc,
-                &mut ow,
+                orig.trim(),
                 &mut orig_rc,
                 DT_LEFT | DT_WORDBREAK | DT_NOPREFIX,
             );
@@ -386,10 +408,9 @@ fn draw_overlay(hwnd: HWND) {
             right: rc.right - pad,
             bottom: rc.bottom - pad,
         };
-        let mut bw: Vec<u16> = content.translated.encode_utf16().collect();
-        let _ = DrawTextW(
+        draw_text_safe(
             hdc,
-            &mut bw,
+            &content.translated,
             &mut body_rc,
             DT_LEFT | DT_WORDBREAK | DT_NOPREFIX,
         );

@@ -91,8 +91,10 @@ extern "system" fn unhandled_exception_filter(info: *const EXCEPTION_POINTERS) -
                 .map(|h| h.0 as usize)
                 .unwrap_or(0);
             let rva = addr.saturating_sub(base);
+            let current_thread = thread::current();
+            let thread_name = current_thread.name().unwrap_or("<unnamed>");
             log(&format!(
-                "UNHANDLED SEH EXCEPTION code=0x{code:08x} addr=0x{addr:x} base=0x{base:x} rva=0x{rva:x}"
+                "UNHANDLED SEH EXCEPTION thread={thread_name} code=0x{code:08x} addr=0x{addr:x} base=0x{base:x} rva=0x{rva:x}"
             ));
         }
     }

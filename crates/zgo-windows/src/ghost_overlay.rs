@@ -13,11 +13,11 @@ use windows::{
         Graphics::Gdi::{
             BeginPaint, CLIP_DEFAULT_PRECIS, ClientToScreen, CreateFontW, CreatePen,
             CreateRoundRectRgn, CreateSolidBrush, DEFAULT_CHARSET, DEFAULT_PITCH, DEFAULT_QUALITY,
-            DT_CENTER, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DeleteObject, DrawTextW,
-            EndPaint, FW_MEDIUM, FW_NORMAL, FillRect, GetMonitorInfoW, GetTextExtentPoint32W,
-            InvalidateRect, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
-            OUT_DEFAULT_PRECIS, PAINTSTRUCT, PS_SOLID, RoundRect, SelectObject, SetBkMode,
-            SetTextColor, SetWindowRgn, TRANSPARENT,
+            DRAW_TEXT_FORMAT, DT_CENTER, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER,
+            DeleteObject, DrawTextW, EndPaint, FW_MEDIUM, FW_NORMAL, FillRect, GetMonitorInfoW,
+            GetTextExtentPoint32W, HDC, InvalidateRect, MONITOR_DEFAULTTONEAREST, MONITORINFO,
+            MonitorFromPoint, OUT_DEFAULT_PRECIS, PAINTSTRUCT, PS_SOLID, RoundRect, SelectObject,
+            SetBkMode, SetTextColor, SetWindowRgn, TRANSPARENT,
         },
         System::LibraryLoader::GetModuleHandleW,
         UI::{
@@ -199,6 +199,21 @@ fn create_ui_font(height_px: i32, weight: i32) -> windows::Win32::Graphics::Gdi:
     }
 }
 
+/// Calls `DrawTextW` only for non-empty text so Rust's empty `Vec<u16>` dangling
+/// pointer (`0x2`) is never dereferenced inside `user32.dll`.
+fn draw_text_safe(hdc: HDC, text: &str, rc: &mut RECT, format: DRAW_TEXT_FORMAT) {
+    if text.is_empty() {
+        return;
+    }
+    let mut wide: Vec<u16> = text.encode_utf16().collect();
+    if wide.is_empty() {
+        return;
+    }
+    unsafe {
+        let _ = DrawTextW(hdc, &mut wide, rc, format);
+    }
+}
+
 fn measure_overlay_size(hwnd: HWND, text: &str, dpi: u32) -> (i32, i32) {
     let hdc = unsafe { windows::Win32::Graphics::Gdi::GetDC(hwnd) };
     if hdc.0.is_null() {
@@ -218,9 +233,13 @@ fn measure_overlay_size(hwnd: HWND, text: &str, dpi: u32) -> (i32, i32) {
 
     unsafe {
         let old = SelectObject(hdc, font_main);
-        let _ = GetTextExtentPoint32W(hdc, &wide_text[..text_len as usize], &mut main_sz);
+        if text_len > 0 {
+            let _ = GetTextExtentPoint32W(hdc, &wide_text[..text_len as usize], &mut main_sz);
+        }
         SelectObject(hdc, font_pill);
-        let _ = GetTextExtentPoint32W(hdc, &wide_pill[..pill_len as usize], &mut pill_sz);
+        if pill_len > 0 {
+            let _ = GetTextExtentPoint32W(hdc, &wide_pill[..pill_len as usize], &mut pill_sz);
+        }
         SelectObject(hdc, old);
         let _ = DeleteObject(font_main);
         let _ = DeleteObject(font_pill);
@@ -306,10 +325,17 @@ fn paint_overlay(hwnd: HWND) {
         return;
     }
 
-    let (text, dark, dpi) = RENDER_STATE.with(|cell| {
+    let (text, dark, dpi, visible) = RENDER_STATE.with(|cell| {
         let st = cell.borrow();
-        (st.text.clone(), st.dark, st.dpi)
+        (st.text.clone(), st.dark, st.dpi, st.visible)
     });
+
+    if !visible || text.is_empty() {
+        unsafe {
+            let _ = EndPaint(hwnd, &ps);
+        }
+        return;
+    }
 
     let mut rc = RECT::default();
     unsafe {
@@ -374,10 +400,9 @@ fn paint_overlay(hwnd: HWND) {
             right: (pill_left - gap).max(pad_x),
             bottom: rc.bottom,
         };
-        let mut text_wide: Vec<u16> = text.encode_utf16().collect();
-        let _ = DrawTextW(
+        draw_text_safe(
             hdc,
-            &mut text_wide,
+            &text,
             &mut text_rc,
             DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
         );
@@ -405,10 +430,9 @@ fn paint_overlay(hwnd: HWND) {
             right: pill_right,
             bottom: pill_bottom,
         };
-        let mut pill_mut: Vec<u16> = "Tab".encode_utf16().collect();
-        let _ = DrawTextW(
+        draw_text_safe(
             hdc,
-            &mut pill_mut,
+            "Tab",
             &mut pill_rc,
             DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
         );

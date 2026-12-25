@@ -105,3 +105,17 @@
 - **Bộ công cụ quét & dọn dẹp chẩn đoán Windows (`2026-12-25`):**
   - Thêm `scripts/windows/zgo-diagnose.ps1` (PowerShell 5.1+, UTF-8 BOM, CRLF) và wrapper `scripts/windows/zgo-diagnose.cmd` (ASCII, CRLF), tự động copy vào `dist/windows/` qua `scripts/build-windows.sh`.
   - Quét: môi trường OS/Admin, tiến trình `zgo*` & `msedgewebview2`, mutex `Local\zGo_v2_SingleInstance`, cửa sổ ẩn (`zGo_v2_TrayHost`, `zGoMessageWindow`, overlays), rác v0.1 TSF CLSID `{8E4A9F10-3C72-4B9E-9A51-7D2C6E8F1A01}` / Registry `Run` / `System32\zgo_tsf*.dll` / `NotifyIconSettings`, JSON & `zgo.log`, PE/MOTW `Zone.Identifier`, Defender/CodeIntegrity/AppLocker, Application Event Log 1000/1001 & CrashDumps, WebView2 Runtime, chạy thử trực tiếp bắt ExitCode (hex) + delta `zgo.log`, và tùy chọn `-Clean` (hoặc hỏi `Y/N`) để dọn rác, Unblock file và chạy thử lại. Xuất báo cáo tại `%USERPROFILE%\Desktop\zgo-diag-report.txt`.
+
+---
+
+## 7. Sửa lỗi Gốc Crash `user32.dll+0x246b2` (`0xC0000005` / `0xC000041D`) trên Windows 11 Build 26300 (`2026-12-25`)
+
+- **Chẩn đoán chính xác từ minidump `zgo-x64.exe(1).6468.dmp` + disassembly:**
+  - `zgo-x64.exe+0x1f8b00` (`ghost_overlay::ghost_wnd_proc`) → `0x1f9f4d` (`DrawTextW`) → `user32.dll+0x246b2` (`0xC0000005` Access Violation) → `0xC000041D` (`STATUS_FATAL_USER_CALLBACK_EXCEPTION`, mã thoát `-1073740771`), giết toàn bộ tiến trình ~100ms sau khi khởi động.
+  - **Nguyên nhân:** Khi Windows gửi `WM_PAINT` đầu tiên cho cửa sổ overlay đang ẩn và chưa có chữ, `ghost_overlay::paint_overlay` (và lỗi tiềm ẩn tương tự ở `translate_overlay::draw_overlay`) truyền `Vec<u16>` rỗng vào `windows::Win32::Graphics::Gdi::DrawTextW`. Trong Rust, `.as_ptr()` của `Vec<u16>` rỗng là con trỏ treo căn chỉnh khác null (`0x2`), khiến `user32.dll!DrawTextW` đọc bộ nhớ tại `0x2` và sập ngay.
+  - Các khóa Registry `HKLM\...\CTF\TIP\{8E4A9F10-...}` của v0.1 cũng đã được script Admin xác nhận & dọn sạch (trên bản 64-bit, `WOW6432Node` không còn).
+- **Khắc phục:**
+  - `ghost_overlay.rs` & `translate_overlay.rs`: Thêm `draw_text_safe(hdc, text, rc, format)` bỏ qua nếu chuỗi rỗng; bỏ qua vẽ trong `paint_overlay` / `draw_overlay` khi `!visible` (hoặc `text.is_empty()` ở ghost overlay); kiểm tra `text_len > 0` / `pill_len > 0` trước `GetTextExtentPoint32W`.
+  - `diag.rs`: Ghi thêm `thread={thread_name}` trong `unhandled_exception_filter`.
+  - `scripts/windows/zgo-diagnose.ps1`: Sửa định dạng hex cho mã thoát âm (`-1073740771` → `0xC000041D`) và chỉ gắn `[BLOCKER]` cho cảnh báo Defender liên quan `*zgo*`.
+- **Kiểm chứng:** `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (**45/45 PASS**), `cargo xwin clippy` x64+arm64 `-- -D warnings`, `./scripts/build-windows.sh` (`zgo-x64.exe` 5.95 MB, `zgo-arm64.exe` 5.40 MB), PE audit PASS (`Subsystem=2`, `vcrt=False`, manifest hợp lệ), mọi lời gọi `DrawTextW` đều đi qua `draw_text_safe`.

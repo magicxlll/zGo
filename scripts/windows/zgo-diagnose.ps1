@@ -259,8 +259,9 @@ function Invoke-LiveLaunchProbe {
     }
 
     if ($exitedEarly) {
-        $code = $proc.ExitCode
-        $hex = ("0x{0:X8}" -f ([uint32]$code))
+        $code = [int]$proc.ExitCode
+        $ucode = [BitConverter]::ToUInt32([BitConverter]::GetBytes($code), 0)
+        $hex = ("0x{0:X8}" -f $ucode)
         Write-Out ("  RESULT: EXITED EARLY code={0} ({1})" -f $code, $hex) -Color Red
         if ($code -eq 0) {
             Add-Blocker "Tien trinh tu thoat ngay voi ma 0 (co the bi mutex/phien ban cu chan hoac thoat som)."
@@ -551,9 +552,14 @@ try {
         $_.InitialDetectionTime -ge (Get-Date).AddDays(-7) -or ($_.Resources -join " ") -like "*zgo*"
     })
     if ($threats.Count -gt 0) {
-        Add-Blocker ("Windows Defender phat hien " + $threats.Count + " canh bao gan day!")
+        $zgoThreats = @($threats | Where-Object { ($_.Resources -join " ") -like "*zgo*" })
+        if ($zgoThreats.Count -gt 0) {
+            Add-Blocker ("Windows Defender phat hien " + $zgoThreats.Count + " canh bao lien quan den zGo!")
+        } else {
+            Write-Out ("  Get-MpThreatDetection: " + $threats.Count + " canh bao KHONG lien quan den zGo (chi tham khao):") -Color Yellow
+        }
         foreach ($t in $threats) {
-            Write-Out ("  Threat Time={0} ThreatID={1} Resources={2}" -f $t.InitialDetectionTime, $t.ThreatID, ($t.Resources -join "; ")) -Color Red
+            Write-Out ("    Threat Time={0} ThreatID={1} Resources={2}" -f $t.InitialDetectionTime, $t.ThreatID, ($t.Resources -join "; ")) -Color Yellow
         }
     } else {
         Write-Out "  Get-MpThreatDetection: khong co canh bao nao trong 7 ngay qua."
