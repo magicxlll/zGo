@@ -50,7 +50,7 @@ Các tình huống dễ gây hại nhất mà người dùng thật sẽ gặp; 
 | T11 | Giao diện | T5, T8 | **Xong** |
 | T12 | Kiểm tra toàn phần và rà soát | T1–T11 | **Xong** |
 | T13 | Gõ thử tay | T12 | macOS: một phần; Windows: chưa |
-| T14 | Đưa v0.0.7 lên `main` (chưa tạo GitHub Release) | T12 | **Xong** |
+| T14 | Đưa lên `main` và phát hành công khai (v0.0.15) | T12 | **Xong** |
 
 ---
 
@@ -293,3 +293,4 @@ Agent nào dừng giữa chừng thì thêm một dòng ở đây: ngày, task, 
 - 2026-12-26 — Bản v0.0.13: sửa ba lỗi người dùng báo (MEMORY.md mục 20). Gõ phím thật 20/20 lượt đúng.
 - 2026-12-26 — Bản v0.0.14: nhận diện trang ngân hàng và gợi ý chạy thật trong Chrome trên macOS (MEMORY.md mục 21). **Còn mở:** Safari, Windows, xác nhận trong Orca, tạo Release.
 - 2026-12-26 — Bản v0.0.15: nhận từng từ (`Option+→`, Windows `Ctrl+→`) không hoạt động với từ cuối của gợi ý. Thử thật thêm Safari, dịch vùng chọn, Esc, Tab trong Terminal: đạt. **Còn mở:** xác nhận trong Orca, Windows, tạo Release.
+- 2026-12-26 — Người dùng yêu cầu phát hành: v0.0.15 đã công khai trên GitHub (Windows x64, arm64; macOS chip Apple). Tệp tải từ trang công khai khớp `SHA256SUMS.txt`, chữ ký macOS đúng. **Còn mở:** gõ thử Windows trên máy thật, xác nhận trong Orca, các ca nhỏ ở T13.

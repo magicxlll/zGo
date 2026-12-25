@@ -1,65 +1,64 @@
-# Prompt bàn giao zGo v0.0.7
+# Prompt chuyển phiên zGo (sau v0.0.15)
 
-Mở agent mới **tại thư mục gốc của kho zGo, trên đúng máy và đúng thư mục làm việc này** (phần việc đã làm chưa commit, bản clone mới sẽ không có), rồi dán toàn bộ khối dưới đây.
+Mở phiên mới **tại thư mục gốc của kho zGo trên đúng máy Mac này** (khóa ký chỉ có ở đây), rồi dán toàn bộ khối dưới.
 
 ```text
-Bạn tiếp tục triển khai nâng cấp zGo từ v0.0.6 lên v0.0.7. Agent trước đã làm một phần rồi dừng.
-Trả lời tôi bằng tiếng Việt có dấu.
+Bạn tiếp tục dự án zGo, bộ gõ tiếng Việt cho Windows và macOS. Phiên trước đã nâng cấp từ v0.0.6
+lên v0.0.15 và phát hành công khai. Trả lời tôi bằng tiếng Việt có dấu, ngắn gọn.
 
 ĐỌC TRƯỚC, THEO THỨ TỰ
 1. AGENTS.md: luật bắt buộc của kho.
-2. docs/upgrade-v0.0.7/SPEC.md: yêu cầu và quyết định đã chốt.
-3. docs/upgrade-v0.0.7/TASKS.md: checklist, bảng tiến độ, và "Nhật ký bàn giao" ở cuối.
-4. MEMORY.md, mục 13-15: các lỗi quyền macOS đã gặp.
+2. MEMORY.md, mục 13-22: lỗi đã gặp và cách sửa.
+3. docs/upgrade-v0.0.7/TASKS.md: bảng T13 (gõ thử tay) và "Nhật ký bàn giao" ở cuối.
+Chỉ mở docs/upgrade-v0.0.7/SPEC.md khi cần tra quyết định thiết kế.
 
-BƯỚC ĐẦU TIÊN
-- Chạy git status và git diff --stat. Cây làm việc có nhiều thay đổi CHƯA COMMIT của agent trước;
-  đó là công việc cần giữ. Không chạy git checkout, restore, stash, clean hay reset --hard.
-- Chạy cargo test -p zgo-core, -p zgo-search, -p zgo-translate, -p zgo-ffi để biết trạng thái thật.
-  Nếu khác với TASKS.md thì tin kết quả chạy và sửa lại TASKS.md.
-  zgo-windows và vỏ macOS có thể chưa biên dịch được; đó là việc của T4 và T8-T10.
-- Nhánh cục bộ backup/v0.0.7-wip chỉ là bản chụp dự phòng. Đừng làm việc hay push trên nhánh đó.
-- Bắt đầu ở task chưa xong đầu tiên theo bảng tiến độ.
+KIỂM TRA TRẠNG THÁI THẬT, đừng tin sẵn lời kể ở đây
+- git status -sb; git log --oneline -5
+- gh run list --limit 3; gh release view v0.0.15
+- defaults read /Applications/zGo.app/Contents/Info.plist CFBundleShortVersionString
+
+ĐÃ XONG
+- T0-T12 và T14: gõ, chính sách theo ô nhập, gợi ý, dịch, tìm kiếm, giao diện, FFI, vỏ Windows và macOS.
+- macOS: đã thử bằng phím thật trong TextEdit, Terminal, Chrome, Safari.
+- Quyền macOS giữ qua các lần cập nhật nhờ chứng chỉ tự ký cố định.
+
+CÒN LẠI, THEO THỨ TỰ ƯU TIÊN
+1. Windows chưa từng được gõ thử trên máy thật; đây là rủi ro lớn nhất vì bản này đã công khai.
+   Nhờ tôi chạy các ca T13 trên máy Windows, rồi sửa lỗi tôi báo.
+2. Orca: tôi gõ "suwar luwaf vieetjz tets", đúng thì hiện "sửa lừa viêt tét".
+3. Ca nhỏ trên macOS: dịch vùng chọn trong terminal, trình soạn mã, VNI gõ thật, "her" xóa lùi rồi "r"
+   còn được nhớ sau khi khởi động lại, tìm kiếm ngay sau khi mở lại ứng dụng.
+4. Theo dõi lỗi hiếm: một lần, từ đầu tiên trong Chrome không được bỏ dấu; chưa rõ nguyên nhân.
+5. Gói macOS chỉ chạy trên máy chip Apple; chưa có bản cho máy Intel.
+6. Có thể cải thiện: phím đảo có chữ w hoặc phím dấu, và trường hợp nhập nhằng như "hcoj".
 
 CÁCH LÀM
-- Làm từng task theo thứ tự phụ thuộc. Với logic mới, viết test trước.
-- Số dòng trong tài liệu có thể đã lệch: tìm theo tên hàm.
-- Đánh dấu [x] chỉ khi đã chạy lệnh kiểm chứng của bước đó và thấy đạt.
-- Test hỏng thì tìm nguyên nhân và sửa mã. Không xóa, bỏ qua hay nới test cho qua.
-- Các quyết định ở mục 7 của SPEC.md đã chốt, không bàn lại. Nếu thấy một quyết định sai thật,
-  nêu bằng chứng và hỏi tôi.
-- Tự làm liên tục. Chỉ hỏi khi cần quyền, khóa bí mật, hoặc một lựa chọn mà spec không trả lời.
+- Sửa lỗi: viết test tái hiện, thấy nó hỏng, rồi mới sửa. Không nới hay bỏ test.
+- Lỗi gõ: nhờ tôi ghi phím bằng ./tools/key-trace/run.sh rồi đọc cửa sổ đó. Phím giả lập không lộ được
+  lỗi do phím đang được giữ.
+- TextEdit của macOS tự sửa chính tả (tmux thành tux); đó không phải lỗi của zGo.
+- Mỗi chu kỳ sửa lỗi: làm đúng mục 3 của AGENTS.md. Build macOS bằng
+  ZGO_REQUIRE_FIXED_SIGNATURE=1 ./scripts/build-macos.sh
+- Việc nào phải chờ hơn một phút (CI, build) thì báo tôi trước và cho chạy nền.
 
 RANH GIỚI
-- Hook bàn phím Windows: chỉ try_lock, try_send, catch_unwind. Không khóa chờ, không IPC.
-- Ô mật khẩu và chế độ nhập bảo mật của hệ điều hành: zGo tự tắt, không tìm cách vượt qua.
-- Không ghi đè /Applications/zGo.app. Chỉ build vào dist/.
+- Trước khi gõ phím giả lập trên máy này, báo tôi rời bàn phím và chờ tôi đồng ý.
+- Chỉ dừng tiến trình do chính bạn tạo, theo PID. Không dùng pkill/killall theo mẫu: đã có lần làm tắt
+  nhiều ứng dụng của tôi.
+- Khóa ký ở ~/.config/zgo-signing không được commit, tải lên hay in ra.
+- Hook bàn phím Windows: chỉ try_lock, try_send, catch_unwind.
+- Ô mật khẩu và chế độ nhập bảo mật: zGo tự tắt, không tìm cách vượt qua. Không thử trên tài khoản
+  ngân hàng thật.
 - Không thêm lại điều kiện CGPreflightListenEventAccess() vào installEventTap().
-- Không ghi phím gõ, clipboard hay nội dung dịch vào nhật ký. Không commit bí mật.
-- Không làm các mục "Ngoài phạm vi" trong SPEC.md.
+- Không ghi phím gõ, clipboard hay nội dung dịch vào nhật ký.
+- Commit và push main theo AGENTS.md. Phát hành bản mới chỉ khi tôi nói rõ.
 
-KHI XONG MỌI TASK
-Làm T12 rồi T14 đúng quy trình mục 3 của AGENTS.md: tăng phiên bản một lần, fmt, clippy, test,
-build Windows và macOS, cập nhật tài liệu, đồng bộ brain, commit, push origin main.
-Nếu fmt, clippy, test hoặc build còn lỗi thì không push; báo cho tôi.
+PHÁT HÀNH (khi tôi yêu cầu)
+1. Đẩy main, chờ CI xanh, rồi gắn và đẩy thẻ vX.Y.Z.
+2. Chờ workflow "zGo Release" tạo bản nháp có hai tệp Windows.
+3. scripts/release-macos.sh --upload, kiểm tra bản nháp, rồi scripts/release-macos.sh --publish.
+Từ lúc gắn thẻ đến khi --upload xong, không commit thêm: script yêu cầu HEAD trùng thẻ và cây sạch.
 
-KHI PHẢI DỪNG GIỮA CHỪNG
-Thêm một dòng vào "Nhật ký bàn giao" trong TASKS.md: task, việc đã xong, lệnh cuối và kết quả,
-việc kế tiếp. Cập nhật bảng tiến độ.
-
-BÁO CÁO CUỐI
-Nêu việc đã làm, lệnh kiểm chứng và kết quả thật, ca gõ tay nào chưa chạy, chỗ nào lệch spec và vì sao.
-Không ghi "đạt" cho thứ chưa chạy.
-```
-
-## Prompt ngắn cho một task riêng
-
-Dùng khi muốn chia việc. Không cho hai agent cùng sửa một thư mục làm việc. T4–T7 (Windows) và T8–T10 (macOS) độc lập về tệp, nhưng chỉ chia song song sau khi T1–T3 đã xong và đã commit.
-
-```text
-Làm đúng task <T?> trong docs/upgrade-v0.0.7/TASKS.md của kho zGo, không làm task khác.
-Đọc AGENTS.md, SPEC.md (cùng thư mục) và phần Global Constraints, Review Focus của TASKS.md trước.
-Cây làm việc có thay đổi chưa commit cần giữ: không checkout, restore, stash, clean, reset --hard.
-Kiểm chứng bằng các lệnh ghi trong task, đánh dấu [x] từng bước đã đạt, thêm một dòng vào
-"Nhật ký bàn giao". Không tăng phiên bản, không push. Báo cáo bằng tiếng Việt.
+BẮT ĐẦU
+Kiểm tra trạng thái như trên, tóm tắt trong vài dòng, rồi hỏi tôi kết quả gõ thử Windows và Orca.
 ```

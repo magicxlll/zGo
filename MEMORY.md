@@ -333,3 +333,5 @@ Người dùng gõ thật 407 phím với `tools/key-trace` và báo ba lỗi:
 
 - **Lỗi:** `split_first_word` trả `None` khi gợi ý chỉ còn một từ, nên `Option+→` (Windows `Ctrl+→`) không chèn gì với phần lớn gợi ý. Nay từ cuối được nhận trọn.
 - **Đã thử bằng phím thật trên macOS:** Safari (ô văn bản, mật khẩu, chat, gợi ý), dịch vùng chọn trong TextEdit (clipboard được trả lại), báo "Không có vùng chọn", Esc, Tab trong Terminal.
+- **Phát hành:** v0.0.15 công khai ngày 2026-12-26 theo yêu cầu của người dùng. Gói macOS chỉ có `arm64`. Bản Windows chưa được gõ thử trên máy thật; ghi chú phát hành có nêu.
+- **Khi phát hành:** không commit giữa lúc gắn thẻ và lúc `release-macos.sh --upload` xong; bản v0.1.x có số cao hơn nên `--publish` đặt nhãn "Latest" rõ ràng.
