@@ -1707,6 +1707,150 @@
       }
     }
 
+    /* Translation workspace helpers (strict Warm Paper & Matte Ink tokens) */
+    .tr-bar {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) minmax(0, 0.85fr);
+      gap: 8px;
+      align-items: center;
+    }
+
+    .tr-textarea {
+      width: 100%;
+      min-height: 88px;
+      resize: vertical;
+      padding: 10px 12px;
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-sm);
+      background-color: var(--bg-canvas);
+      color: var(--ink-primary);
+      font-family: var(--font-ui);
+      font-size: 13.5px;
+      line-height: 1.5;
+    }
+
+    .tr-textarea:focus {
+      outline: none;
+      border-color: var(--accent);
+    }
+
+    .tr-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    .tr-result {
+      margin-top: 12px;
+      padding: 12px;
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-sm);
+      background-color: var(--bg-subtle);
+    }
+
+    .tr-result-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 6px;
+      font-size: 11.5px;
+      color: var(--ink-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .tr-result-body {
+      font-size: 14px;
+      line-height: 1.55;
+      color: var(--ink-primary);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .tr-provider-card {
+      padding: 12px 14px;
+      border-top: 1px solid var(--border-hairline);
+    }
+
+    .tr-provider-card:first-child {
+      border-top: none;
+    }
+
+    .tr-provider-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .tr-provider-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+      gap: 8px;
+      margin-top: 8px;
+    }
+
+    .tr-key-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 8px;
+    }
+
+    .tr-hist-item {
+      padding: 10px 14px;
+      border-top: 1px solid var(--border-hairline);
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 10px;
+      align-items: start;
+    }
+
+    .tr-hist-item:first-child {
+      border-top: none;
+    }
+
+    .tr-hist-src {
+      font-size: 12px;
+      color: var(--ink-muted);
+      margin-bottom: 2px;
+      word-break: break-word;
+    }
+
+    .tr-hist-dst {
+      font-size: 13px;
+      color: var(--ink-primary);
+      font-weight: 500;
+      word-break: break-word;
+    }
+
+    .tr-hist-meta {
+      font-size: 11px;
+      color: var(--ink-muted);
+      margin-top: 4px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .tr-inline-form {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+      gap: 8px;
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    @media (max-width: 680px) {
+      .tr-bar {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      }
+      .tr-provider-grid,
+      .tr-inline-form {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
+
     .sr-only {
       position: absolute;
       width: 1px;
@@ -1775,6 +1919,13 @@
             <line x1="13.5" y1="5" x2="10.5" y2="19"/>
           </svg>
           <span>Code &amp; Ứng dụng</span>
+        </button>
+        <button type="button" class="nav-item" id="tab-translate" role="tab" data-tab="translate" aria-selected="false" aria-controls="pane-translate">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 6h10M9 4v2M6 6c0 4 3 7 6 9M12 6c-1 3-3 6-6 9"/>
+            <path d="M14 19l3-8 3 8M15 16.5h4"/>
+          </svg>
+          <span>Dịch thuật</span>
         </button>
         <button type="button" class="nav-item" id="tab-check" role="tab" data-tab="check" aria-selected="false" aria-controls="pane-check">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -2474,6 +2625,189 @@
           </div>
         </div>
       </section>
+
+      <!-- Page 6: Dịch thuật -->
+      <section class="pane" id="pane-translate" role="tabpanel" aria-labelledby="tab-translate">
+        <header class="page-head">
+          <div>
+            <h1 class="page-title">Dịch thuật</h1>
+            <p class="page-desc">Dịch nhanh văn bản, vùng chọn, Clipboard, chụp màn hình OCR và đọc phát âm bằng API hệ thống.</p>
+          </div>
+        </header>
+
+        <!-- Live Translator -->
+        <div class="section">
+          <div class="section-head">
+            <h2 class="section-title">Dịch trực tiếp</h2>
+            <span class="section-meta"><kbd>Ctrl+Shift+D</kbd> vùng chọn · <kbd>Ctrl+Shift+O</kbd> OCR</span>
+          </div>
+          <div class="card card-pad">
+            <div class="tr-bar">
+              <select class="select" id="tr-src-lang" aria-label="Ngôn ngữ nguồn"></select>
+              <button type="button" class="btn btn-sm" id="btn-tr-swap" aria-label="Đảo chiều ngôn ngữ" title="Đảo chiều">&harr;</button>
+              <select class="select" id="tr-tgt-lang" aria-label="Ngôn ngữ đích"></select>
+              <select class="select" id="tr-tone" aria-label="Văn phong">
+                <option value="natural">Tự nhiên</option>
+                <option value="technical">Kỹ thuật / IT</option>
+                <option value="formal">Trang trọng</option>
+                <option value="concise">Ngắn gọn</option>
+              </select>
+            </div>
+            <div style="margin-top:10px;">
+              <textarea class="tr-textarea" id="tr-input" placeholder="Nhập hoặc dán văn bản cần dịch (Ctrl+Enter để dịch ngay)..."></textarea>
+            </div>
+            <div class="tr-actions">
+              <button type="button" class="btn btn-primary" id="btn-tr-run">Dịch ngay</button>
+              <button type="button" class="btn" id="btn-tr-ocr">OCR màn hình</button>
+              <button type="button" class="btn" id="btn-tr-clip">Dịch Clipboard</button>
+              <button type="button" class="btn" id="btn-tr-speak">Đọc kết quả</button>
+              <button type="button" class="btn" id="btn-tr-copy">Sao chép</button>
+            </div>
+            <div class="tr-result" id="tr-result-box" hidden>
+              <div class="tr-result-head">
+                <span id="tr-result-provider">—</span>
+                <span id="tr-result-latency">—</span>
+              </div>
+              <div class="tr-result-body" id="tr-result-text"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Input sources, overlay & preprocessing -->
+        <div class="section">
+          <div class="section-head">
+            <h2 class="section-title">Nguồn nhập &amp; Cửa sổ nổi</h2>
+          </div>
+          <div class="card">
+            <div class="row">
+              <div class="row-text">
+                <div class="row-label">Tự động dịch Clipboard</div>
+                <div class="row-desc">Tự hiện bản dịch nổi mỗi khi bạn sao chép văn bản mới (tự bỏ qua nội dung do zGo ghi).</div>
+              </div>
+              <div class="row-control">
+                <button type="button" class="switch" role="switch" id="sw-tr-auto-clip" aria-checked="false" aria-label="Tự động dịch Clipboard">
+                  <span class="switch-thumb"></span>
+                </button>
+              </div>
+            </div>
+            <div class="row">
+              <div class="row-text">
+                <div class="row-label">Hiện bản gốc trên cửa sổ nổi</div>
+                <div class="row-desc">Hiển thị song song câu gốc mờ phía trên bản dịch để dễ đối chiếu.</div>
+              </div>
+              <div class="row-control">
+                <button type="button" class="switch" role="switch" id="sw-tr-show-orig" aria-checked="true" aria-label="Hiện bản gốc trên cửa sổ nổi">
+                  <span class="switch-thumb"></span>
+                </button>
+              </div>
+            </div>
+            <div class="row">
+              <div class="row-text">
+                <div class="row-label">Tự đọc phát âm bản dịch</div>
+                <div class="row-desc">Phát âm tự động qua bộ đọc giọng nói có sẵn của hệ điều hành (không tốn dung lượng).</div>
+              </div>
+              <div class="row-control">
+                <button type="button" class="switch" role="switch" id="sw-tr-auto-tts" aria-checked="false" aria-label="Tự đọc phát âm bản dịch">
+                  <span class="switch-thumb"></span>
+                </button>
+              </div>
+            </div>
+            <div class="row">
+              <div class="row-text">
+                <div class="row-label">Tự ẩn cửa sổ nổi</div>
+                <div class="row-desc">Đặt 0 giây để giữ mở cho tới khi nhấn đóng hoặc Esc.</div>
+              </div>
+              <div class="row-control range-wrap">
+                <input type="range" class="range-input" id="range-tr-autohide" min="0" max="30" step="1" value="8" aria-label="Thời gian tự ẩn cửa sổ nổi">
+                <span class="section-meta" id="tr-autohide-label" style="min-width:44px;text-align:right;font-variant-numeric:tabular-nums;">8 giây</span>
+              </div>
+            </div>
+            <div class="row">
+              <div class="row-text">
+                <div class="row-label">Bỏ qua dòng chỉ chứa dấu câu</div>
+                <div class="row-desc">Tránh gửi các ký tự nhiễu không có chữ cái hoặc số.</div>
+              </div>
+              <div class="row-control">
+                <button type="button" class="switch" role="switch" id="sw-tr-skip-punct" aria-checked="true" aria-label="Bỏ qua dấu câu">
+                  <span class="switch-thumb"></span>
+                </button>
+              </div>
+            </div>
+            <div class="row">
+              <div class="row-text">
+                <div class="row-label">Lọc thẻ định dạng HTML / ngoặc nhọn</div>
+                <div class="row-desc">Làm sạch thẻ giao diện hoặc phụ đề trước khi dịch, vẫn giữ nguyên biểu thức so sánh toán học.</div>
+              </div>
+              <div class="row-control">
+                <button type="button" class="switch" role="switch" id="sw-tr-strip-tags" aria-checked="true" aria-label="Lọc thẻ định dạng">
+                  <span class="switch-thumb"></span>
+                </button>
+              </div>
+            </div>
+            <div class="row">
+              <div class="row-text">
+                <div class="row-label">Khử ký tự lặp nhiễu OCR</div>
+                <div class="row-desc">Tự gộp ký tự/cụm lặp bất thường do nhận diện ảnh màn hình.</div>
+              </div>
+              <div class="row-control">
+                <button type="button" class="switch" role="switch" id="sw-tr-dedup" aria-checked="false" aria-label="Khử lặp OCR">
+                  <span class="switch-thumb"></span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Engines & Keys -->
+        <div class="section">
+          <div class="section-head">
+            <h2 class="section-title">Máy chủ dịch &amp; Khóa API bảo mật</h2>
+            <span class="section-meta">3 máy chủ miễn phí bật sẵn · Khóa mã hóa cục bộ</span>
+          </div>
+          <div class="card" id="tr-providers-list"></div>
+        </div>
+
+        <!-- Glossary -->
+        <div class="section">
+          <div class="section-head">
+            <h2 class="section-title">Thuật ngữ cố định</h2>
+            <span class="section-meta" id="tr-glossary-count">0 mục</span>
+          </div>
+          <div class="card">
+            <form class="tr-inline-form" id="tr-glossary-form">
+              <input type="text" class="input" id="tr-gl-src" placeholder="Từ gốc (vd: zGo)">
+              <input type="text" class="input" id="tr-gl-dst" placeholder="Bản dịch cố định">
+              <button type="submit" class="btn btn-primary btn-sm">Thêm</button>
+            </form>
+            <div id="tr-glossary-list"></div>
+          </div>
+        </div>
+
+        <!-- Error Fixes -->
+        <div class="section">
+          <div class="section-head">
+            <h2 class="section-title">Sửa lỗi sau dịch</h2>
+            <span class="section-meta" id="tr-fix-count">0 quy tắc</span>
+          </div>
+          <div class="card">
+            <form class="tr-inline-form" id="tr-fix-form">
+              <input type="text" class="input" id="tr-fix-find" placeholder="Cụm cần sửa">
+              <input type="text" class="input" id="tr-fix-replace" placeholder="Thay bằng">
+              <button type="submit" class="btn btn-primary btn-sm">Thêm</button>
+            </form>
+            <div id="tr-fix-list"></div>
+          </div>
+        </div>
+
+        <!-- History -->
+        <div class="section">
+          <div class="section-head">
+            <h2 class="section-title">Lịch sử dịch gần đây</h2>
+            <button type="button" class="btn btn-sm" id="btn-tr-clear-history">Xóa lịch sử</button>
+          </div>
+          <div class="card" id="tr-history-list"></div>
+        </div>
+      </section>
     </main>
   </div>
 
@@ -2586,6 +2920,32 @@
           update_available: false,
           message: "",
           progress_percent: 0
+        },
+        translate: {
+          enabled: true,
+          source_lang: "auto",
+          target_lang: "vi",
+          tone: "natural",
+          auto_clipboard: false,
+          show_original_in_overlay: true,
+          overlay_auto_hide_sec: 8,
+          tts_enabled: true,
+          tts_auto_speak: false,
+          skip_only_punctuation: true,
+          strip_markup_tags: true,
+          dedup_repeated_chars: false,
+          dedup_repeated_phrases: false,
+          providers: [
+            { id: "free_google_gtx", label: "Dịch nhanh 1 (Miễn phí)", enabled: true, priority: 0, is_ai: false, supports_api_key: false, has_api_key: false, endpoint: "", model: "" },
+            { id: "free_microsoft", label: "Dịch nhanh 2 (Miễn phí)", enabled: true, priority: 1, is_ai: false, supports_api_key: false, has_api_key: false, endpoint: "", model: "" },
+            { id: "free_google_web", label: "Dịch nhanh 3 (Miễn phí)", enabled: true, priority: 2, is_ai: false, supports_api_key: false, has_api_key: false, endpoint: "", model: "" },
+            { id: "ai_openai_compat", label: "Trợ lý AI / Local (Tùy chọn)", enabled: false, priority: 10, is_ai: true, supports_api_key: true, has_api_key: false, endpoint: "", model: "qwen2.5:7b" },
+            { id: "ai_gemini", label: "AI Đám mây A (Khóa riêng)", enabled: false, priority: 11, is_ai: true, supports_api_key: true, has_api_key: false, endpoint: "", model: "gemini-2.5-flash" },
+            { id: "ai_claude", label: "AI Đám mây B (Khóa riêng)", enabled: false, priority: 12, is_ai: true, supports_api_key: true, has_api_key: false, endpoint: "", model: "claude-3-5-haiku-latest" }
+          ],
+          glossary: [],
+          error_fixes: [],
+          history: []
         },
         macros: [],
         excluded_apps: [],
@@ -2865,6 +3225,70 @@
             renderLearnedWords();
             showToast("Đã xóa toàn bộ bộ nhớ từ đã học.");
             break;
+          case "update_translate_config":
+            state.translate = Object.assign(structuredClone(DEFAULT_STATE.translate), state.translate || {}, payload.patch || {});
+            renderTranslate();
+            break;
+          case "set_translate_api_key": {
+            const p = (state.translate.providers || []).find((x) => x.id === payload.provider);
+            if (p) p.has_api_key = true;
+            renderTranslate();
+            showToast("Đã lưu khóa API (xem trước trình duyệt).");
+            break;
+          }
+          case "clear_translate_api_key": {
+            const p = (state.translate.providers || []).find((x) => x.id === payload.provider);
+            if (p) p.has_api_key = false;
+            renderTranslate();
+            showToast("Đã xóa khóa API.");
+            break;
+          }
+          case "translate_text": {
+            const txt = String(payload.text || "").trim();
+            window.setTimeout(() => {
+              const out = txt ? `[Xem trước ${payload.target_lang || "vi"}] ${txt}` : "";
+              if (out) {
+                state.translate.history = [{
+                  original_text: txt,
+                  translated_text: out,
+                  source_lang: payload.source_lang || "auto",
+                  target_lang: payload.target_lang || "vi",
+                  provider_label: "Xem trước cục bộ",
+                  origin: "manual",
+                  timestamp_ms: Date.now()
+                }, ...(state.translate.history || [])].slice(0, 50);
+              }
+              window.__zgoReceive({
+                type: "translate_result",
+                data: {
+                  ok: Boolean(txt),
+                  original_text: txt,
+                  translated_text: out,
+                  provider_label: "Xem trước cục bộ",
+                  latency_ms: 42,
+                  from_cache: false,
+                  message: txt ? "" : "Vui lòng nhập nội dung cần dịch."
+                }
+              });
+            }, 180);
+            break;
+          }
+          case "translate_clipboard":
+            showToast("Chế độ xem trước trình duyệt: chưa kết nối clipboard hệ thống.");
+            break;
+          case "capture_ocr_translate":
+            showToast("Chế độ xem trước trình duyệt: OCR màn hình hoạt động trên ứng dụng desktop.");
+            break;
+          case "speak_text":
+            showToast("Chế độ xem trước: đã gửi lệnh đọc phát âm.");
+            break;
+          case "stop_speaking":
+            break;
+          case "clear_translate_history":
+            state.translate.history = [];
+            renderTranslate();
+            showToast("Đã xóa lịch sử dịch.");
+            break;
           case "reset_defaults": {
             const keptStatus = state.status;
             state = structuredClone(DEFAULT_STATE);
@@ -2900,9 +3324,15 @@
             structuredClone(DEFAULT_STATE.ota),
             msg.data.ota || {}
           );
+          state.translate = Object.assign(
+            structuredClone(DEFAULT_STATE.translate),
+            msg.data.translate || {}
+          );
           render();
           const inp = document.getElementById("sandbox-input");
           if (inp && inp.value) updateSandboxDisplay(inp.value, previewFallback(inp.value));
+        } else if (msg.type === "translate_result" && msg.data) {
+          handleTranslateResult(msg.data);
         } else if (msg.type === "preview" && msg.data) {
           const inp = document.getElementById("sandbox-input");
           if (inp && msg.data.raw === inp.value) {
@@ -3395,7 +3825,307 @@
         );
         renderOta();
         renderDiagnostics();
+        renderTranslate();
         updateGhostBar($("sandbox-input").value);
+      }
+
+      /* =====================================================================
+       * Translation subsystem rendering & events
+       * ===================================================================== */
+      const TR_LANGS = [
+        ["auto", "Tự nhận diện"], ["vi", "Tiếng Việt"], ["en", "Tiếng Anh"],
+        ["zh", "Tiếng Trung (Giản thể)"], ["cht", "Tiếng Trung (Phồn thể)"],
+        ["ja", "Tiếng Nhật"], ["ko", "Tiếng Hàn"], ["fr", "Tiếng Pháp"],
+        ["de", "Tiếng Đức"], ["es", "Tiếng Tây Ban Nha"], ["ru", "Tiếng Nga"],
+        ["th", "Tiếng Thái"], ["pt", "Tiếng Bồ Đào Nha"], ["pt-br", "Tiếng Bồ Đào Nha (BR)"],
+        ["it", "Tiếng Ý"], ["ar", "Tiếng Ả Rập"], ["tr", "Tiếng Thổ Nhĩ Kỳ"],
+        ["pl", "Tiếng Ba Lan"], ["uk", "Tiếng Ukraina"], ["nl", "Tiếng Hà Lan"],
+        ["cs", "Tiếng Séc"], ["sv", "Tiếng Thụy Điển"], ["hu", "Tiếng Hungary"],
+        ["la", "Tiếng Latin"]
+      ];
+      let lastTranslatedText = "";
+
+      function initTranslateLangSelects() {
+        const src = $("tr-src-lang");
+        const tgt = $("tr-tgt-lang");
+        if (!src || !tgt || src.options.length > 0) return;
+        TR_LANGS.forEach(([code, label]) => {
+          const optS = document.createElement("option");
+          optS.value = code;
+          optS.textContent = label;
+          src.appendChild(optS);
+          if (code !== "auto") {
+            const optT = document.createElement("option");
+            optT.value = code;
+            optT.textContent = label;
+            tgt.appendChild(optT);
+          }
+        });
+      }
+
+      function patchTranslate(patch) {
+        state.translate = Object.assign(structuredClone(DEFAULT_STATE.translate), state.translate || {}, patch);
+        post({ cmd: "update_translate_config", patch });
+        renderTranslate();
+      }
+
+      function handleTranslateResult(data) {
+        const btn = $("btn-tr-run");
+        btn.disabled = false;
+        btn.textContent = "Dịch ngay";
+        const box = $("tr-result-box");
+        if (!data.ok) {
+          box.hidden = false;
+          $("tr-result-provider").textContent = "Lỗi dịch";
+          $("tr-result-latency").textContent = "";
+          $("tr-result-text").textContent = data.message || "Không thể dịch văn bản.";
+          showToast(data.message || "Không thể dịch văn bản.", { error: true });
+          return;
+        }
+        lastTranslatedText = data.translated_text || "";
+        box.hidden = false;
+        $("tr-result-provider").textContent = (data.provider_label || "Dịch nhanh") + (data.from_cache ? " · bộ đệm" : "");
+        $("tr-result-latency").textContent = typeof data.latency_ms === "number" ? `${data.latency_ms} ms` : "";
+        $("tr-result-text").textContent = lastTranslatedText;
+        renderTranslateHistory();
+      }
+
+      function renderTranslateProviders() {
+        const container = $("tr-providers-list");
+        if (!container) return;
+        const tr = state.translate || DEFAULT_STATE.translate;
+        const providers = tr.providers || [];
+        container.textContent = "";
+        providers.forEach((p) => {
+          const wrap = document.createElement("div");
+          wrap.className = "tr-provider-card";
+
+          const head = document.createElement("div");
+          head.className = "tr-provider-head";
+          const title = document.createElement("div");
+          title.className = "row-label";
+          title.textContent = p.label + (p.is_ai && p.has_api_key ? " · Đã lưu khóa" : "");
+          const sw = document.createElement("button");
+          sw.type = "button";
+          sw.className = "switch";
+          sw.setAttribute("role", "switch");
+          sw.setAttribute("aria-checked", String(Boolean(p.enabled)));
+          sw.setAttribute("aria-label", p.label);
+          const thumb = document.createElement("span");
+          thumb.className = "switch-thumb";
+          sw.appendChild(thumb);
+          sw.addEventListener("click", () => {
+            const next = providers.map((x) => ({
+              kind: x.id,
+              enabled: x.id === p.id ? !x.enabled : x.enabled,
+              priority: x.priority,
+              endpoint: x.endpoint || "",
+              model: x.model || ""
+            }));
+            patchTranslate({ providers: next });
+          });
+          head.append(title, sw);
+          wrap.appendChild(head);
+
+          if (p.is_ai) {
+            const grid = document.createElement("div");
+            grid.className = "tr-provider-grid";
+            const ep = document.createElement("input");
+            ep.type = "text";
+            ep.className = "input";
+            ep.value = p.endpoint || "";
+            ep.placeholder = "Địa chỉ máy chủ (HTTPS hoặc localhost)";
+            const mdl = document.createElement("input");
+            mdl.type = "text";
+            mdl.className = "input";
+            mdl.value = p.model || "";
+            mdl.placeholder = "Tên mô hình";
+            const commitMeta = () => {
+              const next = providers.map((x) => ({
+                kind: x.id,
+                enabled: x.enabled,
+                priority: x.priority,
+                endpoint: x.id === p.id ? ep.value.trim() : (x.endpoint || ""),
+                model: x.id === p.id ? mdl.value.trim() : (x.model || "")
+              }));
+              patchTranslate({ providers: next });
+            };
+            ep.addEventListener("change", commitMeta);
+            mdl.addEventListener("change", commitMeta);
+            grid.append(ep, mdl);
+            wrap.appendChild(grid);
+
+            if (p.supports_api_key) {
+              const keyRow = document.createElement("div");
+              keyRow.className = "tr-key-row";
+              const keyInp = document.createElement("input");
+              keyInp.type = "password";
+              keyInp.className = "input";
+              keyInp.style.flex = "1";
+              keyInp.placeholder = p.has_api_key ? "Đã lưu khóa — nhập mới để thay thế" : "Nhập khóa API (lưu mã hóa cục bộ)";
+              const saveBtn = document.createElement("button");
+              saveBtn.type = "button";
+              saveBtn.className = "btn btn-sm";
+              saveBtn.textContent = "Lưu khóa";
+              saveBtn.addEventListener("click", () => {
+                const val = keyInp.value.trim();
+                if (!val) return;
+                keyInp.value = "";
+                post({ cmd: "set_translate_api_key", provider: p.id, api_key: val });
+              });
+              keyRow.append(keyInp, saveBtn);
+              if (p.has_api_key) {
+                const clearBtn = document.createElement("button");
+                clearBtn.type = "button";
+                clearBtn.className = "btn btn-sm";
+                clearBtn.textContent = "Xóa khóa";
+                clearBtn.addEventListener("click", () => {
+                  post({ cmd: "clear_translate_api_key", provider: p.id });
+                });
+                keyRow.appendChild(clearBtn);
+              }
+              wrap.appendChild(keyRow);
+            }
+          }
+          container.appendChild(wrap);
+        });
+      }
+
+      function renderTranslateTables() {
+        const tr = state.translate || DEFAULT_STATE.translate;
+        const glossary = tr.glossary || [];
+        $("tr-glossary-count").textContent = `${glossary.length} mục`;
+        const gList = $("tr-glossary-list");
+        gList.textContent = "";
+        if (!glossary.length) {
+          const empty = document.createElement("div");
+          empty.className = "row-desc";
+          empty.style.padding = "12px 14px";
+          empty.textContent = "Chưa có thuật ngữ cố định nào.";
+          gList.appendChild(empty);
+        } else {
+          glossary.forEach((item, idx) => {
+            const row = document.createElement("div");
+            row.className = "row";
+            const txt = document.createElement("div");
+            txt.className = "row-text";
+            const lbl = document.createElement("div");
+            lbl.className = "row-label";
+            lbl.textContent = `${item.src} -> ${item.dst}`;
+            txt.appendChild(lbl);
+            const rm = document.createElement("button");
+            rm.type = "button";
+            rm.className = "btn btn-sm";
+            rm.textContent = "Xóa";
+            rm.addEventListener("click", () => {
+              patchTranslate({ glossary: glossary.filter((_, i) => i !== idx) });
+            });
+            row.append(txt, rm);
+            gList.appendChild(row);
+          });
+        }
+
+        const fixes = tr.error_fixes || [];
+        $("tr-fix-count").textContent = `${fixes.length} quy tắc`;
+        const fList = $("tr-fix-list");
+        fList.textContent = "";
+        if (!fixes.length) {
+          const empty = document.createElement("div");
+          empty.className = "row-desc";
+          empty.style.padding = "12px 14px";
+          empty.textContent = "Chưa có quy tắc sửa lỗi sau dịch.";
+          fList.appendChild(empty);
+        } else {
+          fixes.forEach((item, idx) => {
+            const row = document.createElement("div");
+            row.className = "row";
+            const txt = document.createElement("div");
+            txt.className = "row-text";
+            const lbl = document.createElement("div");
+            lbl.className = "row-label";
+            lbl.textContent = `"${item.find}" -> "${item.replace}"`;
+            txt.appendChild(lbl);
+            const rm = document.createElement("button");
+            rm.type = "button";
+            rm.className = "btn btn-sm";
+            rm.textContent = "Xóa";
+            rm.addEventListener("click", () => {
+              patchTranslate({ error_fixes: fixes.filter((_, i) => i !== idx) });
+            });
+            row.append(txt, rm);
+            fList.appendChild(row);
+          });
+        }
+      }
+
+      function renderTranslateHistory() {
+        const list = $("tr-history-list");
+        if (!list) return;
+        const items = (state.translate && state.translate.history) || [];
+        list.textContent = "";
+        if (!items.length) {
+          const empty = document.createElement("div");
+          empty.className = "row-desc";
+          empty.style.padding = "12px 14px";
+          empty.textContent = "Chưa có bản dịch nào trong lịch sử.";
+          list.appendChild(empty);
+          return;
+        }
+        items.slice(0, 30).forEach((item) => {
+          const row = document.createElement("div");
+          row.className = "tr-hist-item";
+          const main = document.createElement("div");
+          const src = document.createElement("div");
+          src.className = "tr-hist-src";
+          src.textContent = item.original_text;
+          const dst = document.createElement("div");
+          dst.className = "tr-hist-dst";
+          dst.textContent = item.translated_text;
+          const meta = document.createElement("div");
+          meta.className = "tr-hist-meta";
+          meta.textContent = `${item.source_lang} -> ${item.target_lang} · ${item.provider_label}`;
+          main.append(src, dst, meta);
+
+          const actions = document.createElement("div");
+          actions.style.display = "flex";
+          actions.style.gap = "6px";
+          const spk = document.createElement("button");
+          spk.type = "button";
+          spk.className = "btn btn-sm";
+          spk.textContent = "Đọc";
+          spk.addEventListener("click", () => post({ cmd: "speak_text", text: item.translated_text, lang: item.target_lang }));
+          const cp = document.createElement("button");
+          cp.type = "button";
+          cp.className = "btn btn-sm";
+          cp.textContent = "Chép";
+          cp.addEventListener("click", () => {
+            if (navigator.clipboard) navigator.clipboard.writeText(item.translated_text).catch(() => {});
+            showToast("Đã sao chép bản dịch.");
+          });
+          actions.append(spk, cp);
+          row.append(main, actions);
+          list.appendChild(row);
+        });
+      }
+
+      function renderTranslate() {
+        initTranslateLangSelects();
+        const tr = state.translate || DEFAULT_STATE.translate;
+        $("tr-src-lang").value = tr.source_lang || "auto";
+        $("tr-tgt-lang").value = tr.target_lang || "vi";
+        $("tr-tone").value = tr.tone || "natural";
+        setSwitch($("sw-tr-auto-clip"), tr.auto_clipboard);
+        setSwitch($("sw-tr-show-orig"), tr.show_original_in_overlay);
+        setSwitch($("sw-tr-auto-tts"), tr.tts_auto_speak);
+        const sec = Math.max(0, Math.min(30, Number(tr.overlay_auto_hide_sec ?? 8)));
+        $("range-tr-autohide").value = String(sec);
+        $("tr-autohide-label").textContent = sec === 0 ? "Giữ mở" : `${sec} giây`;
+        setSwitch($("sw-tr-skip-punct"), tr.skip_only_punctuation);
+        setSwitch($("sw-tr-strip-tags"), tr.strip_markup_tags);
+        setSwitch($("sw-tr-dedup"), tr.dedup_repeated_chars || tr.dedup_repeated_phrases);
+        renderTranslateProviders();
+        renderTranslateTables();
+        renderTranslateHistory();
       }
 
       /* =====================================================================
@@ -3820,6 +4550,87 @@
         $("confirm-quit").classList.remove("is-open");
         post({ cmd: "quit_app" });
       });
+
+      // Translation controls
+      $("tr-src-lang").addEventListener("change", (e) => patchTranslate({ source_lang: e.target.value }));
+      $("tr-tgt-lang").addEventListener("change", (e) => patchTranslate({ target_lang: e.target.value }));
+      $("tr-tone").addEventListener("change", (e) => patchTranslate({ tone: e.target.value }));
+      $("btn-tr-swap").addEventListener("click", () => {
+        const tr = state.translate || DEFAULT_STATE.translate;
+        if (tr.source_lang === "auto") return;
+        patchTranslate({ source_lang: tr.target_lang, target_lang: tr.source_lang });
+      });
+      const triggerTranslate = () => {
+        const text = $("tr-input").value.trim();
+        if (!text) return;
+        const tr = state.translate || DEFAULT_STATE.translate;
+        $("btn-tr-run").disabled = true;
+        $("btn-tr-run").textContent = "Đang dịch...";
+        post({
+          cmd: "translate_text",
+          text,
+          source_lang: tr.source_lang || "auto",
+          target_lang: tr.target_lang || "vi",
+          show_overlay: false
+        });
+      };
+      $("btn-tr-run").addEventListener("click", triggerTranslate);
+      $("tr-input").addEventListener("keydown", (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+          e.preventDefault();
+          triggerTranslate();
+        }
+      });
+      $("btn-tr-ocr").addEventListener("click", () => post({ cmd: "capture_ocr_translate" }));
+      $("btn-tr-clip").addEventListener("click", () => post({ cmd: "translate_clipboard" }));
+      $("btn-tr-speak").addEventListener("click", () => {
+        const text = lastTranslatedText || $("tr-input").value.trim();
+        if (!text) return;
+        const lang = lastTranslatedText
+          ? ((state.translate && state.translate.target_lang) || "vi")
+          : ((state.translate && state.translate.source_lang) || "en");
+        post({ cmd: "speak_text", text, lang });
+      });
+      $("btn-tr-copy").addEventListener("click", () => {
+        if (!lastTranslatedText) return;
+        if (navigator.clipboard) navigator.clipboard.writeText(lastTranslatedText).catch(() => {});
+        showToast("Đã sao chép kết quả dịch.");
+      });
+      $("sw-tr-auto-clip").addEventListener("click", () => patchTranslate({ auto_clipboard: !(state.translate && state.translate.auto_clipboard) }));
+      $("sw-tr-show-orig").addEventListener("click", () => patchTranslate({ show_original_in_overlay: !(state.translate && state.translate.show_original_in_overlay) }));
+      $("sw-tr-auto-tts").addEventListener("click", () => patchTranslate({ tts_auto_speak: !(state.translate && state.translate.tts_auto_speak) }));
+      $("range-tr-autohide").addEventListener("input", (e) => {
+        const v = Number(e.target.value);
+        $("tr-autohide-label").textContent = v === 0 ? "Giữ mở" : `${v} giây`;
+      });
+      $("range-tr-autohide").addEventListener("change", (e) => patchTranslate({ overlay_auto_hide_sec: Number(e.target.value) }));
+      $("sw-tr-skip-punct").addEventListener("click", () => patchTranslate({ preprocess: { skip_only_punctuation: !(state.translate && state.translate.skip_only_punctuation) }, skip_only_punctuation: !(state.translate && state.translate.skip_only_punctuation) }));
+      $("sw-tr-strip-tags").addEventListener("click", () => patchTranslate({ preprocess: { strip_markup_tags: !(state.translate && state.translate.strip_markup_tags) }, strip_markup_tags: !(state.translate && state.translate.strip_markup_tags) }));
+      $("sw-tr-dedup").addEventListener("click", () => {
+        const next = !(state.translate && (state.translate.dedup_repeated_chars || state.translate.dedup_repeated_phrases));
+        patchTranslate({ preprocess: { dedup_repeated_chars: next, dedup_repeated_phrases: next }, dedup_repeated_chars: next, dedup_repeated_phrases: next });
+      });
+      $("tr-glossary-form").addEventListener("submit", (e) => {
+        e.preventDefault();
+        const src = $("tr-gl-src").value.trim();
+        const dst = $("tr-gl-dst").value.trim();
+        if (!src || !dst) return;
+        const cur = (state.translate && state.translate.glossary) || [];
+        $("tr-gl-src").value = "";
+        $("tr-gl-dst").value = "";
+        patchTranslate({ glossary: [...cur, { src, dst, info: "", case_sensitive: false, whole_word: true }] });
+      });
+      $("tr-fix-form").addEventListener("submit", (e) => {
+        e.preventDefault();
+        const find = $("tr-fix-find").value.trim();
+        const replace = $("tr-fix-replace").value;
+        if (!find) return;
+        const cur = (state.translate && state.translate.error_fixes) || [];
+        $("tr-fix-find").value = "";
+        $("tr-fix-replace").value = "";
+        patchTranslate({ error_fixes: [...cur, { find, replace, case_sensitive: false }] });
+      });
+      $("btn-tr-clear-history").addEventListener("click", () => post({ cmd: "clear_translate_history" }));
 
       // Boot
       render();

@@ -14,6 +14,9 @@ typedef struct ZgoSession ZgoSession;
 /** Opaque handle owning a zGo local habit & dictionary prediction store. */
 typedef struct ZgoHabits ZgoHabits;
 
+/** Opaque handle owning a zGo translation engine (cache, context, history, config). */
+typedef struct ZgoTranslator ZgoTranslator;
+
 /**
  * Key kinds accepted by `zgo_session_process_key_json`:
  *   0 = Char (uses `codepoint` as a Unicode scalar value)
@@ -235,6 +238,60 @@ char* zgo_convert_text(
  * Free with `zgo_string_free`.
  */
 char* zgo_charsets_json(void);
+
+/**
+ * Creates a new `ZgoTranslator` handle initialized with an optional JSON `TranslateConfig` string.
+ * Pass NULL or "" for defaults. Free with `zgo_translator_free`.
+ */
+ZgoTranslator* zgo_translator_new(const char* config_json);
+
+/** Frees a `ZgoTranslator` handle previously returned by `zgo_translator_new`. Safe on NULL. */
+void zgo_translator_free(ZgoTranslator* translator);
+
+/** Applies a UTF-8 JSON `TranslateConfig` string onto `translator`. Returns false on error. */
+bool zgo_translator_apply_config(ZgoTranslator* translator, const char* config_json);
+
+/**
+ * Prepares either a cached translation output or ordered HTTP request candidates as JSON
+ * (`{"kind":"cache_hit",...}` or `{"kind":"requests",...}`).
+ * `api_keys_json` is an optional JSON object mapping provider id -> key string (may be NULL).
+ * Free with `zgo_string_free`.
+ */
+char* zgo_translator_prepare_json(
+    ZgoTranslator* translator,
+    const char* request_json,
+    const char* api_keys_json
+);
+
+/**
+ * Commits an HTTP response for one prepared candidate, restores glossary placeholders, applies
+ * error-fix rules, records cache/context/history, and returns a JSON `TranslationOutput`.
+ * Returns NULL on invalid input or response parse failure.
+ * Free with `zgo_string_free`.
+ */
+char* zgo_translator_commit_response_json(
+    ZgoTranslator* translator,
+    const char* meta_json,
+    const char* candidate_json,
+    uint16_t status_code,
+    const char* response_body,
+    uint32_t latency_ms
+);
+
+/**
+ * Returns a JSON array of recent translation history entries (newest first).
+ * Free with `zgo_string_free`.
+ */
+char* zgo_translator_history_json(const ZgoTranslator* translator);
+
+/** Clears recent translation history stored inside `translator`. Safe on NULL. */
+void zgo_translator_clear_history(ZgoTranslator* translator);
+
+/**
+ * Returns a JSON array of all 24 supported language metadata records.
+ * Free with `zgo_string_free`.
+ */
+char* zgo_languages_json(void);
 
 /** Frees a C string previously returned by any `zgo_*` function. Safe on NULL. */
 void zgo_string_free(char* ptr);

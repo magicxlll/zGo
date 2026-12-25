@@ -24,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var listenerStatusItem: NSMenuItem?
     private var toggleVietnameseItem: NSMenuItem?
+    private var autoClipTranslateItem: NSMenuItem?
     private var inputMethodItems: [String: NSMenuItem] = [:]
     private var accessibilityItem: NSMenuItem?
 
@@ -93,6 +94,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             statusMenu.addItem(mItem)
             inputMethodItems[method.slug] = mItem
         }
+
+        statusMenu.addItem(.separator())
+
+        let trSelItem = NSMenuItem(
+            title: "Dịch vùng chọn (Cmd+Shift+D)",
+            action: #selector(handleTranslateSelection),
+            keyEquivalent: ""
+        )
+        trSelItem.target = self
+        statusMenu.addItem(trSelItem)
+
+        let trOcrItem = NSMenuItem(
+            title: "Dịch vùng màn hình OCR (Cmd+Shift+O)",
+            action: #selector(handleTranslateOcr),
+            keyEquivalent: ""
+        )
+        trOcrItem.target = self
+        statusMenu.addItem(trOcrItem)
+
+        let autoClipItem = NSMenuItem(
+            title: "Tự động dịch Clipboard",
+            action: #selector(handleToggleAutoClipTranslate),
+            keyEquivalent: ""
+        )
+        autoClipItem.target = self
+        statusMenu.addItem(autoClipItem)
+        self.autoClipTranslateItem = autoClipItem
 
         statusMenu.addItem(.separator())
 
@@ -183,6 +211,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         toggleVietnameseItem?.state = vietnamese ? .on : .off
+        autoClipTranslateItem?.state = bridge.translateService.autoClipboardEnabled ? .on : .off
 
         for (slug, item) in inputMethodItems {
             item.state = (slug == currentMethod) ? .on : .off
@@ -260,6 +289,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func handleRescueLastWord() {
         _ = bridge.rescueLastWord()
+    }
+
+    @objc private func handleTranslateSelection() {
+        bridge.translateService.translateSelection()
+    }
+
+    @objc private func handleTranslateOcr() {
+        bridge.translateService.captureOcrAndTranslate()
+    }
+
+    @objc private func handleToggleAutoClipTranslate() {
+        let next = !bridge.translateService.autoClipboardEnabled
+        bridge.translateService.applyConfigPatch(["auto_clipboard": next])
     }
 
     @objc private func handleOpenCompact() {

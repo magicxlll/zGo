@@ -1,0 +1,420 @@
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    fs,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use serde_json::json;
+use zgo_translate::{
+    ApiKeyLookup, ErrorFixRule, GlossaryEntry, HttpRequest, HttpResponse, HttpTransport, LANGUAGES,
+    PreprocessConfig, ProviderConfig, TonePreset, TranslateConfig, TranslateEngine, TranslateError,
+    TranslateProviderKind, TranslationRequest, apply_error_fixes, base64_encode, find_language,
+    format_http_gmt_date, hmac_sha256, parse_response, prepare_request, preprocess_text,
+    protect_terms, provider_lang_code, providers::strip_think_blocks, restore_terms, url_encode,
+    validate_endpoint_url,
+};
+
+struct MockTransport {
+    replies: RefCell<Vec<Result<HttpResponse, TranslateError>>>,
+    calls: RefCell<Vec<HttpRequest>>,
+}
+
+impl MockTransport {
+    fn new(replies: Vec<Result<HttpResponse, TranslateError>>) -> Self {
+        Self {
+            replies: RefCell::new(replies),
+            calls: RefCell::new(Vec::new()),
+        }
+    }
+}
+
+impl HttpTransport for MockTransport {
+    fn send(&self, request: &HttpRequest) -> Result<HttpResponse, TranslateError> {
+        self.calls.borrow_mut().push(request.clone());
+        if self.replies.borrow().is_empty() {
+            return Err(TranslateError::Transport("no mock reply left".into()));
+        }
+        self.replies.borrow_mut().remove(0)
+    }
+}
+
+struct MockKeys(HashMap<TranslateProviderKind, String>);
+
+impl ApiKeyLookup for MockKeys {
+    fn api_key(&self, kind: TranslateProviderKind) -> Option<String> {
+        self.0.get(&kind).cloned()
+    }
+}
+
+#[test]
+fn language_catalog_and_provider_mapping() {
+    assert_eq!(LANGUAGES.len(), 24);
+    assert_eq!(find_language("zh-CN").map(|l| l.code), Some("zh"));
+    assert_eq!(find_language("zh-Hant").map(|l| l.code), Some("cht"));
+    assert_eq!(
+        provider_lang_code(TranslateProviderKind::FreeGoogleGtx, "zh"),
+        "zh-CN"
+    );
+    assert_eq!(
+        provider_lang_code(TranslateProviderKind::FreeGoogleGtx, "cht"),
+        "zh-TW"
+    );
+    assert_eq!(
+        provider_lang_code(TranslateProviderKind::FreeMicrosoft, "zh"),
+        "zh-Hans"
+    );
+    assert_eq!(
+        provider_lang_code(TranslateProviderKind::FreeMicrosoft, "auto"),
+        "auto-detect"
+    );
+    assert_eq!(
+        provider_lang_code(TranslateProviderKind::AiOpenAiCompat, "vi"),
+        "Vietnamese"
+    );
+}
+
+#[test]
+fn preprocess_skip_punctuation_and_tags() {
+    let cfg = PreprocessConfig::default();
+    assert_eq!(preprocess_text("   ... !? —  ", &cfg), None);
+    assert_eq!(
+        preprocess_text("<b>Hello</b> {color=red}world{/color}", &cfg).as_deref(),
+        Some("Hello world")
+    );
+    assert_eq!(
+        preprocess_text("Xin   \t chào\r\nthế giới", &cfg).as_deref(),
+        Some("Xin chào\nthế giới")
+    );
+    // Math/code comparisons stay intact.
+    assert_eq!(
+        preprocess_text("x < 10 and y > 2", &cfg).as_deref(),
+        Some("x < 10 and y > 2")
+    );
+}
+
+#[test]
+fn preprocess_dedup_chars_and_phrases() {
+    let cfg = PreprocessConfig {
+        dedup_repeated_chars: true,
+        dedup_repeated_phrases: true,
+        ..PreprocessConfig::default()
+    };
+    assert_eq!(preprocess_text("HHeelloo", &cfg).as_deref(), Some("Helo"));
+    assert_eq!(preprocess_text("abcabcabc", &cfg).as_deref(), Some("abc"));
+}
+
+#[test]
+fn glossary_placeholder_masking_and_case_insensitive_restore() {
+    let glossary = vec![
+        GlossaryEntry {
+            src: "Rust Programming".into(),
+            dst: "Lập trình Rust".into(),
+            info: String::new(),
+            case_sensitive: false,
+            whole_word: true,
+        },
+        GlossaryEntry {
+            src: "zGo".into(),
+            dst: "zGo IME".into(),
+            info: String::new(),
+            case_sensitive: true,
+            whole_word: true,
+        },
+    ];
+    let (masked, placeholders, matched) =
+        protect_terms("Use rust programming inside zGo today.", &glossary);
+    assert_eq!(placeholders.len(), 2);
+    assert_eq!(matched.len(), 2);
+    assert!(masked.contains("ZXBZ") && masked.contains("ZXCZ"));
+
+    // Simulate translator lowercasing placeholder tokens.
+    let simulated_translation = format!("Dùng {} trong {} hôm nay.", "zxbz", "zxcz");
+    let restored = restore_terms(&simulated_translation, &placeholders);
+    assert_eq!(restored, "Dùng Lập trình Rust trong zGo IME hôm nay.");
+}
+
+#[test]
+fn error_fix_rules_apply_in_order() {
+    let rules = vec![
+        ErrorFixRule {
+            find: "cơ sở dữ liẹu".into(),
+            replace: "cơ sở dữ liệu".into(),
+            case_sensitive: false,
+        },
+        ErrorFixRule {
+            find: "zgo".into(),
+            replace: "zGo".into(),
+            case_sensitive: false,
+        },
+    ];
+    assert_eq!(
+        apply_error_fixes("dùng zgo với Cơ sở dữ liẹu", &rules),
+        "dùng zGo với cơ sở dữ liệu"
+    );
+}
+
+#[test]
+fn hmac_sha256_rfc4231_test_vector_2() {
+    let key = b"Jefe";
+    let data = b"what do ya want for nothing?";
+    let mac = hmac_sha256(key, data);
+    let hex: String = mac.iter().map(|b| format!("{b:02x}")).collect();
+    assert_eq!(
+        hex,
+        "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
+    );
+}
+
+#[test]
+fn base64_url_encode_and_gmt_date() {
+    assert_eq!(base64_encode(b"foobar"), "Zm9vYmFy");
+    assert_eq!(base64_encode(b"f"), "Zg==");
+    assert_eq!(url_encode("a b/c?đ"), "a%20b%2Fc%3F%C4%91");
+    assert_eq!(
+        format_http_gmt_date(1_445_412_480),
+        "Wed, 21 Oct 2015 07:28:00 GMT"
+    );
+}
+
+#[test]
+fn url_validation_enforces_https_except_localhost() {
+    assert!(validate_endpoint_url("https://api.openai.com/v1/chat/completions").is_ok());
+    assert!(validate_endpoint_url("http://localhost:11434/v1/chat/completions").is_ok());
+    assert!(validate_endpoint_url("http://127.0.0.1:1234/v1/chat/completions").is_ok());
+    assert!(validate_endpoint_url("http://[::1]:8080/v1/chat/completions").is_ok());
+    assert!(validate_endpoint_url("http://evil.example.com/api").is_err());
+    assert!(validate_endpoint_url("file:///etc/passwd").is_err());
+}
+
+#[test]
+fn parse_free_google_gtx_response() {
+    let resp = HttpResponse {
+        status: 200,
+        body: json!([
+            [
+                ["Xin chào ", "Hello ", null, null, 1],
+                ["thế giới", "world"]
+            ],
+            null,
+            "en"
+        ])
+        .to_string(),
+    };
+    let (text, detected) =
+        parse_response(TranslateProviderKind::FreeGoogleGtx, &resp).expect("gtx parse");
+    assert_eq!(text, "Xin chào thế giới");
+    assert_eq!(detected.as_deref(), Some("en"));
+}
+
+#[test]
+fn parse_free_microsoft_response_and_signature_header() {
+    let p = ProviderConfig {
+        kind: TranslateProviderKind::FreeMicrosoft,
+        enabled: true,
+        priority: 1,
+        endpoint: String::new(),
+        model: String::new(),
+    };
+    let req = prepare_request(
+        &p,
+        "Hello",
+        "auto",
+        "vi",
+        TonePreset::Natural,
+        &[],
+        &[],
+        None,
+        1_700_000_000,
+        42,
+    )
+    .expect("ms request");
+    assert!(
+        req.headers
+            .iter()
+            .any(|(k, v)| k == "X-MT-Signature" && v.starts_with("MSTranslatorAndroidApp::"))
+    );
+
+    let resp = HttpResponse {
+        status: 200,
+        body: json!([{
+            "detectedLanguage": { "language": "en" },
+            "translations": [{ "text": "Xin chào" }]
+        }])
+        .to_string(),
+    };
+    let (text, detected) =
+        parse_response(TranslateProviderKind::FreeMicrosoft, &resp).expect("ms parse");
+    assert_eq!(text, "Xin chào");
+    assert_eq!(detected.as_deref(), Some("en"));
+}
+
+#[test]
+fn parse_free_google_web_html_unescape() {
+    let resp = HttpResponse {
+        status: 200,
+        body: json!([["Tom &amp; Jerry", "It&#39;s fine"]]).to_string(),
+    };
+    let (text, _) =
+        parse_response(TranslateProviderKind::FreeGoogleWeb, &resp).expect("google web parse");
+    assert_eq!(text, "Tom & Jerry\nIt's fine");
+}
+
+#[test]
+fn parse_ai_openai_gemini_claude_and_strip_think() {
+    assert_eq!(
+        strip_think_blocks("<think>internal reasoning</think>\nXin chào"),
+        "Xin chào"
+    );
+    assert_eq!(
+        strip_think_blocks("partial thought</think>\nChào bạn"),
+        "Chào bạn"
+    );
+
+    let oai = HttpResponse {
+        status: 200,
+        body: json!({
+            "choices": [{
+                "message": { "content": "<think>plan</think>Bản dịch chuẩn" }
+            }]
+        })
+        .to_string(),
+    };
+    assert_eq!(
+        parse_response(TranslateProviderKind::AiOpenAiCompat, &oai)
+            .expect("openai")
+            .0,
+        "Bản dịch chuẩn"
+    );
+
+    let gem = HttpResponse {
+        status: 200,
+        body: json!({
+            "candidates": [{
+                "content": { "parts": [{ "text": "Xin " }, { "text": "chào Gemini" }] }
+            }]
+        })
+        .to_string(),
+    };
+    assert_eq!(
+        parse_response(TranslateProviderKind::AiGemini, &gem)
+            .expect("gemini")
+            .0,
+        "Xin chào Gemini"
+    );
+
+    let claude = HttpResponse {
+        status: 200,
+        body: json!({
+            "content": [{ "type": "text", "text": "Xin chào Claude" }]
+        })
+        .to_string(),
+    };
+    assert_eq!(
+        parse_response(TranslateProviderKind::AiClaude, &claude)
+            .expect("claude")
+            .0,
+        "Xin chào Claude"
+    );
+}
+
+#[test]
+fn engine_fallback_cache_and_history_ring_buffer() {
+    let mut engine = TranslateEngine::new();
+    let cfg = TranslateConfig::default();
+    let transport = MockTransport::new(vec![
+        Err(TranslateError::Transport("timeout".into())),
+        Ok(HttpResponse {
+            status: 200,
+            body: json!([{
+                "detectedLanguage": { "language": "en" },
+                "translations": [{ "text": "Xin chào" }]
+            }])
+            .to_string(),
+        }),
+    ]);
+
+    let req = TranslationRequest {
+        text: "Hello".into(),
+        source_lang: Some("auto".into()),
+        target_lang: Some("vi".into()),
+        origin: "manual".into(),
+    };
+
+    let first = engine
+        .translate(&req, &cfg, None, &transport)
+        .expect("fallback succeeds");
+    assert_eq!(first.translated_text, "Xin chào");
+    assert_eq!(first.provider_id, "free_microsoft");
+    assert!(!first.from_cache);
+    assert_eq!(transport.calls.borrow().len(), 2);
+
+    let second = engine
+        .translate(&req, &cfg, None, &transport)
+        .expect("cache hit");
+    assert!(second.from_cache);
+    assert_eq!(second.translated_text, "Xin chào");
+    assert_eq!(transport.calls.borrow().len(), 2);
+    assert_eq!(engine.history().len(), 1);
+}
+
+#[test]
+fn engine_ai_provider_requires_key_for_remote_but_not_localhost() {
+    let mut cfg = TranslateConfig::default();
+    for p in &mut cfg.providers {
+        p.enabled = p.kind == TranslateProviderKind::AiOpenAiCompat;
+        if p.kind == TranslateProviderKind::AiOpenAiCompat {
+            p.endpoint = "https://api.openai.com/v1/chat/completions".into();
+        }
+    }
+    let mut engine = TranslateEngine::new();
+    let req = TranslationRequest {
+        text: "Hello".into(),
+        source_lang: Some("en".into()),
+        target_lang: Some("vi".into()),
+        origin: "manual".into(),
+    };
+    assert!(engine.prepare_plan(&req, &cfg, None).is_err());
+
+    let mut map = HashMap::new();
+    map.insert(TranslateProviderKind::AiOpenAiCompat, "test-key".into());
+    let keys = MockKeys(map);
+    assert!(engine.prepare_plan(&req, &cfg, Some(&keys)).is_ok());
+
+    if let Some(p) = cfg
+        .providers
+        .iter_mut()
+        .find(|p| p.kind == TranslateProviderKind::AiOpenAiCompat)
+    {
+        p.endpoint = "http://127.0.0.1:11434/v1/chat/completions".into();
+    }
+    assert!(engine.prepare_plan(&req, &cfg, None).is_ok());
+}
+
+#[test]
+fn translate_config_atomic_save_and_patch() {
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("clock")
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!("zgo-translate-test-{nonce}.json"));
+
+    let mut cfg = TranslateConfig::default();
+    cfg.apply_patch(&json!({
+        "auto_clipboard": true,
+        "overlay_auto_hide_sec": 99,
+        "context_window": 12,
+        "preprocess": { "dedup_repeated_chars": true }
+    }))
+    .expect("patch");
+    assert!(cfg.auto_clipboard);
+    assert_eq!(cfg.overlay_auto_hide_sec, 30);
+    assert_eq!(cfg.context_window, 6);
+    assert!(cfg.preprocess.dedup_repeated_chars);
+    assert!(cfg.preprocess.skip_only_punctuation);
+
+    cfg.save_to(&path).expect("save");
+    let loaded = TranslateConfig::load_from(&path).expect("load");
+    assert_eq!(loaded, cfg);
+    let _ = fs::remove_file(&path);
+}

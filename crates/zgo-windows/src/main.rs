@@ -13,11 +13,21 @@ mod ghost_overlay;
 #[cfg(windows)]
 mod hook;
 #[cfg(windows)]
+mod ocr;
+#[cfg(windows)]
+mod secrets;
+#[cfg(windows)]
 mod sender;
 #[cfg(windows)]
 mod state;
 #[cfg(windows)]
+mod translate_overlay;
+#[cfg(windows)]
+mod translate_service;
+#[cfg(windows)]
 mod tray;
+#[cfg(windows)]
+mod tts;
 #[cfg(windows)]
 mod updater;
 #[cfg(windows)]
@@ -382,6 +392,8 @@ fn run_windows() {
     let config = AppConfig::load();
     let ota_auto_check = config.ota_auto_check;
     let habits = HabitStore::load();
+    let translate_config = zgo_translate::TranslateConfig::load();
+    let secret_vault = secrets::SecretVault::load();
 
     let (sender_tx, sender_rx) = mpsc::sync_channel::<SendJob>(256);
     let (save_tx, save_rx) = mpsc::sync_channel::<AppConfig>(32);
@@ -391,6 +403,8 @@ fn run_windows() {
     let shared = Arc::new(SharedApp::new(
         config,
         habits,
+        translate_config,
+        secret_vault,
         sender_tx,
         save_tx,
         habits_tx,
@@ -403,6 +417,25 @@ fn run_windows() {
     let ghost_thread = thread::Builder::new()
         .name("zgo-ghost".to_string())
         .spawn(move || ghost_overlay::run_ghost_loop(ghost_rx))
+        .ok();
+
+    let overlay_rx = translate_overlay::init_channel();
+    let overlay_thread = thread::Builder::new()
+        .name("zgo-tr-overlay".to_string())
+        .spawn(move || translate_overlay::run_overlay_loop(overlay_rx))
+        .ok();
+
+    let tts_rx = tts::init_channel();
+    let tts_thread = thread::Builder::new()
+        .name("zgo-tts".to_string())
+        .spawn(move || tts::run_tts_loop(tts_rx))
+        .ok();
+
+    let translate_rx = translate_service::init_channel();
+    let tr_shared = Arc::clone(&shared);
+    let translate_thread = thread::Builder::new()
+        .name("zgo-translate".to_string())
+        .spawn(move || translate_service::run_translate_loop(tr_shared, translate_rx))
         .ok();
 
     let sender_pending = Arc::clone(&pending_jobs);
@@ -484,6 +517,9 @@ fn run_windows() {
     tray::run(Arc::clone(&shared), initial_window);
 
     ghost_overlay::quit();
+    translate_overlay::quit();
+    translate_service::enqueue(translate_service::TranslateJob::Quit);
+    tts::quit();
     shared.post_hook_thread(WM_THREAD_QUIT);
     shared.post_focus_thread(WM_THREAD_QUIT);
     drop(shared);
@@ -498,6 +534,15 @@ fn run_windows() {
         let _ = t.join();
     }
     if let Some(t) = ghost_thread {
+        let _ = t.join();
+    }
+    if let Some(t) = overlay_thread {
+        let _ = t.join();
+    }
+    if let Some(t) = translate_thread {
+        let _ = t.join();
+    }
+    if let Some(t) = tts_thread {
         let _ = t.join();
     }
     if let Some(t) = saver_thread {

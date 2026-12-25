@@ -34,8 +34,9 @@ use zgo_core::{AppProfile, BackspaceAction, SessionAction, SessionKey, SmartEnte
 use crate::{
     ghost_overlay,
     state::{
-        SendJob, SharedApp, WM_APP_CONVERT_CLIPBOARD, WM_THREAD_QUIT, WM_THREAD_REINSTALL_HOOK,
-        ZGO_INJECTED_TAG, u8_to_app_profile,
+        SendJob, SharedApp, WM_APP_CONVERT_CLIPBOARD, WM_APP_OCR_TRANSLATE,
+        WM_APP_TRANSLATE_SELECTION, WM_THREAD_QUIT, WM_THREAD_REINSTALL_HOOK, ZGO_INJECTED_TAG,
+        u8_to_app_profile,
     },
 };
 
@@ -456,6 +457,18 @@ fn handle_keyboard(n_code: i32, w_param: WPARAM, l_param: LPARAM) -> Option<LRES
     // Quick hotkey: Ctrl+Shift+F6 — convert clipboard now.
     if ctrl && shift && !alt && !win && vk == VK_F6.0 {
         shared.post_tray(WM_APP_CONVERT_CLIPBOARD);
+        return consume_key(vk);
+    }
+
+    // Quick hotkey: Ctrl+Shift+D — translate selected text into floating overlay.
+    if ctrl && shift && !alt && !win && vk == b'D' as u16 {
+        shared.post_tray(WM_APP_TRANSLATE_SELECTION);
+        return consume_key(vk);
+    }
+
+    // Quick hotkey: Ctrl+Shift+O — capture screen region OCR & translate.
+    if ctrl && shift && !alt && !win && vk == b'O' as u16 {
+        shared.post_tray(WM_APP_OCR_TRANSLATE);
         return consume_key(vk);
     }
 

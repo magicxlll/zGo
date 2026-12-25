@@ -71,11 +71,13 @@ swiftc -O -swift-version 5 \
   "${MACOS_DIR}/Sources/"*.swift \
   "${LIB_FFI}" \
   -framework AppKit \
+  -framework AVFoundation \
   -framework WebKit \
   -framework ApplicationServices \
   -framework Carbon \
   -framework CoreGraphics \
-  -framework Foundation
+  -framework Foundation \
+  -framework Vision
 
 echo "[4/4] Ad-hoc signing ${APP_DIR}..."
 codesign --force --deep --sign - "${APP_DIR}"

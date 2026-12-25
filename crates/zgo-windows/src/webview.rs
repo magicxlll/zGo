@@ -44,10 +44,11 @@ use zgo_core::{AppConfig, AppProfile, CaseMode, ThemeMode, TypingSession};
 use crate::{
     autostart, clipboard, diag,
     state::{
-        IDI_APP, SharedApp, WM_APP_QUIT, WM_THREAD_REINSTALL_HOOK, WebviewEvent, WindowMode,
-        app_profile_to_u8, resolve_is_dark, to_wide_null,
+        IDI_APP, SharedApp, WM_APP_QUIT, WM_APP_SYNC_CLIPBOARD_LISTENER, WM_THREAD_REINSTALL_HOOK,
+        WebviewEvent, WindowMode, app_profile_to_u8, resolve_is_dark, to_wide_null,
     },
-    updater,
+    translate_service::{self, TranslateJob},
+    tts, updater,
 };
 
 fn resolve_wry_theme(theme: ThemeMode) -> WryTheme {
@@ -468,6 +469,111 @@ fn handle_ipc_command(
                 habits.clear();
             }
             shared.queue_habits_save();
+            shared.notify_state_changed();
+        }
+        "update_translate_config" => {
+            let Some(patch) = value.get("patch") else {
+                return IpcOutcome::Continue;
+            };
+            let mut sync_clip = false;
+            if let Ok(mut cfg) = shared.translate_config.lock() {
+                let prev_clip = cfg.auto_clipboard;
+                let prev_glossary = cfg.glossary.clone();
+                let prev_fixes = cfg.error_fixes.clone();
+                let prev_tone = cfg.tone;
+                if let Err(err) = cfg.apply_patch(patch) {
+                    diag::log(&format!("translate config patch failed: {err}"));
+                } else {
+                    if cfg.auto_clipboard != prev_clip {
+                        sync_clip = true;
+                    }
+                    if (cfg.glossary != prev_glossary
+                        || cfg.error_fixes != prev_fixes
+                        || cfg.tone != prev_tone)
+                        && let Ok(mut eng) = shared.translate_engine.lock()
+                    {
+                        eng.clear_cache();
+                    }
+                    let _ = cfg.save();
+                }
+            }
+            if sync_clip {
+                shared.post_tray(WM_APP_SYNC_CLIPBOARD_LISTENER);
+            }
+            shared.notify_state_changed();
+        }
+        "set_translate_api_key" => {
+            let provider = value.get("provider").and_then(|v| v.as_str()).unwrap_or("");
+            let api_key = value.get("api_key").and_then(|v| v.as_str()).unwrap_or("");
+            if !provider.trim().is_empty() {
+                if let Ok(mut vault) = shared.secrets.lock()
+                    && let Err(err) = vault.set_key(provider, api_key)
+                {
+                    diag::log(&format!("failed to persist API key: {err}"));
+                    shared.set_last_error(Some(err));
+                }
+                shared.notify_state_changed();
+            }
+        }
+        "clear_translate_api_key" => {
+            let provider = value.get("provider").and_then(|v| v.as_str()).unwrap_or("");
+            if !provider.trim().is_empty() {
+                if let Ok(mut vault) = shared.secrets.lock() {
+                    let _ = vault.clear_key(provider);
+                }
+                shared.notify_state_changed();
+            }
+        }
+        "translate_text" => {
+            let text = value
+                .get("text")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let source_lang = value
+                .get("source_lang")
+                .and_then(|v| v.as_str())
+                .map(ToString::to_string);
+            let target_lang = value
+                .get("target_lang")
+                .and_then(|v| v.as_str())
+                .map(ToString::to_string);
+            let show_overlay = value
+                .get("show_overlay")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            translate_service::enqueue(TranslateJob::Text {
+                text,
+                source_lang,
+                target_lang,
+                origin: "manual".to_string(),
+                show_overlay,
+                notify_ui: true,
+            });
+        }
+        "translate_clipboard" => {
+            translate_service::enqueue(TranslateJob::Clipboard {
+                auto_monitor: false,
+            });
+        }
+        "capture_ocr_translate" => {
+            translate_service::enqueue(TranslateJob::OcrRegion);
+        }
+        "speak_text" => {
+            let text = value
+                .get("text")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            tts::speak(text);
+        }
+        "stop_speaking" => {
+            tts::stop();
+        }
+        "clear_translate_history" => {
+            if let Ok(mut eng) = shared.translate_engine.lock() {
+                eng.clear_history();
+            }
             shared.notify_state_changed();
         }
         "reset_defaults" => {

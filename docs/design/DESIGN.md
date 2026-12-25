@@ -104,7 +104,8 @@ Zero external CDN font requests. 100% offline-safe OS serif/sans/mono stacks. **
   - Top bar: logo SVG, wordmark `zGo`, `v0.0.1` badge, subtle update dot (only when `ota.update_available`), compact theme toggle (`Máy / Sáng / Tối`).
   - Hero switch card: large **Tiếng Việt (`V`) / Tiếng Anh (`E`)** toggle with geometric tonal orbit ring, focused app name, and *Chế độ Code* pill when `status.app_profile === "code_terminal"`.
   - Quick input method selector: 4-way segmented control (`Telex · VNI · Simple · VIQR`).
-  - 4 essential hairline toggle rows: *Đặt dấu mới*, *Khôi phục tiếng Anh*, *Tối ưu Terminal & IDE*, *Trợ lý gõ thông minh*.
+  - 4+1 essential hairline toggle rows: *Đặt dấu mới*, *Khôi phục tiếng Anh*, *Tối ưu Terminal & IDE*, *Trợ lý gõ thông minh*, *Tự dịch Clipboard*.
+  - Quick translate row: *Dịch OCR* & *Dịch Clipboard*.
   - Quick utility row: *Chuyển mã Clipboard* & *Kiểm tra cập nhật* with reserved inline status line.
   - Primary full-width footer button: **Thiết lập chuyên sâu →** (`{ cmd: "open_advanced" }`).
 
@@ -112,12 +113,13 @@ Zero external CDN font requests. 100% offline-safe OS serif/sans/mono stacks. **
 - Target viewport: **`860 × 600`**, `--sidebar-w: 212px`, fluid content pane `max-width: 680px`.
 - Responsive cleanly down to `520px` and `320px` (`@media (max-width: 680px)` collapses sidebar into sticky horizontal header).
 - **Auto-hide scrollbar** (`.scroll-area`): `6px` slim track, `transparent` at rest, reveals softly with `--border-strong` on `:hover` or during scroll (`.is-scrolling` cleared `900ms` after last scroll event). Supports both `::-webkit-scrollbar` and standard `scrollbar-color`.
-- **5 Navigation Pages**:
+- **6 Navigation Pages**:
   1. **Gõ chữ** — Input methods, tone placement, basic rules, hotkeys, and upgraded Live Typing Sandbox (inline Ghost suggestion via `Tab`, Smart Enter lists/tasks/unindent, accelerated Backspace hold).
   2. **Thông minh** — Ghost Inline, auto-learning, Smart Enter, accelerated Backspace with 1–5 speed slider, short forms, teencode, SmartSwitch, launch at login, learned words manager (add / 24×24 chip delete / inline-confirmed clear), and clipboard encoding converter.
   3. **Gõ tắt** — Search, quick add, flat hairline table, per-row toggle, delete with Undo toast.
   4. **Code & Ứng dụng** — Terminal/IDE/CLI optimization (`code_mode`, `terminal_pace_ms` `0–15 ms`, editable `code_terminal_apps`), excluded apps, and Shift+Left browser apps.
-  5. **Cập nhật & Kiểm tra** — OTA updates (`v0.0.1`, all 8 states, slim progress bar, auto-check toggle, check/install actions), host diagnostics (`zGo Core`, key listener status, focused app profile, config path), maintenance actions (inline confirmations), and minimal About card.
+  5. **Dịch thuật** — Live translator (24 languages + Swap + Tone), screen-region OCR, Clipboard auto-monitor, OS TTS, floating overlay options, OCR/markup pre-processing, 3 zero-cost + 3 optional AI engines (encrypted local API keys), fixed glossary & post-translation error-fix tables, and recent history.
+  6. **Cập nhật & Kiểm tra** — OTA updates (`v0.0.1`, all 8 states, slim progress bar, auto-check toggle, check/install actions), host diagnostics (`zGo Core`, key listener status, focused app profile, config path), maintenance actions (inline confirmations), and minimal About card.
 
 ---
 
@@ -156,6 +158,15 @@ Base unit: **4px** (`--space-1`..`--space-8`).
   - `add_learned_word { word }`
   - `remove_learned_word { word }`
   - `clear_learned_words`
+  - `update_translate_config { patch }`
+  - `set_translate_api_key { provider, api_key }`
+  - `clear_translate_api_key { provider }`
+  - `translate_text { text, source_lang, target_lang, show_overlay }`
+  - `translate_clipboard`
+  - `capture_ocr_translate`
+  - `speak_text { text, lang }`
+  - `stop_speaking`
+  - `clear_translate_history`
   - `reset_defaults`
   - `open_config_folder`
   - `reinstall_hook` (label shown to user: *Làm mới bộ bắt phím*)
@@ -164,6 +175,7 @@ Base unit: **4px** (`--space-1`..`--space-8`).
   - `{ type: "snapshot", data: UiSnapshot }`
   - `{ type: "preview", data: { raw, result } }`
   - `{ type: "convert_result", data: { ok, status?, message } }`
+  - `{ type: "translate_result", data: { ok, original_text?, translated_text?, provider_label?, latency_ms?, from_cache?, message? } }`
 
 ---
 

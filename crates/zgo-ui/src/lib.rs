@@ -101,6 +101,29 @@ pub enum UiCommand {
     RemoveLearnedWord { word: String },
     /// Clears all learned words from the local dictionary.
     ClearLearnedWords,
+    /// Applies a partial patch onto the translation engine configuration.
+    UpdateTranslateConfig { patch: Value },
+    /// Saves an API key for a translation provider in OS secure storage (write-only).
+    SetTranslateApiKey { provider: String, api_key: String },
+    /// Removes a stored API key for a translation provider.
+    ClearTranslateApiKey { provider: String },
+    /// Translates explicit text (optionally displaying the floating overlay).
+    TranslateText {
+        text: String,
+        source_lang: String,
+        target_lang: String,
+        show_overlay: bool,
+    },
+    /// Reads current clipboard text and translates it into the floating overlay.
+    TranslateClipboard,
+    /// Starts interactive screen-region capture, runs native OCR, and translates the text.
+    CaptureOcrTranslate,
+    /// Speaks `text` using the native OS text-to-speech engine.
+    SpeakText { text: String, lang: String },
+    /// Stops active native text-to-speech playback.
+    StopSpeaking,
+    /// Clears recent translation history.
+    ClearTranslateHistory,
     /// Restores all user settings to factory defaults.
     ResetDefaults,
     /// Opens the OS configuration directory in the file manager.
@@ -118,6 +141,135 @@ pub struct MacroEntry {
     pub trigger: String,
     pub replacement: String,
     pub enabled: bool,
+}
+
+fn default_translate_source() -> String {
+    "auto".to_string()
+}
+
+fn default_translate_target() -> String {
+    "vi".to_string()
+}
+
+fn default_translate_tone() -> String {
+    "natural".to_string()
+}
+
+fn default_overlay_auto_hide_sec() -> u32 {
+    8
+}
+
+/// Non-secret metadata for a single translation provider shown in UI.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TranslateProviderSnapshot {
+    pub id: String,
+    pub label: String,
+    pub enabled: bool,
+    pub priority: u32,
+    pub is_ai: bool,
+    pub supports_api_key: bool,
+    pub has_api_key: bool,
+    #[serde(default)]
+    pub endpoint: String,
+    #[serde(default)]
+    pub model: String,
+}
+
+/// Fixed terminology rule entry exposed to the UI glossary table.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TranslateGlossaryEntry {
+    pub src: String,
+    pub dst: String,
+    #[serde(default)]
+    pub info: String,
+    #[serde(default)]
+    pub case_sensitive: bool,
+    #[serde(default)]
+    pub whole_word: bool,
+}
+
+/// Post-translation correction rule exposed to the UI error-fix table.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TranslateErrorFixEntry {
+    pub find: String,
+    pub replace: String,
+    #[serde(default)]
+    pub case_sensitive: bool,
+}
+
+/// Recent translation item displayed in the history list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TranslateHistoryEntry {
+    pub original_text: String,
+    pub translated_text: String,
+    pub source_lang: String,
+    pub target_lang: String,
+    pub provider_label: String,
+    pub origin: String,
+    pub timestamp_ms: u64,
+}
+
+/// Translation subsystem state pushed to both compact and advanced UIs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TranslateSnapshot {
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default = "default_translate_source")]
+    pub source_lang: String,
+    #[serde(default = "default_translate_target")]
+    pub target_lang: String,
+    #[serde(default = "default_translate_tone")]
+    pub tone: String,
+    #[serde(default)]
+    pub auto_clipboard: bool,
+    #[serde(default = "default_true")]
+    pub show_original_in_overlay: bool,
+    #[serde(default = "default_overlay_auto_hide_sec")]
+    pub overlay_auto_hide_sec: u32,
+    #[serde(default = "default_true")]
+    pub tts_enabled: bool,
+    #[serde(default)]
+    pub tts_auto_speak: bool,
+    #[serde(default = "default_true")]
+    pub skip_only_punctuation: bool,
+    #[serde(default = "default_true")]
+    pub strip_markup_tags: bool,
+    #[serde(default)]
+    pub dedup_repeated_chars: bool,
+    #[serde(default)]
+    pub dedup_repeated_phrases: bool,
+    #[serde(default)]
+    pub providers: Vec<TranslateProviderSnapshot>,
+    #[serde(default)]
+    pub glossary: Vec<TranslateGlossaryEntry>,
+    #[serde(default)]
+    pub error_fixes: Vec<TranslateErrorFixEntry>,
+    #[serde(default)]
+    pub history: Vec<TranslateHistoryEntry>,
+}
+
+impl Default for TranslateSnapshot {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            source_lang: default_translate_source(),
+            target_lang: default_translate_target(),
+            tone: default_translate_tone(),
+            auto_clipboard: false,
+            show_original_in_overlay: true,
+            overlay_auto_hide_sec: default_overlay_auto_hide_sec(),
+            tts_enabled: true,
+            tts_auto_speak: false,
+            skip_only_punctuation: true,
+            strip_markup_tags: true,
+            dedup_repeated_chars: false,
+            dedup_repeated_phrases: false,
+            providers: Vec::new(),
+            glossary: Vec::new(),
+            error_fixes: Vec::new(),
+            history: Vec::new(),
+        }
+    }
 }
 
 /// Real-time OTA update state reported by the host.
@@ -222,6 +374,8 @@ pub struct UiSnapshot {
     pub learned_words: Vec<String>,
     #[serde(default)]
     pub ota: OtaSnapshot,
+    #[serde(default)]
+    pub translate: TranslateSnapshot,
     pub macros: Vec<MacroEntry>,
     pub excluded_apps: Vec<String>,
     pub shift_left_apps: Vec<String>,
@@ -256,6 +410,7 @@ impl Default for UiSnapshot {
             ota_auto_check: true,
             learned_words: Vec::new(),
             ota: OtaSnapshot::default(),
+            translate: TranslateSnapshot::default(),
             macros: Vec::new(),
             excluded_apps: Vec::new(),
             shift_left_apps: vec![
@@ -362,8 +517,17 @@ mod tests {
 
         // Absolutely no third-party product/engine/game references (case-insensitive).
         let banned_terms = [
-            "ngosen", "bamboo", "xkey", "evkey", "unikey", "webview2", "gonhanh", "valorant",
-            "cs2", "dota2",
+            "ngosen",
+            "bamboo",
+            "xkey",
+            "evkey",
+            "unikey",
+            "webview2",
+            "gonhanh",
+            "lunatranslator",
+            "valorant",
+            "cs2",
+            "dota2",
         ];
 
         for term in banned_terms {
@@ -437,6 +601,60 @@ mod tests {
                 UiCommand::ClearLearnedWords,
                 json!({ "cmd": "clear_learned_words" }),
             ),
+            (
+                UiCommand::UpdateTranslateConfig {
+                    patch: json!({ "auto_clipboard": true }),
+                },
+                json!({ "cmd": "update_translate_config", "patch": { "auto_clipboard": true } }),
+            ),
+            (
+                UiCommand::SetTranslateApiKey {
+                    provider: "ai_openai_compat".to_string(),
+                    api_key: "sk-demo".to_string(),
+                },
+                json!({ "cmd": "set_translate_api_key", "provider": "ai_openai_compat", "api_key": "sk-demo" }),
+            ),
+            (
+                UiCommand::ClearTranslateApiKey {
+                    provider: "ai_openai_compat".to_string(),
+                },
+                json!({ "cmd": "clear_translate_api_key", "provider": "ai_openai_compat" }),
+            ),
+            (
+                UiCommand::TranslateText {
+                    text: "Hello".to_string(),
+                    source_lang: "auto".to_string(),
+                    target_lang: "vi".to_string(),
+                    show_overlay: false,
+                },
+                json!({
+                    "cmd": "translate_text",
+                    "text": "Hello",
+                    "source_lang": "auto",
+                    "target_lang": "vi",
+                    "show_overlay": false
+                }),
+            ),
+            (
+                UiCommand::TranslateClipboard,
+                json!({ "cmd": "translate_clipboard" }),
+            ),
+            (
+                UiCommand::CaptureOcrTranslate,
+                json!({ "cmd": "capture_ocr_translate" }),
+            ),
+            (
+                UiCommand::SpeakText {
+                    text: "Xin chào".to_string(),
+                    lang: "vi".to_string(),
+                },
+                json!({ "cmd": "speak_text", "text": "Xin chào", "lang": "vi" }),
+            ),
+            (UiCommand::StopSpeaking, json!({ "cmd": "stop_speaking" })),
+            (
+                UiCommand::ClearTranslateHistory,
+                json!({ "cmd": "clear_translate_history" }),
+            ),
             (UiCommand::ResetDefaults, json!({ "cmd": "reset_defaults" })),
             (
                 UiCommand::OpenConfigFolder,
@@ -487,6 +705,8 @@ mod tests {
             "open_advanced",
             "convert_clipboard",
             "check_update",
+            "capture_ocr_translate",
+            "translate_clipboard",
             "code_terminal",
             "code_mode",
             "ghost_enabled",
@@ -524,6 +744,12 @@ mod tests {
             "ghost_enabled",
             "auto_learn_enabled",
             "ota_auto_check",
+            "update_translate_config",
+            "translate_text",
+            "capture_ocr_translate",
+            "speak_text",
+            "set_translate_api_key",
+            "clear_translate_history",
             "reset_defaults",
             "open_config_folder",
             "reinstall_hook",

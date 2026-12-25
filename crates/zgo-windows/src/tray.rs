@@ -6,7 +6,10 @@ use std::{
 use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, POINT, WPARAM},
-        System::LibraryLoader::GetModuleHandleW,
+        System::{
+            DataExchange::{AddClipboardFormatListener, RemoveClipboardFormatListener},
+            LibraryLoader::GetModuleHandleW,
+        },
         UI::{
             Shell::{
                 NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIM_ADD, NIM_DELETE,
@@ -20,8 +23,8 @@ use windows::{
                 MSG, MSGFLT_ALLOW, PostMessageW, PostQuitMessage, RegisterClassW,
                 RegisterWindowMessageW, SM_CXSMICON, SM_CYSMICON, SetForegroundWindow,
                 SetMenuDefaultItem, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TrackPopupMenu,
-                TranslateMessage, WM_COMMAND, WM_CONTEXTMENU, WM_DESTROY, WM_LBUTTONDBLCLK,
-                WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WNDCLASSW, WS_POPUP,
+                TranslateMessage, WM_CLIPBOARDUPDATE, WM_COMMAND, WM_CONTEXTMENU, WM_DESTROY,
+                WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WNDCLASSW, WS_POPUP,
             },
         },
     },
@@ -33,11 +36,13 @@ use crate::{
     autostart, clipboard, diag, ghost_overlay,
     state::{
         IDI_TRAY_E, IDI_TRAY_V, SharedApp, TRAY_CLASS_NAME, WM_APP_CHECK_UPDATE,
-        WM_APP_CONVERT_CLIPBOARD, WM_APP_OPEN_ADVANCED, WM_APP_OPEN_SETTINGS, WM_APP_PING,
-        WM_APP_QUIT, WM_APP_REFRESH_TRAY, WM_APP_TRAY_CALLBACK, WM_THREAD_QUIT,
-        WM_THREAD_REINSTALL_HOOK, WebviewEvent, WindowMode, ZGO_PING_ACK, input_method_label,
-        to_wide_null,
+        WM_APP_CONVERT_CLIPBOARD, WM_APP_OCR_TRANSLATE, WM_APP_OPEN_ADVANCED, WM_APP_OPEN_SETTINGS,
+        WM_APP_PING, WM_APP_QUIT, WM_APP_REFRESH_TRAY, WM_APP_SYNC_CLIPBOARD_LISTENER,
+        WM_APP_TRANSLATE_SELECTION, WM_APP_TRAY_CALLBACK, WM_THREAD_QUIT, WM_THREAD_REINSTALL_HOOK,
+        WebviewEvent, WindowMode, ZGO_PING_ACK, input_method_label, to_wide_null,
     },
+    translate_overlay,
+    translate_service::{self, TranslateJob},
     updater, webview,
 };
 
@@ -50,6 +55,9 @@ const IDM_METHOD_SIMPLE_TELEX: usize = 1012;
 const IDM_METHOD_TELEX_W: usize = 1013;
 const IDM_METHOD_VIQR: usize = 1014;
 const IDM_CONVERT_CLIPBOARD: usize = 1020;
+const IDM_TRANSLATE_SELECTION: usize = 1026;
+const IDM_TRANSLATE_OCR: usize = 1027;
+const IDM_TOGGLE_AUTO_CLIPBOARD: usize = 1028;
 const IDM_OPEN_COMPACT: usize = 1021;
 const IDM_OPEN_ADVANCED: usize = 1022;
 const IDM_REINSTALL_HOOK: usize = 1023;
@@ -229,6 +237,27 @@ fn show_context_menu(hwnd: HWND, shared: &Arc<SharedApp>) {
         check_flag(method == InputMethod::Viqr),
     );
     sep();
+    let auto_clip = shared
+        .translate_config
+        .lock()
+        .map(|c| c.auto_clipboard)
+        .unwrap_or(false);
+    append(
+        IDM_TRANSLATE_SELECTION,
+        "Dịch vùng chọn (Ctrl+Shift+D)",
+        MF_STRING,
+    );
+    append(
+        IDM_TRANSLATE_OCR,
+        "Dịch vùng màn hình OCR (Ctrl+Shift+O)",
+        MF_STRING,
+    );
+    append(
+        IDM_TOGGLE_AUTO_CLIPBOARD,
+        "Tự động dịch Clipboard",
+        check_flag(auto_clip),
+    );
+    sep();
     append(
         IDM_CONVERT_CLIPBOARD,
         "Chuyển mã Clipboard sang Unicode",
@@ -326,6 +355,23 @@ fn handle_menu_command(hwnd: HWND, shared: &Arc<SharedApp>, id: usize) {
         IDM_CONVERT_CLIPBOARD => {
             run_quick_clipboard_convert(hwnd, shared);
         }
+        IDM_TRANSLATE_SELECTION => {
+            translate_service::enqueue(TranslateJob::Selection);
+        }
+        IDM_TRANSLATE_OCR => {
+            translate_service::enqueue(TranslateJob::OcrRegion);
+        }
+        IDM_TOGGLE_AUTO_CLIPBOARD => {
+            let next = if let Ok(mut cfg) = shared.translate_config.lock() {
+                cfg.auto_clipboard = !cfg.auto_clipboard;
+                let _ = cfg.save();
+                cfg.auto_clipboard
+            } else {
+                false
+            };
+            sync_clipboard_listener(hwnd, next);
+            shared.notify_state_changed();
+        }
         IDM_OPEN_COMPACT => {
             webview::open_or_focus(Arc::clone(shared), WindowMode::Compact);
         }
@@ -362,6 +408,16 @@ fn handle_menu_command(hwnd: HWND, shared: &Arc<SharedApp>, id: usize) {
             let _ = PostMessageW(hwnd, WM_APP_QUIT, WPARAM(0), LPARAM(0));
         },
         _ => {}
+    }
+}
+
+fn sync_clipboard_listener(hwnd: HWND, enable: bool) {
+    unsafe {
+        if enable {
+            let _ = AddClipboardFormatListener(hwnd);
+        } else {
+            let _ = RemoveClipboardFormatListener(hwnd);
+        }
     }
 }
 
@@ -424,13 +480,36 @@ extern "system" fn tray_wnd_proc(
                 run_quick_clipboard_convert(hwnd, shared);
                 Some(windows::Win32::Foundation::LRESULT(0))
             }
+            WM_APP_TRANSLATE_SELECTION => {
+                translate_service::enqueue(TranslateJob::Selection);
+                Some(windows::Win32::Foundation::LRESULT(0))
+            }
+            WM_APP_OCR_TRANSLATE => {
+                translate_service::enqueue(TranslateJob::OcrRegion);
+                Some(windows::Win32::Foundation::LRESULT(0))
+            }
+            WM_APP_SYNC_CLIPBOARD_LISTENER => {
+                let enable = shared
+                    .translate_config
+                    .lock()
+                    .map(|c| c.auto_clipboard)
+                    .unwrap_or(false);
+                sync_clipboard_listener(hwnd, enable);
+                Some(windows::Win32::Foundation::LRESULT(0))
+            }
+            WM_CLIPBOARDUPDATE => {
+                translate_service::enqueue(TranslateJob::Clipboard { auto_monitor: true });
+                Some(windows::Win32::Foundation::LRESULT(0))
+            }
             WM_COMMAND => {
                 let id = w_param.0 & 0xFFFF;
                 handle_menu_command(hwnd, shared, id);
                 Some(windows::Win32::Foundation::LRESULT(0))
             }
             WM_APP_QUIT => {
+                sync_clipboard_listener(hwnd, false);
                 ghost_overlay::quit();
+                translate_overlay::quit();
                 shared.send_webview_event(WebviewEvent::Close);
                 remove_tray_icon(hwnd);
                 shared.post_hook_thread(WM_THREAD_QUIT);
@@ -528,6 +607,15 @@ pub fn run(shared: Arc<SharedApp>, initial_window: Option<WindowMode>) {
     });
 
     add_tray_icon(hwnd, &shared);
+
+    let auto_clip = shared
+        .translate_config
+        .lock()
+        .map(|c| c.auto_clipboard)
+        .unwrap_or(false);
+    if auto_clip {
+        sync_clipboard_listener(hwnd, true);
+    }
 
     if let Some(mode) = initial_window {
         let msg = match mode {

@@ -1,5 +1,6 @@
 //! C ABI bridge exposing `zgo-core` typing sessions, habits, OTA verification, and charset conversion.
 
+use std::collections::HashMap;
 use std::ffi::{CStr, CString, c_char};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
@@ -10,6 +11,10 @@ use zgo_core::{
     TypingSession, charset_names, convert_clipboard_text, parse_github_release,
     verify_file_sha256sums,
 };
+use zgo_translate::{
+    ApiKeyLookup, HttpResponse, LANGUAGES, PreparedCandidate, TranslateConfig, TranslateEngine,
+    TranslateProviderKind, TranslationRequest,
+};
 
 /// Opaque session handle owned across the C ABI boundary.
 pub struct ZgoSession {
@@ -19,6 +24,32 @@ pub struct ZgoSession {
 /// Opaque habit store handle owned across the C ABI boundary.
 pub struct ZgoHabits {
     inner: HabitStore,
+}
+
+/// Opaque translation engine handle owned across the C ABI boundary.
+pub struct ZgoTranslator {
+    engine: TranslateEngine,
+    config: TranslateConfig,
+}
+
+struct MapKeyLookup(HashMap<String, String>);
+
+impl ApiKeyLookup for MapKeyLookup {
+    fn api_key(&self, kind: TranslateProviderKind) -> Option<String> {
+        self.0
+            .get(kind.id())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct CommitMeta {
+    original_text: String,
+    cleaned_text: String,
+    source_lang: String,
+    target_lang: String,
+    origin: String,
 }
 
 /// Converts a C string pointer into an optional `&str`.
@@ -800,6 +831,232 @@ pub unsafe extern "C" fn zgo_string_free(ptr: *mut c_char) {
     }));
 }
 
+/// Creates a new `ZgoTranslator` handle from an optional UTF-8 JSON `TranslateConfig` string.
+///
+/// # Safety
+/// If `config_json` is non-null, it must point to a valid NUL-terminated C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zgo_translator_new(config_json: *const c_char) -> *mut ZgoTranslator {
+    catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: Caller guarantees valid NUL-terminated C string if non-null.
+        let raw_opt = match unsafe { cstr_to_opt_str(config_json) } {
+            Ok(opt) => opt,
+            Err(()) => return ptr::null_mut(),
+        };
+        let mut config = match raw_opt {
+            None => TranslateConfig::default(),
+            Some(s) if s.trim().is_empty() => TranslateConfig::default(),
+            Some(s) => match serde_json::from_str::<TranslateConfig>(s) {
+                Ok(c) => c,
+                Err(_) => return ptr::null_mut(),
+            },
+        };
+        config.sanitize();
+        Box::into_raw(Box::new(ZgoTranslator {
+            engine: TranslateEngine::new(),
+            config,
+        }))
+    }))
+    .unwrap_or(ptr::null_mut())
+}
+
+/// Frees a `ZgoTranslator` created by [`zgo_translator_new`]. Safe on `NULL`.
+///
+/// # Safety
+/// `translator` must be null or a uniquely owned pointer returned by `zgo_translator_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zgo_translator_free(translator: *mut ZgoTranslator) {
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        if translator.is_null() {
+            return;
+        }
+        // SAFETY: Caller guarantees unique ownership from `zgo_translator_new`.
+        unsafe {
+            drop(Box::from_raw(translator));
+        }
+    }));
+}
+
+/// Applies a JSON `TranslateConfig` onto an existing `ZgoTranslator`.
+///
+/// # Safety
+/// `translator` must be null or a valid uniquely accessed handle. `config_json` must be null or
+/// a valid NUL-terminated C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zgo_translator_apply_config(
+    translator: *mut ZgoTranslator,
+    config_json: *const c_char,
+) -> bool {
+    catch_unwind(AssertUnwindSafe(|| {
+        if translator.is_null() || config_json.is_null() {
+            return false;
+        }
+        // SAFETY: Checked non-null; caller guarantees valid NUL-terminated C string.
+        let Ok(Some(json_str)) = (unsafe { cstr_to_opt_str(config_json) }) else {
+            return false;
+        };
+        let Ok(mut cfg) = serde_json::from_str::<TranslateConfig>(json_str) else {
+            return false;
+        };
+        cfg.sanitize();
+        // SAFETY: Checked non-null; caller guarantees unique access.
+        let handle = unsafe { &mut *translator };
+        if handle.config.glossary != cfg.glossary
+            || handle.config.error_fixes != cfg.error_fixes
+            || handle.config.tone != cfg.tone
+        {
+            handle.engine.clear_cache();
+        }
+        handle.config = cfg;
+        true
+    }))
+    .unwrap_or(false)
+}
+
+/// Prepares either a cache hit or ordered HTTP request candidates JSON for a `TranslationRequest`.
+///
+/// # Safety
+/// `translator` must be null or uniquely accessed. String pointers must be null or valid
+/// NUL-terminated C strings.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zgo_translator_prepare_json(
+    translator: *mut ZgoTranslator,
+    request_json: *const c_char,
+    api_keys_json: *const c_char,
+) -> *mut c_char {
+    catch_unwind(AssertUnwindSafe(|| {
+        if translator.is_null() || request_json.is_null() {
+            return ptr::null_mut();
+        }
+        // SAFETY: Checked non-null; caller guarantees valid NUL-terminated C strings.
+        let Ok(Some(req_str)) = (unsafe { cstr_to_opt_str(request_json) }) else {
+            return ptr::null_mut();
+        };
+        let Ok(req) = serde_json::from_str::<TranslationRequest>(req_str) else {
+            return ptr::null_mut();
+        };
+        // SAFETY: Caller guarantees null or valid NUL-terminated C string.
+        let keys_opt = match unsafe { cstr_to_opt_str(api_keys_json) } {
+            Ok(Some(s)) if !s.trim().is_empty() => {
+                serde_json::from_str::<HashMap<String, String>>(s)
+                    .ok()
+                    .map(MapKeyLookup)
+            }
+            _ => None,
+        };
+        // SAFETY: Checked non-null; caller guarantees unique access.
+        let handle = unsafe { &mut *translator };
+        let key_ref = keys_opt.as_ref().map(|m| m as &dyn ApiKeyLookup);
+        match handle.engine.prepare_plan(&req, &handle.config, key_ref) {
+            Ok(plan) => json_to_c_string(&plan),
+            Err(_) => ptr::null_mut(),
+        }
+    }))
+    .unwrap_or(ptr::null_mut())
+}
+
+/// Commits an HTTP response for one prepared candidate and returns a JSON `TranslationOutput`.
+///
+/// # Safety
+/// `translator` must be null or uniquely accessed. String pointers must be null or valid
+/// NUL-terminated C strings.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zgo_translator_commit_response_json(
+    translator: *mut ZgoTranslator,
+    meta_json: *const c_char,
+    candidate_json: *const c_char,
+    status_code: u16,
+    response_body: *const c_char,
+    latency_ms: u32,
+) -> *mut c_char {
+    catch_unwind(AssertUnwindSafe(|| {
+        if translator.is_null()
+            || meta_json.is_null()
+            || candidate_json.is_null()
+            || response_body.is_null()
+        {
+            return ptr::null_mut();
+        }
+        // SAFETY: Checked non-null; caller guarantees valid NUL-terminated C strings.
+        let (Ok(Some(meta_s)), Ok(Some(cand_s)), Ok(Some(body_s))) = (
+            unsafe { cstr_to_opt_str(meta_json) },
+            unsafe { cstr_to_opt_str(candidate_json) },
+            unsafe { cstr_to_opt_str(response_body) },
+        ) else {
+            return ptr::null_mut();
+        };
+        let (Ok(meta), Ok(candidate)) = (
+            serde_json::from_str::<CommitMeta>(meta_s),
+            serde_json::from_str::<PreparedCandidate>(cand_s),
+        ) else {
+            return ptr::null_mut();
+        };
+        let response = HttpResponse {
+            status: status_code,
+            body: body_s.to_string(),
+        };
+        // SAFETY: Checked non-null; caller guarantees unique access.
+        let handle = unsafe { &mut *translator };
+        match handle.engine.commit_response(
+            &handle.config,
+            &meta.original_text,
+            &meta.cleaned_text,
+            &meta.source_lang,
+            &meta.target_lang,
+            &meta.origin,
+            &candidate,
+            &response,
+            latency_ms,
+        ) {
+            Ok(out) => json_to_c_string(&out),
+            Err(_) => ptr::null_mut(),
+        }
+    }))
+    .unwrap_or(ptr::null_mut())
+}
+
+/// Returns recent translation history (newest first) as a JSON array string.
+///
+/// # Safety
+/// `translator` must be null or a valid `ZgoTranslator` pointer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zgo_translator_history_json(
+    translator: *const ZgoTranslator,
+) -> *mut c_char {
+    catch_unwind(AssertUnwindSafe(|| {
+        if translator.is_null() {
+            return ptr::null_mut();
+        }
+        // SAFETY: Checked non-null; caller guarantees valid shared access.
+        let handle = unsafe { &*translator };
+        json_to_c_string(&handle.engine.history())
+    }))
+    .unwrap_or(ptr::null_mut())
+}
+
+/// Clears recent translation history inside `translator`. Safe on `NULL`.
+///
+/// # Safety
+/// `translator` must be null or a valid uniquely accessed `ZgoTranslator` pointer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zgo_translator_clear_history(translator: *mut ZgoTranslator) {
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        if translator.is_null() {
+            return;
+        }
+        // SAFETY: Checked non-null; caller guarantees unique access.
+        unsafe {
+            (*translator).engine.clear_history();
+        }
+    }));
+}
+
+/// Returns a JSON array string of all 24 supported languages.
+#[unsafe(no_mangle)]
+pub extern "C" fn zgo_languages_json() -> *mut c_char {
+    catch_unwind(AssertUnwindSafe(|| json_to_c_string(&LANGUAGES))).unwrap_or(ptr::null_mut())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1083,6 +1340,68 @@ mod tests {
         }
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn translator_ffi_round_trip() {
+        let bad_json = CString::new("{not json").unwrap();
+        let bad_utf8 = [0xffu8 as c_char, 0];
+        let req = CString::new(
+            r#"{"text":"Hello","source_lang":"auto","target_lang":"vi","origin":"manual"}"#,
+        )
+        .unwrap();
+        // SAFETY: Valid handles and NUL-terminated C strings freed within this test.
+        unsafe {
+            zgo_translator_free(ptr::null_mut());
+            assert!(zgo_translator_new(bad_utf8.as_ptr()).is_null());
+            let tr = zgo_translator_new(ptr::null());
+            assert!(!tr.is_null());
+            assert!(!zgo_translator_apply_config(tr, bad_json.as_ptr()));
+            assert!(zgo_translator_prepare_json(tr, ptr::null(), ptr::null()).is_null());
+
+            let plan_json =
+                take_c_string(zgo_translator_prepare_json(tr, req.as_ptr(), ptr::null()));
+            let plan: serde_json::Value = serde_json::from_str(&plan_json).unwrap();
+            assert_eq!(plan.get("kind").and_then(|v| v.as_str()), Some("requests"));
+
+            let cand_c =
+                CString::new(serde_json::to_string(&plan["candidates"][0]).unwrap()).unwrap();
+            let meta_c = CString::new(
+                serde_json::json!({
+                    "original_text": "Hello",
+                    "cleaned_text": "Hello",
+                    "source_lang": "auto",
+                    "target_lang": "vi",
+                    "origin": "manual"
+                })
+                .to_string(),
+            )
+            .unwrap();
+            let body_c = CString::new(r#"[[["Xin chào","Hello"]],null,"en"]"#).unwrap();
+            let out_json = take_c_string(zgo_translator_commit_response_json(
+                tr,
+                meta_c.as_ptr(),
+                cand_c.as_ptr(),
+                200,
+                body_c.as_ptr(),
+                12,
+            ));
+            let out: serde_json::Value = serde_json::from_str(&out_json).unwrap();
+            assert_eq!(out["translated_text"].as_str(), Some("Xin chào"));
+
+            let hist: Vec<serde_json::Value> =
+                serde_json::from_str(&take_c_string(zgo_translator_history_json(tr))).unwrap();
+            assert_eq!(hist.len(), 1);
+            zgo_translator_clear_history(tr);
+            let hist2: Vec<serde_json::Value> =
+                serde_json::from_str(&take_c_string(zgo_translator_history_json(tr))).unwrap();
+            assert!(hist2.is_empty());
+
+            let langs: Vec<serde_json::Value> =
+                serde_json::from_str(&take_c_string(zgo_languages_json())).unwrap();
+            assert_eq!(langs.len(), 24);
+            zgo_translator_free(tr);
+        }
     }
 
     #[test]

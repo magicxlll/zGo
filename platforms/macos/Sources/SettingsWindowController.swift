@@ -48,6 +48,12 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
     init(bridge: RustBridge) {
         self.bridge = bridge
         super.init()
+        self.bridge.onTranslateResult = { [weak self] data in
+            self?.pushObject([
+                "type": "translate_result",
+                "data": data,
+            ], to: nil)
+        }
     }
 
     var isAnyOpen: Bool {
@@ -338,6 +344,54 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
 
         case "clear_learned_words":
             bridge.clearLearnedWords()
+
+        case "update_translate_config":
+            if let patch = payload["patch"] as? [String: Any] {
+                bridge.translateService.applyConfigPatch(patch)
+            }
+
+        case "set_translate_api_key":
+            let provider = (payload["provider"] as? String) ?? ""
+            let apiKey = (payload["api_key"] as? String) ?? ""
+            if !provider.isEmpty {
+                bridge.translateService.setApiKey(provider: provider, apiKey: apiKey)
+            }
+
+        case "clear_translate_api_key":
+            let provider = (payload["provider"] as? String) ?? ""
+            if !provider.isEmpty {
+                bridge.translateService.clearApiKey(provider: provider)
+            }
+
+        case "translate_text":
+            let text = (payload["text"] as? String) ?? ""
+            let src = payload["source_lang"] as? String
+            let tgt = payload["target_lang"] as? String
+            let showOverlay = (payload["show_overlay"] as? Bool) ?? false
+            bridge.translateService.translateText(
+                text: text,
+                sourceLang: src,
+                targetLang: tgt,
+                origin: "manual",
+                showOverlay: showOverlay
+            )
+
+        case "translate_clipboard":
+            bridge.translateService.translateClipboard(autoMonitor: false)
+
+        case "capture_ocr_translate":
+            bridge.translateService.captureOcrAndTranslate()
+
+        case "speak_text":
+            let text = (payload["text"] as? String) ?? ""
+            let lang = (payload["lang"] as? String) ?? "vi"
+            bridge.translateService.speak(text: text, lang: lang)
+
+        case "stop_speaking":
+            bridge.translateService.stopSpeaking()
+
+        case "clear_translate_history":
+            bridge.translateService.clearHistory()
 
         case "reset_defaults":
             bridge.resetDefaults()

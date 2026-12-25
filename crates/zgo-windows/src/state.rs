@@ -19,9 +19,14 @@ use zgo_core::{
     AppConfig, AppProfile, GhostSuggestion, HabitStore, InputMethod, ThemeMode, ToggleHotkey,
     TypingSession,
 };
+use zgo_translate::{TranslateConfig, TranslateEngine};
 use zgo_ui::{
-    HostStatus, MacroEntry as UiMacroEntry, OtaSnapshot, ThemeMode as UiThemeMode, UiSnapshot,
+    HostStatus, MacroEntry as UiMacroEntry, OtaSnapshot, ThemeMode as UiThemeMode,
+    TranslateErrorFixEntry, TranslateGlossaryEntry, TranslateHistoryEntry,
+    TranslateProviderSnapshot, TranslateSnapshot, UiSnapshot,
 };
+
+use crate::secrets::SecretVault;
 
 /// Unique marker attached to `dwExtraInfo` of every synthetic `SendInput` event emitted by zGo
 /// so the low-level keyboard listener immediately passes its own output through.
@@ -42,6 +47,9 @@ pub const WM_APP_QUIT: u32 = WM_APP + 5;
 pub const WM_APP_OPEN_ADVANCED: u32 = WM_APP + 6;
 pub const WM_APP_CHECK_UPDATE: u32 = WM_APP + 7;
 pub const WM_APP_PING: u32 = WM_APP + 8;
+pub const WM_APP_TRANSLATE_SELECTION: u32 = WM_APP + 9;
+pub const WM_APP_OCR_TRANSLATE: u32 = WM_APP + 10;
+pub const WM_APP_SYNC_CLIPBOARD_LISTENER: u32 = WM_APP + 11;
 
 /// Distinct non-zero reply returned by `WM_APP_PING` so newer builds can identify
 /// and take over from older or wedged instances that return `0` via `DefWindowProcW`.
@@ -114,6 +122,14 @@ pub struct SharedApp {
     pub active_ghost: Mutex<Option<GhostSuggestion>>,
     /// Live OTA update snapshot pushed to UI.
     pub ota: Mutex<OtaSnapshot>,
+    /// Translation settings (persisted in `translate.json`, no API keys).
+    pub translate_config: Mutex<TranslateConfig>,
+    /// Stateful translation engine (LRU cache, rolling context, history).
+    pub translate_engine: Mutex<TranslateEngine>,
+    /// DPAPI-encrypted local API key vault.
+    pub secrets: Mutex<SecretVault>,
+    /// Suppresses auto-clipboard triggers while zGo itself writes clipboard.
+    pub clipboard_ignore_until_ms: AtomicU64,
 
     pub sender_tx: SyncSender<SendJob>,
     pub config_save_tx: SyncSender<AppConfig>,
@@ -153,6 +169,8 @@ impl SharedApp {
     pub fn new(
         config: AppConfig,
         habits: HabitStore,
+        translate_config: TranslateConfig,
+        secrets: SecretVault,
         sender_tx: SyncSender<SendJob>,
         config_save_tx: SyncSender<AppConfig>,
         habits_save_tx: SyncSender<HabitMsg>,
@@ -175,6 +193,10 @@ impl SharedApp {
             habits: Mutex::new(habits),
             active_ghost: Mutex::new(None),
             ota: Mutex::new(ota_initial),
+            translate_config: Mutex::new(translate_config),
+            translate_engine: Mutex::new(TranslateEngine::new()),
+            secrets: Mutex::new(secrets),
+            clipboard_ignore_until_ms: AtomicU64::new(0),
             sender_tx,
             config_save_tx,
             habits_save_tx,
@@ -368,6 +390,91 @@ impl SharedApp {
 
         let ota = self.ota.lock().map(|o| o.clone()).unwrap_or_default();
 
+        let translate = {
+            let tcfg = self
+                .translate_config
+                .lock()
+                .map(|c| c.clone())
+                .unwrap_or_default();
+            let has_key = |id: &str| self.secrets.lock().map(|v| v.has_key(id)).unwrap_or(false);
+            let history = self
+                .translate_engine
+                .lock()
+                .map(|e| {
+                    e.history()
+                        .into_iter()
+                        .map(|h| TranslateHistoryEntry {
+                            original_text: h.original_text,
+                            translated_text: h.translated_text,
+                            source_lang: h.source_lang,
+                            target_lang: h.target_lang,
+                            provider_label: h.provider_label,
+                            origin: h.origin,
+                            timestamp_ms: h.timestamp_ms,
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+
+            TranslateSnapshot {
+                enabled: tcfg.enabled,
+                source_lang: tcfg.source_lang,
+                target_lang: tcfg.target_lang,
+                tone: match tcfg.tone {
+                    zgo_translate::TonePreset::Natural => "natural",
+                    zgo_translate::TonePreset::Technical => "technical",
+                    zgo_translate::TonePreset::Formal => "formal",
+                    zgo_translate::TonePreset::Concise => "concise",
+                }
+                .to_string(),
+                auto_clipboard: tcfg.auto_clipboard,
+                show_original_in_overlay: tcfg.show_original_in_overlay,
+                overlay_auto_hide_sec: tcfg.overlay_auto_hide_sec,
+                tts_enabled: tcfg.tts_enabled,
+                tts_auto_speak: tcfg.tts_auto_speak,
+                skip_only_punctuation: tcfg.preprocess.skip_only_punctuation,
+                strip_markup_tags: tcfg.preprocess.strip_markup_tags,
+                dedup_repeated_chars: tcfg.preprocess.dedup_repeated_chars,
+                dedup_repeated_phrases: tcfg.preprocess.dedup_repeated_phrases,
+                providers: tcfg
+                    .providers
+                    .into_iter()
+                    .map(|p| TranslateProviderSnapshot {
+                        id: p.kind.id().to_string(),
+                        label: p.kind.label().to_string(),
+                        enabled: p.enabled,
+                        priority: p.priority,
+                        is_ai: p.kind.is_ai(),
+                        supports_api_key: p.kind.supports_api_key(),
+                        has_api_key: has_key(p.kind.id()),
+                        endpoint: p.endpoint,
+                        model: p.model,
+                    })
+                    .collect(),
+                glossary: tcfg
+                    .glossary
+                    .into_iter()
+                    .map(|g| TranslateGlossaryEntry {
+                        src: g.src,
+                        dst: g.dst,
+                        info: g.info,
+                        case_sensitive: g.case_sensitive,
+                        whole_word: g.whole_word,
+                    })
+                    .collect(),
+                error_fixes: tcfg
+                    .error_fixes
+                    .into_iter()
+                    .map(|f| TranslateErrorFixEntry {
+                        find: f.find,
+                        replace: f.replace,
+                        case_sensitive: f.case_sensitive,
+                    })
+                    .collect(),
+                history,
+            }
+        };
+
         let snapshot = UiSnapshot {
             vietnamese: config.enabled,
             theme: match config.theme {
@@ -398,6 +505,7 @@ impl SharedApp {
             ota_auto_check: config.ota_auto_check,
             learned_words,
             ota,
+            translate,
             macros: config
                 .macros
                 .into_iter()

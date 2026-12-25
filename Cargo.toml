@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/zgo-core",
+    "crates/zgo-translate",
     "crates/zgo-ui",
     "crates/zgo-ffi",
     "crates/zgo-windows",
@@ -15,6 +16,7 @@ license = "GPL-3.0-or-later"
 
 [workspace.dependencies]
 zgo-core = { path = "crates/zgo-core" }
+zgo-translate = { path = "crates/zgo-translate" }
 zgo-ui = { path = "crates/zgo-ui" }
 ngosen-bamboo = { git = "https://github.com/ngosen/ngosen", rev = "644bd81247ac061d266f2b3eec988d3f783fac91" }
 serde = { version = "1", features = ["derive"] }

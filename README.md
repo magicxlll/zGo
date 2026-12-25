@@ -7,8 +7,12 @@ Bộ gõ tiếng Việt tối giản, hiện đại và ngoại tuyến viết b
 - **Windows portable 1 file (`zgo-x64.exe` / `zgo-arm64.exe`):** Chạy thẳng không cần cài đặt, không cửa sổ dòng lệnh đen, không cần thư viện runtime rời, không chèn mã vào tiến trình ứng dụng khác.
 - **macOS native (`zGo.app`):** Chạy nền gọn trên thanh menu (`V` / `E`), giao diện mượt mà đồng bộ Sáng / Tối.
 - **Hai tầng giao diện Dark / Light ngoại tuyến:**
-  - **Thiết lập tinh gọn (`380×500`):** Mở ngay khi nhấn đúp vào biểu tượng `zGo`, gồm chuyển Việt/Anh, kiểu gõ nhanh, 4 công tắc thiết yếu, chuyển mã nhanh và kiểm tra cập nhật.
-  - **Thiết lập chuyên sâu (`860×600`):** Tự ẩn thanh cuộn tinh tế, đầy đủ 5 trang (**Gõ chữ**, **Thông minh**, **Gõ tắt**, **Code & Ứng dụng**, **Cập nhật & Kiểm tra**) kèm ô gõ thử trực tiếp.
+  - **Thiết lập tinh gọn (`380×500`):** Mở ngay khi nhấn đúp vào biểu tượng `zGo`, gồm chuyển Việt/Anh, kiểu gõ nhanh, 5 công tắc thiết yếu, nút nhanh **Dịch OCR / Dịch Clipboard**, chuyển mã nhanh và kiểm tra cập nhật.
+  - **Thiết lập chuyên sâu (`860×600`):** Tự ẩn thanh cuộn tinh tế, đầy đủ 6 trang (**Gõ chữ**, **Thông minh**, **Gõ tắt**, **Code & Ứng dụng**, **Dịch thuật**, **Cập nhật & Kiểm tra**) kèm ô gõ thử trực tiếp.
+- **Dịch thuật đa nguồn tinh gọn (`crates/zgo-translate`, 0 runtime phụ):**
+  - 24 ngôn ngữ, 3 máy chủ dịch miễn phí (bật sẵn) + 3 tùy chọn AI/Local (Ollama/LM Studio/Cloud với khóa API mã hóa DPAPI trên Windows / `0600` trên macOS).
+  - Tiền xử lý văn bản (lọc dấu câu, thẻ định dạng, khử lặp OCR), thuật ngữ cố định (`ZX..Z`), sửa lỗi sau dịch, bộ đệm LRU 512 mục, ngữ cảnh trượt và lịch sử 100 mục.
+  - Dịch vùng chọn (`Ctrl+Shift+D` / `Cmd+Shift+D`), chụp màn hình OCR offline native (`Ctrl+Shift+O` / `Cmd+Shift+O` — WinRT OCR / Apple Vision), tự động dịch Clipboard, đọc phát âm TTS native (SAPI / AVSpeech) và cửa sổ dịch nổi *Warm Paper & Matte Ink* (Chép / Đọc / Ghim / Đóng).
 - **Bộ bắt phím chống dư ký tự khi gõ nhanh:** Hàng đợi FIFO tuần tự, khớp `KEYDOWN`/`KEYUP`, khóa gõ độc lập không tranh chấp với giao diện.
 - **Tối ưu cho Terminal, IDE và CLI:** Tự nhận diện ứng dụng lập trình, giữ nguyên token code/flag/path (`--flag`, `/path`, `snake_case`, `camelCase`, `::`, `->`), không bung gõ tắt khi nhấn Enter trong Terminal, tách nhịp xóa/chèn cho console.
 - **Trợ lý gõ thông minh cục bộ:**

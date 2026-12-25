@@ -19,6 +19,8 @@ private let kKeyCodeTab: CGKeyCode = 0x30
 private let kKeyCodeEscape: CGKeyCode = 0x35
 private let kKeyCodeR: CGKeyCode = 0x0F
 private let kKeyCodeZ: CGKeyCode = 0x06
+private let kKeyCodeD: CGKeyCode = 0x02
+private let kKeyCodeO: CGKeyCode = 0x1F
 
 private let kNavigationKeyCodes: Set<CGKeyCode> = [
     0x7B, // Left arrow
@@ -383,6 +385,7 @@ final class RustBridge {
 
     private let ghostOverlay = GhostOverlayController()
     private let updater: ZgoUpdater
+    let translateService = TranslateService()
 
     private(set) var config: ZgoConfig
     private(set) var listenerActive: Bool = false
@@ -399,6 +402,7 @@ final class RustBridge {
     private var lastFlags: CGEventFlags = []
 
     var onStateChanged: (() -> Void)?
+    var onTranslateResult: (([String: Any]) -> Void)?
 
     private var appVersion: String {
         (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "0.0.1"
@@ -424,9 +428,16 @@ final class RustBridge {
 
         self.habits = zgo_habits_new(nil)
         self.ghostOverlay.applyTheme(config.theme)
+        self.translateService.applyTheme(config.theme)
 
         self.updater.onStateChanged = { [weak self] in
             self?.notifyStateChanged()
+        }
+        self.translateService.onStateChanged = { [weak self] in
+            self?.notifyStateChanged()
+        }
+        self.translateService.onTranslateResult = { [weak self] payload in
+            self?.onTranslateResult?(payload)
         }
     }
 
@@ -465,6 +476,7 @@ final class RustBridge {
 
     func stop() {
         ghostOverlay.hide()
+        translateService.stop()
         removeEventTap()
         if let observer = workspaceObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(observer)
@@ -483,6 +495,7 @@ final class RustBridge {
 
     func applyOverlayTheme(_ theme: String) {
         ghostOverlay.applyTheme(theme)
+        translateService.applyTheme(theme)
     }
 
     func promptAccessibilityPermission() {
@@ -745,6 +758,7 @@ final class RustBridge {
             "ota_auto_check": config.ota_auto_check,
             "learned_words": topLearnedWords(limit: 100),
             "ota": updater.snapshotDict(),
+            "translate": translateService.snapshotDict(),
             "macros": macros,
             "excluded_apps": config.excluded_apps,
             "shift_left_apps": config.shift_left_apps,
@@ -972,6 +986,19 @@ final class RustBridge {
         if matchesRescueHotkey(keyCode: keyCode, flags: flags) {
             _ = rescueLastWord()
             return nil
+        }
+
+        // Translation hotkeys: Cmd+Shift+D (selection) and Cmd+Shift+O (screen OCR).
+        let mods = flags.intersection([.maskControl, .maskShift, .maskAlternate, .maskCommand])
+        if mods == [.maskCommand, .maskShift] {
+            if keyCode == kKeyCodeD {
+                translateService.translateSelection()
+                return nil
+            }
+            if keyCode == kKeyCodeO {
+                translateService.captureOcrAndTranslate()
+                return nil
+            }
         }
 
         // Let Cmd/Ctrl shortcuts pass through and reset the active typing word.

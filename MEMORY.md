@@ -64,3 +64,25 @@
   - Nhấn đúp `.exe` mặc định mở ngay bảng **Thiết lập nhanh** (`380×500`) ở giữa màn hình; `autostart.rs` gắn `--background` để khởi động cùng Windows chạy nền khay hệ thống.
   - Gia cố `webview.rs`: `SettingsGuard`, `ComGuard` STA, `with_drag_and_drop(false)`, `with_background_color`, fallback `UiCache-<pid>`, `ShowWindow` + `BringWindowToTop` + `SetForegroundWindow`.
   - Kiểm chứng: `cargo fmt --check`, `clippy -- -D warnings`, `cargo test --workspace`, `cargo xwin clippy` x64+arm64, `./scripts/build-windows.sh` (`zgo-x64.exe` 5.0M, `zgo-arm64.exe` 4.6M), PE audit PASS (`Subsystem=2`, 0 `vcruntime140.dll`, đủ 4 import mới).
+
+---
+
+## 5. Tích hợp Dịch thuật, OCR, TTS & Cửa sổ nổi (`HIllya51/LunaTranslator` -> `crates/zgo-translate`, `2026-12-25`)
+
+- **Phân tích REA + `rust-anything`:** Lưu báo cáo tại `report_3_lunatranslator_rea_and_rust_anything.md` (67.089 LOC Python / 236 tệp, 16 units, Wave 0 `language.py` readiness 84, Wave 2 cụm vòng 60.430 LOC). Giữ toàn bộ logic cốt lõi, loại bỏ Python/PyQt/`LunaHook`/ONNX ~500 MB.
+- **Lõi thuần Rust `crates/zgo-translate` (0 `tokio`/`reqwest` bloat, chỉ phụ thuộc `serde`, `serde_json`, `thiserror`, `sha2`):**
+  - 24 ngôn ngữ & mapping mã vùng (`language.rs`), tiền xử lý khử nhiễu OCR/thẻ rác giữ nguyên biểu thức `x < 10 and y > 2` (`preprocess.rs`), thuật ngữ cố định `ZX..Z` & sửa lỗi sau dịch (`glossary.rs`), HMAC-SHA256/Base64/URL/GMT date (`crypto.rs`).
+  - 6 máy chủ dịch: 3 miễn phí (`FreeGoogleGtx`, `FreeMicrosoft` ký HMAC, `FreeGoogleWeb`) + 3 tùy chọn AI/Local (`AiOpenAiCompat`, `AiGemini`, `AiClaude`, tự lọc `<think>...</think>`, cho phép `http://` chỉ với loopback).
+  - `TranslateEngine`: LRU cache 512 mục, ngữ cảnh trượt 0–6, lịch sử 100 mục, fallback chain, API 2 pha `prepare_plan` / `commit_response` cho FFI.
+- **FFI (`crates/zgo-ffi`):** Thêm `ZgoTranslator` + 8 hàm C ABI (`zgo_translator_*`, `zgo_languages_json`) bọc `catch_unwind`; `cc -std=c99 -fsyntax-only -Wall -Wextra -Werror` PASS.
+- **Giao diện kép (`crates/zgo-ui`):**
+  - `compact.html`: Thêm *Tự dịch Clipboard*, nút nhanh **Dịch OCR** / **Dịch Clipboard**; tinh chỉnh khoảng cách để giữ nguyên **`380×500` không cuộn dọc** (`shellScrollH=498/498`, `footerBottom=490`).
+  - `index.html`: Thêm tab thứ 6 **"Dịch thuật"** theo đúng tokens *Warm Paper & Matte Ink*, 0 tên bên thứ ba, 0 emoji, 0 lỗi console, 0 tràn ngang (`646/646`).
+  - Thêm `"lunatranslator"` vào danh sách cấm trong test `zgo-ui`.
+- **Windows (`crates/zgo-windows`):** `secrets.rs` (DPAPI `secrets.bin`), `tts.rs` (SAPI `ISpVoice` STA), `ocr.rs` (overlay chọn vùng + GDI BitBlt + WinRT `OcrEngine` MTA), `translate_overlay.rs` (GDI floating overlay *Warm Paper & Matte Ink*, Chép/Đọc/Ghim/Đóng/Auto-hide), `translate_service.rs` (`WinHttpTransport` + `Ctrl+Shift+D` vùng chọn + `Ctrl+Shift+O` OCR + `WM_CLIPBOARDUPDATE`).
+- **macOS (`platforms/macos`):** `TranslateOverlayController.swift` (`NSPanel`), `TranslateService.swift` (`URLSession` + `screencapture` + Apple `Vision` + `AVSpeechSynthesizer` + `NSPasteboard` monitor + `0600` `secrets.json`), phím tắt `Cmd+Shift+D` / `Cmd+Shift+O`.
+- **Kiểm chứng cuối:**
+  - `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo xwin clippy` x64+arm64 `-- -D warnings`: **PASS (0 warnings)**
+  - `cargo test --workspace`: **45/45 PASS** (`zgo-core` 18, `zgo-translate` 15, `zgo-ffi` 7, `zgo-ui` 5)
+  - Windows PE: `zgo-x64.exe` **5.7 MB**, `zgo-arm64.exe` **5.1 MB**, `Subsystem = 2`, **0** `vcruntime140.dll`, đủ imports `CryptProtectData`/`AddClipboardFormatListener`/`WinHttpOpen`/`CreateToolhelp32Snapshot`/`ChangeWindowMessageFilterEx`.
+  - macOS: `dist/macos/zGo.app` ký ad-hoc hợp lệ (`codesign --verify --deep --strict`).

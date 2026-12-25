@@ -11,17 +11,26 @@ path = "src/main.rs"
 
 [target.'cfg(windows)'.dependencies]
 zgo-core.workspace = true
+zgo-translate.workspace = true
 zgo-ui.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tao = "0.35"
 wry = "0.55"
 windows = { version = "0.58", features = [
+    "Foundation",
+    "Foundation_Collections",
+    "Globalization",
+    "Graphics_Imaging",
+    "Media_Ocr",
+    "Storage_Streams",
     "Win32_Foundation",
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
+    "Win32_Media_Speech",
     "Win32_Networking_WinHttp",
     "Win32_Security",
+    "Win32_Security_Cryptography",
     "Win32_Storage_FileSystem",
     "Win32_System_Com",
     "Win32_System_DataExchange",

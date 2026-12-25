@@ -154,11 +154,11 @@
       position: relative;
       display: flex;
       flex-direction: column;
-      gap: 9px;
+      gap: 6px;
       width: 100%;
       height: 100vh;
       max-height: 500px;
-      padding: 13px 16px 14px;
+      padding: 9px 14px 10px;
       background-color: var(--bg-canvas);
       border-top: 2px solid var(--accent);
       overflow: hidden;
@@ -265,7 +265,7 @@
       align-items: center;
       justify-content: space-between;
       gap: 12px;
-      padding: 13px 14px;
+      padding: 10px 13px;
       background-color: var(--bg-surface);
       border: 1px solid var(--border-hairline);
       border-radius: var(--radius-md);
@@ -311,16 +311,16 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      width: 48px;
-      height: 48px;
-      flex: 0 0 48px;
+      width: 42px;
+      height: 42px;
+      flex: 0 0 42px;
       padding: 0;
       border-radius: var(--radius-pill);
       border: 1px solid var(--border-strong);
       background-color: var(--bg-subtle);
       color: var(--ink-primary);
       font-family: var(--font-display);
-      font-size: 22px;
+      font-size: 20px;
       font-weight: 600;
       font-style: normal;
       line-height: 1;
@@ -486,7 +486,7 @@
     }
 
     .method-btn {
-      height: 29px;
+      height: 26px;
       padding: 0 4px;
       border: 1px solid transparent;
       border-radius: 4px;
@@ -530,8 +530,8 @@
       align-items: center;
       justify-content: space-between;
       gap: 10px;
-      height: 39px;
-      padding: 0 12px;
+      height: 32px;
+      padding: 0 11px;
       min-width: 0;
     }
 
@@ -620,7 +620,7 @@
       align-items: center;
       justify-content: center;
       gap: 6px;
-      height: 32px;
+      height: 29px;
       padding: 0 10px;
       border: 1px solid var(--border-hairline);
       border-radius: var(--radius-sm);
@@ -724,7 +724,7 @@
       justify-content: center;
       gap: 7px;
       width: 100%;
-      height: 38px;
+      height: 34px;
       padding: 0 14px;
       border: 1px solid var(--accent);
       border-radius: var(--radius-sm);
@@ -733,7 +733,7 @@
       font-size: 13px;
       font-weight: 600;
       letter-spacing: -0.005em;
-      flex: 0 0 38px;
+      flex: 0 0 34px;
       transition: background-color var(--dur-fast) var(--ease-out),
                   border-color var(--dur-fast) var(--ease-out),
                   transform var(--dur-fast) var(--ease-out);
@@ -869,7 +869,34 @@
           <span class="switch-thumb"></span>
         </button>
       </div>
+      <div class="row">
+        <div class="row-main">
+          <span class="row-label">Tự dịch Clipboard</span>
+        </div>
+        <button type="button" class="switch" role="switch" id="sw-auto-clip-tr" aria-checked="false" aria-label="Tự dịch Clipboard">
+          <span class="switch-thumb"></span>
+        </button>
+      </div>
     </section>
+
+    <!-- Quick Translate Row -->
+    <div class="util-row">
+      <button type="button" class="btn" id="btn-ocr-tr">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/>
+          <path d="M8 12h8"/>
+        </svg>
+        <span>Dịch OCR</span>
+      </button>
+
+      <button type="button" class="btn" id="btn-clip-tr">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 6h10M9 4v2M6 6c0 4 3 7 6 9M12 6c-1 3-3 6-6 9"/>
+          <path d="M14 19l3-8 3 8M15 16.5h4"/>
+        </svg>
+        <span>Dịch Clipboard</span>
+      </button>
+    </div>
 
     <!-- Quick Utility Row -->
     <div class="util-row">
@@ -939,6 +966,9 @@
         auto_restore_english: true,
         code_mode: true,
         ghost_enabled: true,
+        translate: {
+          auto_clipboard: false
+        },
         ota: {
           state: "idle",
           current_version: "0.0.1",
@@ -992,6 +1022,16 @@
             Object.assign(state, payload.patch || {});
             render();
             break;
+          case "update_translate_config":
+            state.translate = Object.assign({}, state.translate || {}, payload.patch || {});
+            render();
+            break;
+          case "capture_ocr_translate":
+            setInlineStatus("Đang chờ chọn vùng màn hình OCR...", "warning");
+            break;
+          case "translate_clipboard":
+            setInlineStatus("Đang dịch nội dung Clipboard...", "success");
+            break;
           case "convert_clipboard":
             window.setTimeout(() => {
               window.__zgoReceive({
@@ -1031,6 +1071,7 @@
           state = Object.assign(structuredClone(DEFAULT_STATE), msg.data);
           state.status = Object.assign(structuredClone(DEFAULT_STATE.status), msg.data.status || {});
           state.ota = Object.assign(structuredClone(DEFAULT_STATE.ota), msg.data.ota || {});
+          state.translate = Object.assign(structuredClone(DEFAULT_STATE.translate), msg.data.translate || {});
           render();
         } else if (msg.type === "convert_result" && msg.data) {
           const btn = $("btn-convert");
@@ -1130,6 +1171,7 @@
         setSwitch($("sw-auto-restore"), state.auto_restore_english);
         setSwitch($("sw-code-mode"), state.code_mode);
         setSwitch($("sw-ghost"), state.ghost_enabled);
+        setSwitch($("sw-auto-clip-tr"), state.translate && state.translate.auto_clipboard);
 
         renderOta();
       }
@@ -1160,6 +1202,23 @@
         ["sw-ghost", "ghost_enabled"]
       ].forEach(([id, key]) => {
         $(id).addEventListener("click", () => patchConfig({ [key]: !state[key] }));
+      });
+
+      $("sw-auto-clip-tr").addEventListener("click", () => {
+        const next = !(state.translate && state.translate.auto_clipboard);
+        state.translate = Object.assign({}, state.translate || {}, { auto_clipboard: next });
+        post({ cmd: "update_translate_config", patch: { auto_clipboard: next } });
+        render();
+      });
+
+      $("btn-ocr-tr").addEventListener("click", () => {
+        setInlineStatus("Đang mở bộ chọn vùng OCR...");
+        post({ cmd: "capture_ocr_translate" });
+      });
+
+      $("btn-clip-tr").addEventListener("click", () => {
+        setInlineStatus("Đang dịch Clipboard...");
+        post({ cmd: "translate_clipboard" });
       });
 
       $("btn-convert").addEventListener("click", () => {
