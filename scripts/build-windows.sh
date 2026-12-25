@@ -65,5 +65,8 @@ zGo v0.0.1 — Hướng dẫn chạy thử (Portable)
    - Nếu máy Windows 10 chưa có thành phần hiển thị giao diện hệ thống, zGo sẽ thông báo nhẹ nhàng; bộ gõ và menu khay hệ thống vẫn hoạt động đầy đủ 100%.
 EOF
 
+cp "$ROOT_DIR/scripts/windows/zgo-diagnose.ps1" "$DIST_DIR/zgo-diagnose.ps1"
+cp "$ROOT_DIR/scripts/windows/zgo-diagnose.cmd" "$DIST_DIR/zgo-diagnose.cmd"
+
 echo "==> Done! Output in $DIST_DIR:"
 ls -lh "$DIST_DIR"
