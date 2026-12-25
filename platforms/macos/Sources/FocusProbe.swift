@@ -13,6 +13,9 @@ final class FocusProbe {
     private static let locationBudget: TimeInterval = 0.15
     private static let maxAncestors = 64
     private static let observerRetries = 3
+    /// Browsers need up to about two seconds to describe a page for the first time.
+    private static let pageRetries = 20
+    private static let pageRetryDelay: TimeInterval = 0.1
 
     private let thread = RunLoopThread(name: "dev.zgo.focus", qos: .userInitiated)
     private let generation = Protected<UInt64>(0)
@@ -22,19 +25,22 @@ final class FocusProbe {
     private var appElement: AXUIElement?
     private var appId = ""
     private var wantsLocation = false
+    private var isBrowser = false
 
     func isCurrent(_ candidate: UInt64) -> Bool {
         generation.withLock { $0 == candidate }
     }
 
-    /// Starts following `pid`. Pass `wantsLocation` where the page address matters.
-    func watch(pid: pid_t, appId: String, wantsLocation: Bool) {
+    /// Starts following `pid`. Pass `wantsLocation` where the page address matters, and `isBrowser`
+    /// where a field that cannot be read yet may belong to a bank.
+    func watch(pid: pid_t, appId: String, wantsLocation: Bool, isBrowser: Bool) {
         let token = moved()
         thread.perform { [weak self] in
             guard let self = self, self.isCurrent(token) else { return }
             self.detach()
             self.appId = appId
             self.wantsLocation = wantsLocation
+            self.isBrowser = isBrowser
             let element = AXUIElementCreateApplication(pid)
             AXUIElementSetMessagingTimeout(element, Self.callTimeout)
             self.appElement = element
@@ -99,10 +105,23 @@ final class FocusProbe {
         observer = created
     }
 
-    private func collect(_ token: UInt64) {
+    private func collect(_ token: UInt64, retries: Int = FocusProbe.pageRetries) {
         guard isCurrent(token) else { return }
         var hints: [String: Any] = ["app_id": appId]
-        if let field = focusedField() {
+        let field = focusedField()
+        if field == nil, isBrowser {
+            // The page may be a bank: stay with the cautious policy instead of guessing.
+            guard retries > 0 else { return }
+            // Browsers describe their pages only after an accessibility client asked for the role of
+            // the application, and one that is still launching has to be asked again.
+            var role: CFTypeRef?
+            if let app = appElement { AXUIElementCopyAttributeValue(app, kAXRoleAttribute as CFString, &role) }
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + Self.pageRetryDelay) { [weak self] in
+                self?.thread.perform { self?.collect(token, retries: retries - 1) }
+            }
+            return
+        }
+        if let field = field {
             let text = Self.strings(field, [
                 kAXRoleAttribute, kAXSubroleAttribute, kAXTitleAttribute, kAXDescriptionAttribute,
                 kAXPlaceholderValueAttribute, kAXHelpAttribute, kAXIdentifierAttribute,

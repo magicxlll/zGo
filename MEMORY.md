@@ -317,3 +317,12 @@ Người dùng gõ thật 407 phím với `tools/key-trace` và báo ba lỗi:
 - **`vieetj␣⌫s` ra `việts`:** xóa dấu cách hoặc dấu câu xong, phím tiếp theo nếu vẫn hợp với âm tiết thì sửa luôn vào từ (`viết`, `ca␣⌫os` ra `cáo`). Phím khác chỉ nối thêm (`việt␣⌫nam` ra `việtnam`), từ tiếng Anh trong danh sách không bị mở lại.
 - **`vieetjz` ra `viêt` rồi bung thành `vieetjz`:** `viêt` thiếu dấu nên bị coi là không phải tiếng Việt. Phím bỏ dấu (`z`, VNI `0`) ở cuối từ nay được hiểu là cố ý.
 - **`test` không thành `tét`:** giữ mặc định tiếng Anh. Gõ `tets` ra `tét`, hoặc nhấn phím Cứu chữ sau `test`.
+
+---
+
+## 21. Chrome trên macOS chỉ mô tả trang khi được hỏi (`v0.0.14`, `2026-12-26`)
+
+- **Phát hiện khi thử trang ngân hàng giả:** Chrome 159 không đưa nội dung trang vào cây trợ năng cho tới khi có ứng dụng đọc `AXRole` của nó. Trước đó `AXFocusedUIElement` trả `-25212`, nên zGo không thấy ô nhập lẫn địa chỉ trang và áp chính sách mặc định (có học, có gợi ý) ngay cả trên trang ngân hàng. Ô mật khẩu vẫn được macOS bảo vệ.
+- **Sửa:** `FocusProbe` đọc `AXRole` và hỏi lại tối đa 2 giây; trong trình duyệt, chưa biết ô thì giữ chính sách thận trọng (gõ được, không học, không gợi ý).
+- **Vị trí gợi ý:** Chrome chỉ trả tọa độ con trỏ khi bật `AXEnhancedUserInterface` (chế độ trình đọc màn hình, ảnh hưởng toàn ứng dụng) nên không dùng. Gợi ý đặt dưới ô nhập. Hỏi ô đang chọn ở cấp hệ thống bị từ chối (`-25204`) nên hỏi thẳng ứng dụng.
+- **Đã kiểm bằng phím thật:** trang thường có gợi ý và Tab nhận được; `ebank.tpb.vn` trỏ về máy thì gõ dấu được, mật khẩu giữ nguyên, không có gợi ý.

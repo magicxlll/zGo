@@ -291,3 +291,4 @@ Agent nào dừng giữa chừng thì thêm một dòng ở đây: ngày, task, 
 - 2026-12-26 — Người dùng gõ thật 336 phím trên v0.0.10: không mất chữ, không chữ nào bị gắn cờ phím lặp. Lỗi ở MEMORY.md mục 18 coi như đã hết.
 - 2026-12-26 — Bản v0.0.11: `kas␣⌫` ra `ká`, tự sửa phím đảo (MEMORY.md mục 19). Gõ phím thật 40/40 lượt đúng khi tắt tự sửa chính tả của macOS.
 - 2026-12-26 — Bản v0.0.13: sửa ba lỗi người dùng báo (MEMORY.md mục 20). Gõ phím thật 20/20 lượt đúng.
+- 2026-12-26 — Bản v0.0.14: nhận diện trang ngân hàng và gợi ý chạy thật trong Chrome trên macOS (MEMORY.md mục 21). **Còn mở:** Safari, Windows, xác nhận trong Orca, tạo Release.

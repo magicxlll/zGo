@@ -881,8 +881,10 @@ final class RustBridge {
             focusProbe.watch(
                 pid: pid,
                 appId: bundleId.isEmpty ? appName : bundleId,
-                wantsLocation: activeProfileRaw != ZGO_PROFILE_CODE_TERMINAL.rawValue
+                wantsLocation: activeProfileRaw != ZGO_PROFILE_CODE_TERMINAL.rawValue,
+                isBrowser: activeProfileRaw == ZGO_PROFILE_BROWSER_OMNIBOX.rawValue
             )
+            ghostOverlay.follow(pid: pid)
         } else {
             focusProbe.stop()
         }

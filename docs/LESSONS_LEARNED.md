@@ -76,3 +76,7 @@
 19. **Tự sửa chữ phải đo trên từ không phải tiếng Việt trước khi bật [GLOBAL:uiux]:**
     - Quy tắc "đổi chỗ hai phím bất kỳ" không sửa sai từ Việt nào nhưng lại đổi `tmux`, `cron`, `href`.
     - Quy tắc: Đo trên danh sách tên lệnh, định danh trong mã nguồn và từ điển tiếng Anh, bỏ qua các từ đã có trong danh sách loại trừ. Thà để nguyên còn hơn sửa nhầm.
+
+20. **Trình duyệt có thể im lặng về trang đang mở; không biết thì phải thận trọng [GLOBAL:security]:**
+    - Chrome trên macOS chỉ dựng cây trợ năng sau khi có ứng dụng đọc `AXRole` của nó. Bộ nhận diện trang ngân hàng vì vậy không chạy mà không báo lỗi gì.
+    - Quy tắc: Không đọc được ô nhập trong trình duyệt thì coi như có thể nhạy cảm: không học, không gợi ý. Kiểm bằng cả trang thường và trang nhạy cảm với cùng thao tác, vì "không thấy gợi ý" một mình không chứng minh được gì.

@@ -42,6 +42,7 @@ final class GhostOverlayController {
     var onOutcome: ((String, Bool) -> Void)?
 
     private let state = Protected(State())
+    private let frontmostPid = Protected<pid_t>(0)
     private let queue = DispatchQueue(label: "dev.zgo.ghost", qos: .userInitiated)
 
     private var currentTheme: String = "system"
@@ -156,6 +157,11 @@ final class GhostOverlayController {
     func dismiss() {
         invalidate()
         hidePanel()
+    }
+
+    /// Names the application the user types into.
+    func follow(pid: pid_t) {
+        frontmostPid.withLock { $0 = pid }
     }
 
     /// Takes the suggestion the user can see, if any, and hides it.
@@ -305,24 +311,26 @@ final class GhostOverlayController {
     /// Returns the caret in Quartz global coordinates.
     private func queryFocusedCaretRect() -> CGRect? {
         guard AXIsProcessTrusted() else { return nil }
-        let systemWide = AXUIElementCreateSystemWide()
-        AXUIElementSetMessagingTimeout(systemWide, 0.1)
-
+        // Browsers may refuse the system-wide question and still answer when asked directly.
+        let sources = [AXUIElementCreateSystemWide(), AXUIElementCreateApplication(frontmostPid.current)]
         var focusedValue: CFTypeRef?
-        let focusErr = AXUIElementCopyAttributeValue(
-            systemWide,
-            kAXFocusedUIElementAttribute as CFString,
-            &focusedValue
-        )
-        guard focusErr == .success, let focusedRaw = focusedValue else {
+        for source in sources where focusedValue == nil {
+            AXUIElementSetMessagingTimeout(source, 0.1)
+            AXUIElementCopyAttributeValue(source, kAXFocusedUIElementAttribute as CFString, &focusedValue)
+        }
+        guard let focusedRaw = focusedValue, CFGetTypeID(focusedRaw) == AXUIElementGetTypeID() else {
             return nil
         }
         let focusedElement = focusedRaw as! AXUIElement
         AXUIElementSetMessagingTimeout(focusedElement, 0.1)
 
+        return Self.caretRect(of: focusedElement) ?? Self.spotBelow(focusedElement)
+    }
+
+    private static func caretRect(of field: AXUIElement) -> CGRect? {
         var rangeValue: CFTypeRef?
         let rangeErr = AXUIElementCopyAttributeValue(
-            focusedElement,
+            field,
             kAXSelectedTextRangeAttribute as CFString,
             &rangeValue
         )
@@ -332,7 +340,7 @@ final class GhostOverlayController {
 
         var boundsValue: CFTypeRef?
         let boundsErr = AXUIElementCopyParameterizedAttributeValue(
-            focusedElement,
+            field,
             kAXBoundsForRangeParameterizedAttribute as CFString,
             rangeRaw,
             &boundsValue
@@ -359,6 +367,24 @@ final class GhostOverlayController {
             return nil
         }
         return axRect
+    }
+
+    /// Where the suggestion goes when an application tells the frame of a field but not the caret,
+    /// as browsers do unless a screen reader is running: just below the start of the field.
+    private static func spotBelow(_ field: AXUIElement) -> CGRect? {
+        var role: CFTypeRef?
+        AXUIElementCopyAttributeValue(field, kAXRoleAttribute as CFString, &role)
+        guard let name = role as? String,
+              [kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole].contains(name)
+        else { return nil }
+        var value: CFTypeRef?
+        var frame = CGRect.zero
+        guard AXUIElementCopyAttributeValue(field, "AXFrame" as CFString, &value) == .success,
+              let raw = value, CFGetTypeID(raw) == AXValueGetTypeID(),
+              AXValueGetValue(raw as! AXValue, .cgRect, &frame),
+              frame.width > 0, frame.height > 0, frame.maxX.isFinite, frame.maxY.isFinite
+        else { return nil }
+        return CGRect(x: frame.minX, y: frame.maxY + 6, width: 0, height: 16)
     }
 
     private func appKitFrame(_ axRect: CGRect) -> NSRect? {
