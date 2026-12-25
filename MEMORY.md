@@ -241,3 +241,17 @@
 - **Giải pháp:**
   - Thêm `crates/zgo-ui/assets/permissions.html` (`PERMISSIONS_HTML`, `580×520`, *Warm Paper & Matte Ink*, Dark/Light, invariant test PASS) tự động mở khi khởi chạy mà thiếu quyền bắt buộc (`AXIsProcessTrusted()` hoặc `CGPreflightListenEventAccess()`).
   - Polling trực tiếp mỗi `1s`, tự gắn lại `CGEventTap` khi đủ quyền, nút mở từng mục System Settings (nhận diện `macOS >= 27` để không đẩy nhầm vào pane Accessibility bị khóa), nút **Hiện zGo trong Finder** để kéo-thả vào danh sách quyền, và mục menu **Cấp quyền hệ thống...** luôn hiển thị.
+
+---
+
+## 15. Sửa Regression `guard CGPreflightListenEventAccess()` trong `v0.0.5` (`v0.0.6`, `2026-12-25`)
+
+- **Phát hiện thực tế trên PID `32191` (`v0.0.5`, `cdhash = e18ec90d...`):**
+  - `git diff 265b7cd..e45a354 -- crates/zgo-core` = **0 dòng thay đổi** (lõi gõ Telex/VNI giống hệt `v0.0.2`).
+  - `kTCCServiceAccessibility` (`System & App Protection Override`): **`event=trusted result=1 access=global`** (ĐÃ CẤP!).
+  - `kTCCServiceListenEvent` (`Input Monitoring`): **`authValue=0`** do TCC còn lưu `cdhash` cũ `3ab50c1a...` != `e18ec90d...`.
+  - **Regression trong `v0.0.5`:** Đã thêm `guard CGPreflightListenEventAccess() else { return }` trong `installEventTap()` (điều `v0.0.2` **không** có), khiến dù đã cấp `System & App Protection Override = global`, `v0.0.5` vẫn tự từ chối tạo `CGEventTap`.
+- **Khắc phục (`v0.0.6`):**
+  - Gỡ bỏ `guard CGPreflightListenEventAccess()` khỏi `installEventTap()` và `hasRequiredPermissions` (chỉ yêu cầu `AXIsProcessTrusted()`, khớp 100% logic `v0.0.2`).
+  - Đổi badge `Input Monitoring` trong `permissions.html` thành **Khuyến nghị** và hiển thị rõ trạng thái `Bộ bắt phím đang chạy` vs lỗi tạo tap.
+  - Giữ nguyên `/Applications/zGo.app` (`v0.0.5`) chưa ghi đè để không làm mất quyền `System & App Protection Override = global` người dùng vừa cấp; người dùng chỉ cần `tccutil reset ListenEvent dev.zgo.ime` + bật lại là `v0.0.5` chạy ngay, hoặc nâng lên `v0.0.6` sau khi tạo chứng chỉ `"zGo Local Code Sign"`.

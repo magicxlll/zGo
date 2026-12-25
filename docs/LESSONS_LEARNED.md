@@ -33,4 +33,4 @@
 
 8. **macOS 27.3 tách Accessibility khỏi `System & App Protection Override` [GLOBAL:uiux]:**
    - Trên macOS 27.3+, mục **Privacy & Security → Accessibility** chỉ dành cho công cụ trợ năng có entitlement riêng của Apple (không còn nút `+` thêm bộ gõ). Ứng dụng IME/phím tắt bên thứ ba phải thêm vào **Privacy & Security → System & App Protection Override** và chọn **Bypass System Protections**, đồng thời bật **Input Monitoring**.
-   - Quy tắc: Luôn mở bảng hướng dẫn cấp quyền trực quan (`permissions.html`) tự động khi thiếu `AXIsProcessTrusted()` hoặc `CGPreflightListenEventAccess()`, kèm polling 1s, nút **Hiện zGo trong Finder** để kéo-thả nhanh và mở đúng nhánh Settings theo phiên bản OS.
+   - Quy tắc: Luôn mở bảng hướng dẫn cấp quyền trực quan (`permissions.html`) tự động khi thiếu `AXIsProcessTrusted()`, kèm polling 1s, nút **Hiện zGo trong Finder** để kéo-thả nhanh và mở đúng nhánh Settings theo phiên bản OS. **KHÔNG** chặn cứng `CGEvent.tapCreate` bằng `guard CGPreflightListenEventAccess()` vì `System & App Protection Override` (global) đã đủ tạo tap; chỉ hiển thị Input Monitoring như khuyến nghị/fallback nếu `CGEvent.tapCreate` thất bại.

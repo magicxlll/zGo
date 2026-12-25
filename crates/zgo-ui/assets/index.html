@@ -2901,8 +2901,8 @@
             <div class="card-pad">
               <div class="ota-head">
                 <div class="ota-version-line">
-                  <span class="ota-ver-big" id="ota-current-ver">v0.0.5</span>
-                  <span class="section-meta" id="ota-latest-ver" hidden>→ v0.0.5</span>
+                  <span class="ota-ver-big" id="ota-current-ver">v0.0.6</span>
+                  <span class="section-meta" id="ota-latest-ver" hidden>→ v0.0.6</span>
                 </div>
                 <span class="status-chip" id="ota-chip">
                   <span class="dot"></span>
@@ -2952,7 +2952,7 @@
             </div>
             <div class="kv-row">
               <span class="kv-key">Phiên bản</span>
-              <span class="kv-val" id="diag-version">0.0.5</span>
+              <span class="kv-val" id="diag-version">0.0.6</span>
             </div>
             <div class="kv-row">
               <span class="kv-key">Bộ bắt phím</span>
@@ -3014,7 +3014,7 @@
             <h2 class="section-title">Giới thiệu</h2>
           </div>
           <div class="card card-pad about-line">
-            <p style="margin:0 0 6px;"><strong id="about-ver">zGo v0.0.5</strong> — Bộ gõ tiếng Việt tối giản viết bằng Rust, hoạt động ngoại tuyến, không quảng cáo, không thu thập dữ liệu.</p>
+            <p style="margin:0 0 6px;"><strong id="about-ver">zGo v0.0.6</strong> — Bộ gõ tiếng Việt tối giản viết bằng Rust, hoạt động ngoại tuyến, không quảng cáo, không thu thập dữ liệu.</p>
             <p style="margin:0;">Phát hành theo giấy phép <strong>GPL-3.0-or-later</strong>.</p>
           </div>
         </div>
@@ -3273,14 +3273,14 @@
 
     <!-- Bottom-right update icon & version info -->
     <div class="ota-corner-fab" aria-label="Cập nhật và phiên bản">
-      <button type="button" class="ota-corner-btn" id="btn-check-update" aria-label="Kiểm tra cập nhật" title="Kiểm tra cập nhật (v0.0.5)">
+      <button type="button" class="ota-corner-btn" id="btn-check-update" aria-label="Kiểm tra cập nhật" title="Kiểm tra cập nhật (v0.0.6)">
         <svg class="icon ota-corner-svg" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
           <path d="M21 3v6h-6"/>
         </svg>
         <span class="ota-corner-dot" id="corner-ota-dot" hidden aria-hidden="true"></span>
       </button>
-      <span class="ota-corner-ver" id="corner-ota-ver">v0.0.5</span>
+      <span class="ota-corner-ver" id="corner-ota-ver">v0.0.6</span>
     </div>
   </div>
 
@@ -3397,7 +3397,7 @@
         cad_apps: ["acad.exe", "acadlt.exe", "bricscad.exe", "zwcad.exe", "gstarcad.exe"],
         ota: {
           state: "idle",
-          current_version: "0.0.5",
+          current_version: "0.0.6",
           latest_version: "",
           update_available: false,
           message: "",
@@ -3437,7 +3437,7 @@
         shift_left_apps: ["chrome", "msedge", "brave", "firefox", "coccoc"],
         status: {
           engine: "zGo Core",
-          version: "0.0.5",
+          version: "0.0.6",
           hook_active: false,
           focused_app: "",
           app_profile: "normal",
@@ -3688,11 +3688,11 @@
               state.ota = {
                 ...state.ota,
                 state: "up_to_date",
-                current_version: "0.0.5",
+                current_version: "0.0.6",
                 latest_version: "",
                 update_available: false,
                 progress_percent: 0,
-                message: "Chế độ xem trước: bạn đang ở phiên bản v0.0.5."
+                message: "Chế độ xem trước: bạn đang ở phiên bản v0.0.6."
               };
               renderOta();
             }, 480);
@@ -4195,7 +4195,7 @@
       function renderOta() {
         const ota = state.ota || {};
         const otaState = ota.state || "idle";
-        const curVer = ota.current_version || (state.status && state.status.version) || "0.0.5";
+        const curVer = ota.current_version || (state.status && state.status.version) || "0.0.6";
 
         $("nav-ota-dot").hidden = !ota.update_available;
         const OTA_LABELS = {
@@ -4323,7 +4323,7 @@
 
       function renderDiagnostics() {
         const st = state.status || {};
-        const ver = st.version || "0.0.5";
+        const ver = st.version || "0.0.6";
         if ($("brand-ver")) $("brand-ver").textContent = `v${ver}`;
         if ($("about-ver")) $("about-ver").textContent = `zGo v${ver}`;
         if ($("corner-ota-ver") && !(state.ota && (state.ota.update_available || state.ota.state === "downloading" || state.ota.state === "verifying" || state.ota.state === "installing"))) {

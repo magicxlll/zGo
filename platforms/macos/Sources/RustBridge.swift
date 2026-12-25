@@ -536,7 +536,9 @@ final class RustBridge {
     }
 
     var hasRequiredPermissions: Bool {
-        AXIsProcessTrusted() && CGPreflightListenEventAccess()
+        // Match v0.0.2: on macOS, System & App Protection Override / Accessibility (global)
+        // is sufficient to create CGEventTap even if Input Monitoring lags behind.
+        AXIsProcessTrusted()
     }
 
     func permissionsStatusDict() -> [String: Any] {
@@ -1111,11 +1113,6 @@ final class RustBridge {
             lastError = isMacOS27OrLater
                 ? "Chưa cấp quyền Điều khiển hệ thống. Mở System Settings > Privacy & Security > System & App Protection Override để thêm zGo."
                 : "Chưa cấp quyền Trợ năng (Accessibility). Mở System Settings > Privacy & Security > Accessibility để bật zGo."
-            return
-        }
-        guard CGPreflightListenEventAccess() else {
-            listenerActive = false
-            lastError = "Chưa cấp quyền Giám sát Bàn phím (Input Monitoring). Mở System Settings > Privacy & Security > Input Monitoring để bật zGo."
             return
         }
 

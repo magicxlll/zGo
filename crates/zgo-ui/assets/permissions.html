@@ -441,7 +441,7 @@
         <div class="perm-info">
           <div class="perm-title-line">
             <span class="perm-name">2. Giám sát Bàn phím (Input Monitoring)</span>
-            <span class="tag is-req" id="in-tag">Bắt buộc</span>
+            <span class="tag" id="in-tag">Khuyến nghị</span>
           </div>
           <p class="perm-desc">Cho phép lắng nghe phím gõ Telex / VNI và phím tắt toàn hệ thống (dữ liệu xử lý hoàn toàn cục bộ).</p>
           <span class="perm-path">System Settings &rarr; Privacy &amp; Security &rarr; Input Monitoring</span>
@@ -544,7 +544,7 @@
         }
 
         setBadge($("ax-tag"), ax, "Bắt buộc");
-        setBadge($("in-tag"), inp, "Bắt buộc");
+        setBadge($("in-tag"), inp, "Khuyến nghị");
         setBadge($("sr-tag"), sr, "Tùy chọn");
 
         const btnAx = $("btn-open-ax");
@@ -553,23 +553,25 @@
         btnAx.textContent = ax ? "Đã kích hoạt" : "Mở cài đặt";
         btnAx.className = ax ? "btn btn-sm" : "btn btn-sm btn-primary";
         btnIn.textContent = inp ? "Đã kích hoạt" : "Mở cài đặt";
-        btnIn.className = inp ? "btn btn-sm" : "btn btn-sm btn-primary";
+        btnIn.className = inp ? "btn btn-sm" : "btn btn-sm";
         btnSr.textContent = sr ? "Đã kích hoạt" : "Mở cài đặt";
 
         const chip = $("listener-chip");
         const chipText = $("listener-chip-text");
         const note = $("summary-note");
 
-        if (ax && inp && active) {
+        if (ax && active) {
           chip.className = "chip is-ok";
           chipText.textContent = "Bộ bắt phím đang chạy";
           note.className = "status-note is-ok";
-          note.textContent = "Đã đủ quyền bắt buộc. Bạn có thể gõ tiếng Việt ngay.";
-        } else if (ax && inp) {
+          note.textContent = inp
+            ? "Đã đủ quyền. Bạn có thể gõ tiếng Việt ngay."
+            : "Bộ bắt phím đã chạy (Input Monitoring đang tắt hoặc lệch cdhash cũ).";
+        } else if (ax) {
           chip.className = "chip is-warn";
           chipText.textContent = "Đang kích hoạt...";
           note.className = "status-note";
-          note.textContent = "Đã đủ quyền — bấm \"Kiểm tra lại\" để gắn bộ bắt phím.";
+          note.textContent = "Đã có quyền điều khiển — nếu chưa chạy, hãy bật thêm Input Monitoring rồi bấm \"Kiểm tra lại\".";
         } else {
           chip.className = "chip is-warn";
           chipText.textContent = "Cần cấp quyền";
