@@ -48,3 +48,19 @@
 - Windows PE (`zgo-x64.exe` ~5.0 MB, `zgo-arm64.exe` ~4.6 MB): `Subsystem = 2 (WINDOWS_GUI)`, **0** `vcruntime140.dll`, chỉ thêm `winhttp.dll` hệ thống (`ev_9c0b5dc7...`).
 - macOS (`dist/macos/zGo.app`): `Mach-O 64-bit arm64`, `CFBundleShortVersionString = 0.0.1`, `codesign --verify` valid.
 - Visual QA (Chrome DevTools MCP): **`compact.html` 29.0/30**, **`index.html` 29.5/30**, **0** CRITICAL, **0** MAJOR, **0** lỗi console, **0** rò rỉ tên bên thứ ba, auto-hide scrollbar & Ghost/SmartEnter/AccelBackspace PASS; đã đánh bóng thêm 4 mục MINOR cuối.
+
+---
+
+## 4. Sửa lỗi Khởi chạy & Kẹt phiên bản cũ trên Windows (`2026-12-25`)
+
+- **Nguyên nhân gốc:**
+  1. `2a740e3` và `1b093b4` dùng chung mutex `Local\zGo_v2_SingleInstance` và class `zGo_v2_TrayHost`; khi bản cũ còn chạy nền/bị kẹt, mở bất kỳ `.exe` mới hoặc tải lại đều gặp `ERROR_ALREADY_EXISTS`, gửi `WM_APP_OPEN_SETTINGS` mù (không có `AllowSetForegroundWindow` / `ChangeWindowMessageFilterEx`) rồi tự thoát.
+  2. Lần mở đầu tiên không tự bật cửa sổ nào (`tray::run` chỉ tạo icon khay ẩn trong chevron `^` của Windows 11).
+  3. `webview.rs` thiếu RAII `Drop` guard / `catch_unwind` (có thể kẹt `settings_open = true`), chưa tắt `with_drag_and_drop`, chưa căn giữa/foreground và chưa fallback khi `UiCache` bị khóa tạm thời.
+  4. Không có log chẩn đoán/dialog khi lỗi khởi chạy dưới `windows_subsystem = "windows"`.
+- **Khắc phục (`crates/zgo-windows/src/{diag,main,state,tray,webview,autostart}.rs`):**
+  - Thêm `diag.rs` ghi nhật ký an toàn (không lưu phím gõ/clipboard) tại `%LOCALAPPDATA%\zGo\zgo.log` + panic hook + `MessageBoxW`.
+  - Cơ chế ping/takeover thông minh (`WM_APP_PING` → `ZGO_PING_ACK`): đóng mutex handle trùng trước khi dừng tiến trình cũ; tự gửi `WM_APP_QUIT` hoặc `TerminateProcess` nếu là bản cũ/treo/khác file, quét zombie bằng `CreateToolhelp32Snapshot`, retry 20×100ms.
+  - Nhấn đúp `.exe` mặc định mở ngay bảng **Thiết lập nhanh** (`380×500`) ở giữa màn hình; `autostart.rs` gắn `--background` để khởi động cùng Windows chạy nền khay hệ thống.
+  - Gia cố `webview.rs`: `SettingsGuard`, `ComGuard` STA, `with_drag_and_drop(false)`, `with_background_color`, fallback `UiCache-<pid>`, `ShowWindow` + `BringWindowToTop` + `SetForegroundWindow`.
+  - Kiểm chứng: `cargo fmt --check`, `clippy -- -D warnings`, `cargo test --workspace`, `cargo xwin clippy` x64+arm64, `./scripts/build-windows.sh` (`zgo-x64.exe` 5.0M, `zgo-arm64.exe` 4.6M), PE audit PASS (`Subsystem=2`, 0 `vcruntime140.dll`, đủ 4 import mới).

@@ -46,7 +46,18 @@ fn open_run_key(access: u32) -> Result<RegKeyGuard, String> {
 
 fn quoted_current_exe() -> Result<String, String> {
     let exe = env::current_exe().map_err(|e| format!("Không xác định được đường dẫn exe: {e}"))?;
-    Ok(format!("\"{}\"", exe.display()))
+    Ok(format!("\"{}\" --background", exe.display()))
+}
+
+fn parse_exe_from_command_line(value: &str) -> &str {
+    let trimmed = value.trim();
+    if let Some(rest) = trimmed.strip_prefix('"') {
+        if let Some(end_quote) = rest.find('"') {
+            return &rest[..end_quote];
+        }
+        return rest.trim_matches('"');
+    }
+    trimmed.split_whitespace().next().unwrap_or(trimmed)
 }
 
 pub fn is_enabled() -> bool {
@@ -90,8 +101,8 @@ pub fn is_enabled() -> bool {
         return false;
     };
     let exe_str = exe.display().to_string();
-    let trimmed = value.trim().trim_matches('"');
-    trimmed.eq_ignore_ascii_case(&exe_str)
+    let registered_exe = parse_exe_from_command_line(&value);
+    registered_exe.eq_ignore_ascii_case(&exe_str)
 }
 
 pub fn set_enabled(enable: bool) -> Result<(), String> {

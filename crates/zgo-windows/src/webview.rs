@@ -1,29 +1,38 @@
 use std::{
     env, fs,
+    panic::{AssertUnwindSafe, catch_unwind},
     path::PathBuf,
     sync::{Arc, atomic::Ordering},
     thread,
+    time::Duration,
 };
 
 use tao::{
     dpi::LogicalSize,
     event::{Event, WindowEvent},
-    event_loop::{ControlFlow, EventLoopBuilder},
+    event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy},
     platform::{
         run_return::EventLoopExtRunReturn,
-        windows::{EventLoopBuilderExtWindows, IconExtWindows, WindowExtWindows},
+        windows::{
+            EventLoopBuilderExtWindows, IconExtWindows, WindowBuilderExtWindows, WindowExtWindows,
+        },
     },
     window::{Icon, Window, WindowBuilder},
 };
 use windows::{
     Win32::{
-        Foundation::{BOOL, HWND},
-        Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute},
+        Foundation::{BOOL, HWND, POINT, RECT},
+        Graphics::{
+            Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute},
+            Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint},
+        },
+        System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize},
         UI::{
             Shell::ShellExecuteW,
             WindowsAndMessaging::{
-                MB_ICONWARNING, MB_OK, MessageBoxW, SW_RESTORE, SW_SHOWNORMAL, SetForegroundWindow,
-                ShowWindow,
+                BringWindowToTop, GetWindowRect, MB_ICONWARNING, MB_OK, MessageBoxW, SW_RESTORE,
+                SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow,
+                SetWindowPos, ShowWindow,
             },
         },
     },
@@ -33,7 +42,7 @@ use wry::{Theme as WryTheme, WebContext, WebView, WebViewBuilder, WebViewBuilder
 use zgo_core::{AppConfig, AppProfile, CaseMode, ThemeMode, TypingSession};
 
 use crate::{
-    autostart, clipboard,
+    autostart, clipboard, diag,
     state::{
         IDI_APP, SharedApp, WM_APP_QUIT, WM_THREAD_REINSTALL_HOOK, WebviewEvent, WindowMode,
         app_profile_to_u8, resolve_is_dark, to_wide_null,
@@ -70,12 +79,24 @@ fn webview_data_dir() -> Option<PathBuf> {
     Some(dir)
 }
 
+fn webview_fallback_data_dir() -> Option<PathBuf> {
+    let base = env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .or_else(|| env::var_os("TEMP").map(PathBuf::from))?;
+    let dir = base
+        .join("zGo")
+        .join(format!("UiCache-{}", std::process::id()));
+    let _ = fs::create_dir_all(&dir);
+    Some(dir)
+}
+
 fn show_ui_runtime_missing_dialog(err: &str) {
     let title = to_wide_null("zGo — Thiếu thành phần hiển thị giao diện");
     let body = to_wide_null(&format!(
-        "Không thể mở cửa sổ Cài đặt vì máy chưa có thành phần hiển thị giao diện hệ thống.\n\n\
+        "Không thể mở cửa sổ Cài đặt vì máy chưa có thành phần hiển thị giao diện hệ thống hoặc dữ liệu giao diện tạm thời bị khóa.\n\n\
          Bạn vẫn có thể dùng đầy đủ zGo từ biểu tượng ở khay hệ thống (chuột phải để đổi kiểu gõ, bật/tắt Tiếng Việt, chuyển mã Clipboard).\n\n\
-         Chi tiết: {err}"
+         Chi tiết: {err}\nNhật ký: {}",
+        diag::log_path().display()
     ));
     unsafe {
         let _ = MessageBoxW(
@@ -85,6 +106,101 @@ fn show_ui_runtime_missing_dialog(err: &str) {
             MB_OK | MB_ICONWARNING,
         );
     }
+}
+
+struct SettingsGuard {
+    shared: Arc<SharedApp>,
+}
+
+impl Drop for SettingsGuard {
+    fn drop(&mut self) {
+        if let Ok(mut slot) = self.shared.webview_proxy.lock() {
+            *slot = None;
+        }
+        self.shared.settings_hwnd.store(0, Ordering::Release);
+        self.shared.settings_open.store(false, Ordering::Release);
+    }
+}
+
+struct ComGuard(bool);
+
+impl ComGuard {
+    fn init_sta() -> Self {
+        let ok = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
+        Self(ok)
+    }
+}
+
+impl Drop for ComGuard {
+    fn drop(&mut self) {
+        if self.0 {
+            unsafe {
+                CoUninitialize();
+            }
+        }
+    }
+}
+
+fn center_on_primary_monitor(hwnd: HWND) {
+    let mut win_rect = RECT::default();
+    if unsafe { GetWindowRect(hwnd, &mut win_rect) }.is_err() {
+        return;
+    }
+    let width = win_rect.right - win_rect.left;
+    let height = win_rect.bottom - win_rect.top;
+    if width <= 0 || height <= 0 {
+        return;
+    }
+    let hmon = unsafe { MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY) };
+    let mut mi = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    if !unsafe { GetMonitorInfoW(hmon, &mut mi) }.as_bool() {
+        return;
+    }
+    let wa = mi.rcWork;
+    let x = wa.left + ((wa.right - wa.left) - width) / 2;
+    let y = wa.top + ((wa.bottom - wa.top) - height) / 2;
+    unsafe {
+        let _ = SetWindowPos(
+            hwnd,
+            None,
+            x.max(wa.left),
+            y.max(wa.top),
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+    }
+}
+
+fn build_webview_with_dir(
+    data_dir: Option<PathBuf>,
+    window: &Window,
+    initial_html: &str,
+    theme: ThemeMode,
+    proxy: &EventLoopProxy<WebviewEvent>,
+) -> Result<(WebContext, WebView), String> {
+    let mut web_context = WebContext::new(data_dir);
+    let bg_color = if resolve_is_dark(theme) {
+        (0x12, 0x12, 0x10, 0xFF)
+    } else {
+        (0xF7, 0xF6, 0xF3, 0xFF)
+    };
+    let ipc_proxy = proxy.clone();
+    let webview = WebViewBuilder::new_with_web_context(&mut web_context)
+        .with_html(initial_html)
+        .with_theme(resolve_wry_theme(theme))
+        .with_background_color(bg_color)
+        .with_browser_accelerator_keys(cfg!(debug_assertions))
+        .with_devtools(cfg!(debug_assertions))
+        .with_ipc_handler(move |req| {
+            let _ = ipc_proxy.send_event(WebviewEvent::Ipc(req.body().clone()));
+        })
+        .build(window)
+        .map_err(|err| err.to_string())?;
+    Ok((web_context, webview))
 }
 
 fn parse_case_mode(s: &str) -> CaseMode {
@@ -410,6 +526,7 @@ pub fn open_or_focus(shared: Arc<SharedApp>, mode: WindowMode) {
             let hwnd = HWND(raw_hwnd as *mut core::ffi::c_void);
             unsafe {
                 let _ = ShowWindow(hwnd, SW_RESTORE);
+                let _ = BringWindowToTop(hwnd);
                 let _ = SetForegroundWindow(hwnd);
             }
         }
@@ -418,14 +535,47 @@ pub fn open_or_focus(shared: Arc<SharedApp>, mode: WindowMode) {
     }
 
     shared.window_mode.store(mode as u8, Ordering::Release);
-    let _ = thread::Builder::new()
+    if let Err(err) = thread::Builder::new()
         .name("zgo-settings".to_string())
         .spawn(move || {
             run_settings_window(shared, mode);
-        });
+        })
+    {
+        diag::log(&format!("failed to spawn zgo-settings thread: {err}"));
+    }
 }
 
 fn run_settings_window(shared: Arc<SharedApp>, initial_mode: WindowMode) {
+    let _guard = SettingsGuard {
+        shared: Arc::clone(&shared),
+    };
+    let _com = ComGuard::init_sta();
+
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        run_settings_window_inner(&shared, initial_mode);
+    }));
+    if let Err(payload) = res {
+        let msg = if let Some(s) = payload.downcast_ref::<&str>() {
+            (*s).to_string()
+        } else if let Some(s) = payload.downcast_ref::<String>() {
+            s.clone()
+        } else {
+            "Lỗi không xác định khi mở cửa sổ giao diện.".to_string()
+        };
+        diag::log(&format!("settings window panicked: {msg}"));
+        diag::show_error_dialog(
+            "zGo — Lỗi mở giao diện",
+            &format!(
+                "Cửa sổ giao diện gặp sự cố đột ngột.\n\nChi tiết: {msg}\nNhật ký: {}",
+                diag::log_path().display()
+            ),
+        );
+    }
+}
+
+fn run_settings_window_inner(shared: &Arc<SharedApp>, initial_mode: WindowMode) {
+    diag::log(&format!("opening settings window mode={initial_mode:?}"));
+
     let mut event_loop = EventLoopBuilder::<WebviewEvent>::with_user_event()
         .with_any_thread(true)
         .build();
@@ -460,13 +610,20 @@ fn run_settings_window(shared: Arc<SharedApp>, initial_mode: WindowMode) {
         .with_inner_size(size)
         .with_min_inner_size(min_size)
         .with_resizable(resizable)
+        .with_visible(true)
+        .with_drag_and_drop(false)
         .with_window_icon(icon)
         .build(&event_loop)
     {
         Ok(w) => w,
         Err(err) => {
-            shared.settings_open.store(false, Ordering::Release);
-            shared.set_last_error(Some(format!("Không tạo được cửa sổ Cài đặt: {err}")));
+            let msg = format!("Không tạo được cửa sổ giao diện: {err}");
+            diag::log(&msg);
+            shared.set_last_error(Some(msg.clone()));
+            diag::show_error_dialog(
+                "zGo — Không thể mở cửa sổ",
+                &format!("{msg}\n\nNhật ký: {}", diag::log_path().display()),
+            );
             return;
         }
     };
@@ -475,27 +632,53 @@ fn run_settings_window(shared: Arc<SharedApp>, initial_mode: WindowMode) {
     let hwnd = HWND(raw_hwnd as *mut core::ffi::c_void);
     shared.settings_hwnd.store(raw_hwnd, Ordering::Release);
     apply_dwm_titlebar_theme(hwnd, current_theme);
+    center_on_primary_monitor(hwnd);
+    diag::log(&format!(
+        "settings window created hwnd=0x{:x}",
+        raw_hwnd as usize
+    ));
 
-    let mut web_context = WebContext::new(webview_data_dir());
-    let ipc_proxy = proxy.clone();
-    let webview = match WebViewBuilder::new_with_web_context(&mut web_context)
-        .with_html(initial_html)
-        .with_theme(resolve_wry_theme(current_theme))
-        .with_browser_accelerator_keys(cfg!(debug_assertions))
-        .with_devtools(cfg!(debug_assertions))
-        .with_ipc_handler(move |req| {
-            let _ = ipc_proxy.send_event(WebviewEvent::Ipc(req.body().clone()));
-        })
-        .build(&window)
-    {
-        Ok(wv) => wv,
-        Err(err) => {
-            let msg = err.to_string();
-            drop(window);
-            shared.settings_hwnd.store(0, Ordering::Release);
-            shared.settings_open.store(false, Ordering::Release);
-            show_ui_runtime_missing_dialog(&msg);
-            return;
+    let mut fallback_dir_to_cleanup: Option<PathBuf> = None;
+    let (_web_context, webview) = match build_webview_with_dir(
+        webview_data_dir(),
+        &window,
+        initial_html,
+        current_theme,
+        &proxy,
+    ) {
+        Ok(pair) => {
+            diag::log("webview initialized with primary data dir");
+            pair
+        }
+        Err(first_err) => {
+            diag::log(&format!(
+                "primary webview init failed ({first_err}); retrying with fallback dir in 150ms"
+            ));
+            thread::sleep(Duration::from_millis(150));
+            let fallback_dir = webview_fallback_data_dir();
+            match build_webview_with_dir(
+                fallback_dir.clone(),
+                &window,
+                initial_html,
+                current_theme,
+                &proxy,
+            ) {
+                Ok(pair) => {
+                    diag::log("webview initialized with fallback data dir");
+                    fallback_dir_to_cleanup = fallback_dir;
+                    pair
+                }
+                Err(second_err) => {
+                    if let Some(dir) = fallback_dir {
+                        let _ = fs::remove_dir_all(dir);
+                    }
+                    let detail = format!("{second_err} (lần đầu: {first_err})");
+                    diag::log(&format!("webview init failed completely: {detail}"));
+                    drop(window);
+                    show_ui_runtime_missing_dialog(&detail);
+                    return;
+                }
+            }
         }
     };
 
@@ -503,7 +686,14 @@ fn run_settings_window(shared: Arc<SharedApp>, initial_mode: WindowMode) {
         *slot = Some(proxy);
     }
 
-    let shared_loop = Arc::clone(&shared);
+    unsafe {
+        let _ = ShowWindow(hwnd, SW_SHOWNORMAL);
+        let _ = BringWindowToTop(hwnd);
+        let _ = SetForegroundWindow(hwnd);
+    }
+    window.set_focus();
+
+    let shared_loop = Arc::clone(shared);
     event_loop.run_return(move |event, _target, control_flow| {
         *control_flow = ControlFlow::Wait;
         match event {
@@ -515,6 +705,11 @@ fn run_settings_window(shared: Arc<SharedApp>, initial_mode: WindowMode) {
             }
             Event::UserEvent(user_event) => match user_event {
                 WebviewEvent::Focus => {
+                    unsafe {
+                        let _ = ShowWindow(hwnd, SW_RESTORE);
+                        let _ = BringWindowToTop(hwnd);
+                        let _ = SetForegroundWindow(hwnd);
+                    }
                     window.set_focus();
                 }
                 WebviewEvent::PushJson(json) => {
@@ -542,9 +737,8 @@ fn run_settings_window(shared: Arc<SharedApp>, initial_mode: WindowMode) {
         }
     });
 
-    if let Ok(mut slot) = shared.webview_proxy.lock() {
-        *slot = None;
+    if let Some(dir) = fallback_dir_to_cleanup {
+        let _ = fs::remove_dir_all(dir);
     }
-    shared.settings_hwnd.store(0, Ordering::Release);
-    shared.settings_open.store(false, Ordering::Release);
+    diag::log("settings window closed");
 }

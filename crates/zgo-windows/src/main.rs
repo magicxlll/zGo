@@ -5,6 +5,8 @@ mod autostart;
 #[cfg(windows)]
 mod clipboard;
 #[cfg(windows)]
+mod diag;
+#[cfg(windows)]
 mod focus;
 #[cfg(windows)]
 mod ghost_overlay;
@@ -22,32 +24,349 @@ mod updater;
 mod webview;
 
 #[cfg(windows)]
+struct HandleGuard(windows::Win32::Foundation::HANDLE);
+
+#[cfg(windows)]
+impl Drop for HandleGuard {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = windows::Win32::Foundation::CloseHandle(self.0);
+        }
+    }
+}
+
+#[cfg(windows)]
+fn is_same_executable(pid: u32) -> bool {
+    use crate::state::wide_slice_to_string;
+    use std::{fs, path::Path};
+    use windows::{
+        Win32::System::Threading::{
+            OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+            QueryFullProcessImageNameW,
+        },
+        core::PWSTR,
+    };
+
+    if pid == 0 {
+        return false;
+    }
+    let Ok(cur_exe) = std::env::current_exe() else {
+        return false;
+    };
+    let Ok(proc_handle) = (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) })
+    else {
+        return false;
+    };
+    let _guard = HandleGuard(proc_handle);
+
+    let mut buf = vec![0u16; 1024];
+    let mut len = buf.len() as u32;
+    if unsafe {
+        QueryFullProcessImageNameW(
+            proc_handle,
+            PROCESS_NAME_WIN32,
+            PWSTR(buf.as_mut_ptr()),
+            &mut len,
+        )
+    }
+    .is_err()
+        || len == 0
+    {
+        return false;
+    }
+    let other_path_str = wide_slice_to_string(&buf[..len as usize]);
+    let other_path = Path::new(&other_path_str);
+    let cur_str = cur_exe.display().to_string();
+    if !other_path_str.eq_ignore_ascii_case(&cur_str) {
+        return false;
+    }
+    match (fs::metadata(&cur_exe), fs::metadata(other_path)) {
+        (Ok(a), Ok(b)) => a.len() == b.len() && a.modified().ok() == b.modified().ok(),
+        _ => false,
+    }
+}
+
+#[cfg(windows)]
+fn stop_process(pid: u32, graceful_wait_ms: u32, force_wait_ms: u32) {
+    use windows::Win32::{
+        Foundation::WAIT_OBJECT_0,
+        System::Threading::{
+            OpenProcess, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess,
+            WaitForSingleObject,
+        },
+    };
+
+    if pid == 0 || pid == std::process::id() {
+        return;
+    }
+    let Ok(proc_handle) =
+        (unsafe { OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_TERMINATE, false, pid) })
+    else {
+        diag::log(&format!(
+            "cannot open old process pid={pid} for takeover (may be elevated)"
+        ));
+        return;
+    };
+    let _guard = HandleGuard(proc_handle);
+
+    if graceful_wait_ms > 0 {
+        let wait = unsafe { WaitForSingleObject(proc_handle, graceful_wait_ms) };
+        if wait == WAIT_OBJECT_0 {
+            diag::log(&format!("old process pid={pid} exited gracefully"));
+            return;
+        }
+    }
+
+    diag::log(&format!("force-terminating old process pid={pid}"));
+    unsafe {
+        let _ = TerminateProcess(proc_handle, 0);
+        let _ = WaitForSingleObject(proc_handle, force_wait_ms);
+    }
+}
+
+#[cfg(windows)]
+fn is_zgo_exe_name(lower_name: &str) -> bool {
+    matches!(
+        lower_name,
+        "zgo.exe" | "zgo-x64.exe" | "zgo-arm64.exe" | "zgo-host.exe"
+    ) || (lower_name.ends_with(".exe")
+        && (lower_name.starts_with("zgo-x64")
+            || lower_name.starts_with("zgo-arm64")
+            || lower_name.starts_with("zgo (")))
+}
+
+#[cfg(windows)]
+fn terminate_zombie_zgo_processes() {
+    use crate::state::wide_slice_to_string;
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
+        TH32CS_SNAPPROCESS,
+    };
+
+    let Ok(snap) = (unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }) else {
+        diag::log("CreateToolhelp32Snapshot failed while scanning zombies");
+        return;
+    };
+    let _snap_guard = HandleGuard(snap);
+
+    let mut entry = PROCESSENTRY32W {
+        dwSize: size_of::<PROCESSENTRY32W>() as u32,
+        ..Default::default()
+    };
+    let my_pid = std::process::id();
+
+    if unsafe { Process32FirstW(snap, &mut entry) }.is_err() {
+        return;
+    }
+    loop {
+        let pid = entry.th32ProcessID;
+        if pid != my_pid {
+            let lower_name = wide_slice_to_string(&entry.szExeFile).to_ascii_lowercase();
+            if is_zgo_exe_name(&lower_name) {
+                diag::log(&format!(
+                    "terminating zombie process pid={pid} name={lower_name}"
+                ));
+                stop_process(pid, 0, 1500);
+            }
+        }
+        if unsafe { Process32NextW(snap, &mut entry) }.is_err() {
+            break;
+        }
+    }
+}
+
+#[cfg(windows)]
+fn acquire_single_instance(
+    initial_window: Option<crate::state::WindowMode>,
+    force_replace: bool,
+) -> Option<windows::Win32::Foundation::HANDLE> {
+    use crate::state::{
+        SINGLE_INSTANCE_MUTEX, TRAY_CLASS_NAME, WM_APP_OPEN_ADVANCED, WM_APP_OPEN_SETTINGS,
+        WM_APP_PING, WM_APP_QUIT, WindowMode, ZGO_PING_ACK, to_wide_null,
+    };
+    use std::{thread, time::Duration};
+    use windows::{
+        Win32::{
+            Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, LPARAM, WPARAM},
+            System::Threading::CreateMutexW,
+            UI::WindowsAndMessaging::{
+                ASFW_ANY, AllowSetForegroundWindow, FindWindowW, GetWindowThreadProcessId,
+                PostMessageW, SMTO_ABORTIFHUNG, SMTO_BLOCK, SendMessageTimeoutW,
+            },
+        },
+        core::PCWSTR,
+    };
+
+    let mutex_name = to_wide_null(SINGLE_INSTANCE_MUTEX);
+    let handle = match unsafe { CreateMutexW(None, false, PCWSTR(mutex_name.as_ptr())) } {
+        Ok(h) => h,
+        Err(err) => {
+            diag::log(&format!("CreateMutexW failed: {err}"));
+            diag::show_error_dialog(
+                "zGo — Lỗi khởi chạy",
+                &format!(
+                    "Không thể khởi tạo khóa phiên chạy.\n\nChi tiết: {err}\nNhật ký: {}",
+                    diag::log_path().display()
+                ),
+            );
+            return None;
+        }
+    };
+
+    if unsafe { GetLastError() } != ERROR_ALREADY_EXISTS {
+        return Some(handle);
+    }
+
+    // CRITICAL: close our duplicate handle immediately before stopping/waiting on the old
+    // process, otherwise our own open handle keeps the named mutex alive.
+    unsafe {
+        let _ = CloseHandle(handle);
+    }
+
+    let class_name = to_wide_null(TRAY_CLASS_NAME);
+    if let Ok(hwnd) = unsafe { FindWindowW(PCWSTR(class_name.as_ptr()), None) }
+        && !hwnd.0.is_null()
+    {
+        let mut old_pid: u32 = 0;
+        unsafe {
+            GetWindowThreadProcessId(hwnd, Some(&mut old_pid));
+        }
+
+        let mut ping_res: usize = 0;
+        let ping_ok = unsafe {
+            SendMessageTimeoutW(
+                hwnd,
+                WM_APP_PING,
+                WPARAM(0),
+                LPARAM(0),
+                SMTO_ABORTIFHUNG | SMTO_BLOCK,
+                1500,
+                Some(&mut ping_res),
+            )
+            .0 != 0
+        };
+        let same_exe = is_same_executable(old_pid);
+
+        if ping_ok && ping_res == ZGO_PING_ACK as usize && !force_replace && same_exe {
+            if initial_window.is_none() {
+                diag::log(&format!(
+                    "same instance pid={old_pid} already running; --background exiting"
+                ));
+                return None;
+            }
+            unsafe {
+                if AllowSetForegroundWindow(old_pid).is_err() {
+                    let _ = AllowSetForegroundWindow(ASFW_ANY);
+                }
+            }
+            let target_msg = match initial_window {
+                Some(WindowMode::Advanced) => WM_APP_OPEN_ADVANCED,
+                _ => WM_APP_OPEN_SETTINGS,
+            };
+            let mut handoff_res: usize = 0;
+            let handoff_ok = unsafe {
+                SendMessageTimeoutW(
+                    hwnd,
+                    target_msg,
+                    WPARAM(0),
+                    LPARAM(0),
+                    SMTO_ABORTIFHUNG,
+                    2000,
+                    Some(&mut handoff_res),
+                )
+                .0 != 0
+            };
+            if handoff_ok {
+                diag::log(&format!(
+                    "handed off window request ({target_msg}) to healthy instance pid={old_pid}"
+                ));
+                return None;
+            }
+            diag::log(&format!(
+                "handoff to pid={old_pid} failed; proceeding with takeover"
+            ));
+        }
+
+        diag::log(&format!(
+            "taking over old/other instance pid={old_pid} ping_ok={ping_ok} ping_res=0x{ping_res:x} same_exe={same_exe} force_replace={force_replace}"
+        ));
+        unsafe {
+            let _ = PostMessageW(hwnd, WM_APP_QUIT, WPARAM(0), LPARAM(0));
+        }
+        stop_process(old_pid, 2500, 1000);
+    } else {
+        diag::log("mutex exists but tray window not found; scanning zombie zGo processes");
+        terminate_zombie_zgo_processes();
+    }
+
+    for attempt in 1..=20 {
+        if let Ok(h) = unsafe { CreateMutexW(None, false, PCWSTR(mutex_name.as_ptr())) } {
+            if unsafe { GetLastError() } != ERROR_ALREADY_EXISTS {
+                diag::log(&format!(
+                    "single-instance takeover succeeded on attempt {attempt}"
+                ));
+                return Some(h);
+            }
+            unsafe {
+                let _ = CloseHandle(h);
+            }
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+
+    let log_file = diag::log_path();
+    diag::log("failed to acquire single-instance mutex after 20 retries");
+    diag::show_error_dialog(
+        "zGo — Phiên bản cũ đang chặn khởi chạy",
+        &format!(
+            "Phát hiện một phiên bản zGo cũ đang chạy nền (có thể ở quyền Quản trị viên) và chưa thể tự thay thế.\n\n\
+             Vui lòng mở Task Manager, kết thúc tiến trình `zgo.exe` / `zgo-x64.exe` đang chạy, rồi mở lại zGo.\n\n\
+             Nhật ký chẩn đoán: {}",
+            log_file.display()
+        ),
+    );
+    None
+}
+
+#[cfg(windows)]
 fn run_windows() {
     use std::{
+        env,
         sync::{Arc, atomic::AtomicUsize, mpsc},
         thread,
         time::{SystemTime, UNIX_EPOCH},
     };
 
-    use windows::{
-        Win32::{
-            Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, LPARAM, WPARAM},
-            System::Threading::CreateMutexW,
-            UI::{
-                HiDpi::{
-                    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
-                },
-                WindowsAndMessaging::{FindWindowW, PostMessageW},
-            },
-        },
-        core::PCWSTR,
+    use windows::Win32::{
+        Foundation::CloseHandle,
+        UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
     };
     use zgo_core::{AppConfig, HabitStore};
 
-    use crate::state::{
-        HabitMsg, SINGLE_INSTANCE_MUTEX, SendJob, SharedApp, TRAY_CLASS_NAME, WM_APP_OPEN_SETTINGS,
-        WM_THREAD_QUIT, to_wide_null,
-    };
+    use crate::state::{HabitMsg, SendJob, SharedApp, WM_THREAD_QUIT, WindowMode};
+
+    diag::install_panic_hook();
+
+    let mut initial_window = Some(WindowMode::Compact);
+    let mut force_replace = false;
+    for arg in env::args().skip(1) {
+        match arg.as_str() {
+            "--background" | "--minimized" => initial_window = None,
+            "--advanced" => initial_window = Some(WindowMode::Advanced),
+            "--replace" => force_replace = true,
+            _ => {}
+        }
+    }
+
+    let exe_display = env::current_exe()
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|_| "<unknown>".to_string());
+    diag::log(&format!(
+        "startup version={} pid={} exe={} initial_window={initial_window:?} force_replace={force_replace}",
+        env!("CARGO_PKG_VERSION"),
+        std::process::id(),
+        exe_display
+    ));
 
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -56,22 +375,9 @@ fn run_windows() {
     // Remove any leftover .bak binary from a previous OTA self-update.
     updater::cleanup_old_bak();
 
-    let mutex_name = to_wide_null(SINGLE_INSTANCE_MUTEX);
-    let mutex_handle = unsafe { CreateMutexW(None, false, PCWSTR(mutex_name.as_ptr())) };
-    if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
-        let class_name = to_wide_null(TRAY_CLASS_NAME);
-        if let Ok(hwnd) = unsafe { FindWindowW(PCWSTR(class_name.as_ptr()), None) } {
-            unsafe {
-                let _ = PostMessageW(hwnd, WM_APP_OPEN_SETTINGS, WPARAM(0), LPARAM(0));
-            }
-        }
-        if let Ok(h) = mutex_handle {
-            unsafe {
-                let _ = CloseHandle(h);
-            }
-        }
+    let Some(mutex_handle) = acquire_single_instance(initial_window, force_replace) else {
         return;
-    }
+    };
 
     let config = AppConfig::load();
     let ota_auto_check = config.ota_auto_check;
@@ -175,7 +481,7 @@ fn run_windows() {
         updater::spawn_check_update(Arc::clone(&shared));
     }
 
-    tray::run(Arc::clone(&shared));
+    tray::run(Arc::clone(&shared), initial_window);
 
     ghost_overlay::quit();
     shared.post_hook_thread(WM_THREAD_QUIT);
@@ -201,10 +507,8 @@ fn run_windows() {
         let _ = t.join();
     }
 
-    if let Ok(h) = mutex_handle {
-        unsafe {
-            let _ = CloseHandle(h);
-        }
+    unsafe {
+        let _ = CloseHandle(mutex_handle);
     }
 }
 

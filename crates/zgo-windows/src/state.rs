@@ -41,6 +41,11 @@ pub const WM_APP_CONVERT_CLIPBOARD: u32 = WM_APP + 4;
 pub const WM_APP_QUIT: u32 = WM_APP + 5;
 pub const WM_APP_OPEN_ADVANCED: u32 = WM_APP + 6;
 pub const WM_APP_CHECK_UPDATE: u32 = WM_APP + 7;
+pub const WM_APP_PING: u32 = WM_APP + 8;
+
+/// Distinct non-zero reply returned by `WM_APP_PING` so newer builds can identify
+/// and take over from older or wedged instances that return `0` via `DefWindowProcW`.
+pub const ZGO_PING_ACK: isize = 0x5A47_4F02;
 
 pub const WM_THREAD_REINSTALL_HOOK: u32 = WM_USER + 1;
 pub const WM_THREAD_QUIT: u32 = WM_USER + 2;

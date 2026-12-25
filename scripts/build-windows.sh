@@ -34,9 +34,11 @@ zGo v0.0.1 — Hướng dẫn chạy thử (Portable)
 ==========================================
 
 1. Khởi chạy
-   - Nhấn đúp vào `zgo-x64.exe` (hoặc `zgo-arm64.exe` trên máy Windows ARM64).
+   - Nhấn đúp vào `zgo-x64.exe` (hoặc `zgo-arm64.exe` trên máy Windows ARM64) sẽ mở ngay bảng **Thiết lập nhanh** (380×500) ở giữa màn hình và thêm biểu tượng `V`/`E` vào khay hệ thống.
+   - Nếu trước đó có phiên bản cũ đang chạy nền hoặc bị kẹt, bản mới sẽ tự động thay thế sạch sẽ mà không cần đóng thủ công (trừ khi bản cũ chạy ở quyền Quản trị viên — khi đó zGo sẽ hiện thông báo hướng dẫn).
    - Không cần cài đặt, không bật cửa sổ dòng lệnh đen.
-   - Biểu tượng `V` (Tiếng Việt) hoặc `E` (Tiếng Anh) sẽ xuất hiện ở khay hệ thống (góc dưới bên phải).
+   - Nhật ký khởi chạy & chẩn đoán lỗi (không lưu phím gõ hay nội dung clipboard): `%LOCALAPPDATA%\zGo\zgo.log`.
+   - Tham số dòng lệnh tùy chọn: `--background` (chỉ chạy khay hệ thống), `--advanced` (mở thẳng Thiết lập chuyên sâu), `--replace` (buộc khởi động lại).
 
 2. Giao diện kép (Thiết lập nhanh & chuyên sâu)
    - Click trái (hoặc nhấn đúp) biểu tượng `V`/`E` ở khay hệ thống để mở bảng **Thiết lập nhanh** (380×500).

@@ -13,14 +13,15 @@ use windows::{
                 NIM_MODIFY, NOTIFYICONDATAW, Shell_NotifyIconW,
             },
             WindowsAndMessaging::{
-                AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
-                DestroyWindow, DispatchMessageW, GetCursorPos, GetMessageW, GetSystemMetrics,
-                HICON, IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW, MENU_ITEM_FLAGS, MF_CHECKED,
-                MF_DEFAULT, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, PostMessageW,
-                PostQuitMessage, RegisterClassW, RegisterWindowMessageW, SM_CXSMICON, SM_CYSMICON,
-                SetForegroundWindow, SetMenuDefaultItem, TPM_BOTTOMALIGN, TPM_LEFTALIGN,
-                TrackPopupMenu, TranslateMessage, WM_COMMAND, WM_CONTEXTMENU, WM_DESTROY,
-                WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WNDCLASSW, WS_POPUP,
+                AppendMenuW, ChangeWindowMessageFilterEx, CreatePopupMenu, CreateWindowExW,
+                DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW, GetCursorPos,
+                GetMessageW, GetSystemMetrics, HICON, IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW,
+                MENU_ITEM_FLAGS, MF_CHECKED, MF_DEFAULT, MF_SEPARATOR, MF_STRING, MF_UNCHECKED,
+                MSG, MSGFLT_ALLOW, PostMessageW, PostQuitMessage, RegisterClassW,
+                RegisterWindowMessageW, SM_CXSMICON, SM_CYSMICON, SetForegroundWindow,
+                SetMenuDefaultItem, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TrackPopupMenu,
+                TranslateMessage, WM_COMMAND, WM_CONTEXTMENU, WM_DESTROY, WM_LBUTTONDBLCLK,
+                WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WNDCLASSW, WS_POPUP,
             },
         },
     },
@@ -29,12 +30,13 @@ use windows::{
 use zgo_core::{CaseMode, InputMethod};
 
 use crate::{
-    autostart, clipboard, ghost_overlay,
+    autostart, clipboard, diag, ghost_overlay,
     state::{
         IDI_TRAY_E, IDI_TRAY_V, SharedApp, TRAY_CLASS_NAME, WM_APP_CHECK_UPDATE,
-        WM_APP_CONVERT_CLIPBOARD, WM_APP_OPEN_ADVANCED, WM_APP_OPEN_SETTINGS, WM_APP_QUIT,
-        WM_APP_REFRESH_TRAY, WM_APP_TRAY_CALLBACK, WM_THREAD_QUIT, WM_THREAD_REINSTALL_HOOK,
-        WebviewEvent, WindowMode, input_method_label, to_wide_null,
+        WM_APP_CONVERT_CLIPBOARD, WM_APP_OPEN_ADVANCED, WM_APP_OPEN_SETTINGS, WM_APP_PING,
+        WM_APP_QUIT, WM_APP_REFRESH_TRAY, WM_APP_TRAY_CALLBACK, WM_THREAD_QUIT,
+        WM_THREAD_REINSTALL_HOOK, WebviewEvent, WindowMode, ZGO_PING_ACK, input_method_label,
+        to_wide_null,
     },
     updater, webview,
 };
@@ -124,9 +126,15 @@ fn build_nid(hwnd: HWND, shared: &SharedApp) -> NOTIFYICONDATAW {
 
 fn add_tray_icon(hwnd: HWND, shared: &SharedApp) {
     let nid = build_nid(hwnd, shared);
-    unsafe {
-        let _ = Shell_NotifyIconW(NIM_ADD, &nid);
+    let ok = unsafe { Shell_NotifyIconW(NIM_ADD, &nid) }.as_bool();
+    if ok {
+        diag::log("tray icon added");
+        return;
     }
+    diag::log("Shell_NotifyIconW(NIM_ADD) returned FALSE; retrying once in 200ms");
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let retry_ok = unsafe { Shell_NotifyIconW(NIM_ADD, &nid) }.as_bool();
+    diag::log(&format!("tray icon retry result={retry_ok}"));
 }
 
 fn update_tray_icon(hwnd: HWND, shared: &SharedApp) {
@@ -395,6 +403,7 @@ extern "system" fn tray_wnd_proc(
                 }
                 Some(windows::Win32::Foundation::LRESULT(0))
             }
+            WM_APP_PING => Some(windows::Win32::Foundation::LRESULT(ZGO_PING_ACK)),
             WM_APP_OPEN_SETTINGS => {
                 webview::open_or_focus(Arc::clone(shared), WindowMode::Compact);
                 Some(windows::Win32::Foundation::LRESULT(0))
@@ -449,7 +458,7 @@ extern "system" fn tray_wnd_proc(
     unsafe { DefWindowProcW(hwnd, msg, w_param, l_param) }
 }
 
-pub fn run(shared: Arc<SharedApp>) {
+pub fn run(shared: Arc<SharedApp>, initial_window: Option<WindowMode>) {
     let _ = SHARED.set(Arc::clone(&shared));
 
     let tb_name = to_wide_null("TaskbarCreated");
@@ -485,10 +494,32 @@ pub fn run(shared: Arc<SharedApp>) {
         )
     } {
         Ok(h) => h,
-        Err(_) => return,
+        Err(err) => {
+            diag::log(&format!("tray CreateWindowExW failed: {err}"));
+            diag::show_error_dialog(
+                "zGo — Lỗi khởi tạo cửa sổ hệ thống",
+                &format!(
+                    "Không thể tạo cửa sổ quản lý khay hệ thống.\n\nChi tiết: {err}\nNhật ký: {}",
+                    diag::log_path().display()
+                ),
+            );
+            return;
+        }
     };
 
+    for msg in [
+        WM_APP_PING,
+        WM_APP_OPEN_SETTINGS,
+        WM_APP_OPEN_ADVANCED,
+        WM_APP_QUIT,
+    ] {
+        unsafe {
+            let _ = ChangeWindowMessageFilterEx(hwnd, msg, MSGFLT_ALLOW, None);
+        }
+    }
+
     shared.tray_hwnd.store(hwnd.0 as isize, Ordering::Release);
+    diag::log(&format!("tray window created hwnd=0x{:x}", hwnd.0 as usize));
 
     let icon_v = load_small_icon(IDI_TRAY_V);
     let icon_e = load_small_icon(IDI_TRAY_E);
@@ -497,6 +528,17 @@ pub fn run(shared: Arc<SharedApp>) {
     });
 
     add_tray_icon(hwnd, &shared);
+
+    if let Some(mode) = initial_window {
+        let msg = match mode {
+            WindowMode::Compact => WM_APP_OPEN_SETTINGS,
+            WindowMode::Advanced => WM_APP_OPEN_ADVANCED,
+        };
+        diag::log(&format!("posting initial window open mode={mode:?}"));
+        unsafe {
+            let _ = PostMessageW(hwnd, msg, WPARAM(0), LPARAM(0));
+        }
+    }
 
     let mut msg = MSG::default();
     loop {
