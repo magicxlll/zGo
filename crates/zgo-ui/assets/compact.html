@@ -1,0 +1,1204 @@
+<!doctype html>
+<html lang="vi" data-theme="system">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>zGo</title>
+  <style>
+    /* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5 */
+    /* Compact handheld stationery tool card — 380x500, zero scroll, 100% offline */
+
+    :root {
+      /* Light mode — Warm Bone / Stationery */
+      --bg-canvas: #F7F6F3;
+      --bg-surface: #FFFFFF;
+      --bg-subtle: #EFEDE8;
+      --ink-primary: #161614;
+      --ink-muted: #5F5E58;
+      --border-hairline: #E4E2DA;
+      --border-strong: #CECBC0;
+      --accent: #1B6B5A;
+      --accent-hover: #155648;
+      --accent-soft: #E5F2EE;
+      --accent-ink: #FFFFFF;
+      --danger: #B8322E;
+      --danger-soft: #FBECEB;
+      --warning: #8F5B00;
+      --warning-soft: #FBF3DC;
+      --focus-ring: #1B6B5A;
+      --thumb-bg: #FFFFFF;
+      --thumb-border: rgba(22, 22, 20, 0.14);
+
+      /* Locked offline typography (upright roman display) */
+      --font-display: 'Iowan Old Style', 'Palatino Linotype', 'Georgia', serif;
+      --font-ui: 'Segoe UI Variable Text', 'SF Pro Text', 'Helvetica Neue', system-ui, sans-serif;
+      --font-mono: 'Cascadia Mono', 'SF Mono', 'JetBrains Mono', ui-monospace, monospace;
+
+      /* Spacing (4pt base) */
+      --space-1: 4px;
+      --space-2: 8px;
+      --space-3: 12px;
+      --space-4: 16px;
+
+      /* Radii */
+      --radius-xs: 4px;
+      --radius-sm: 6px;
+      --radius-md: 8px;
+      --radius-pill: 999px;
+
+      /* Motion */
+      --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+      --dur-fast: 110ms;
+      --dur-mid: 170ms;
+
+      color-scheme: light;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        /* Dark mode — Warm Obsidian / Matte Ink */
+        --bg-canvas: #121210;
+        --bg-surface: #1A1A17;
+        --bg-subtle: #23231F;
+        --ink-primary: #F2F1EC;
+        --ink-muted: #A3A198;
+        --border-hairline: #2E2E29;
+        --border-strong: #42423B;
+        --accent: #45B59B;
+        --accent-hover: #58C6AC;
+        --accent-soft: #17302A;
+        --accent-ink: #0D1412;
+        --danger: #E86A66;
+        --danger-soft: #351B1A;
+        --warning: #E5B454;
+        --warning-soft: #332711;
+        --focus-ring: #58C6AC;
+        --thumb-bg: #F2F1EC;
+        --thumb-border: rgba(13, 20, 18, 0.32);
+        color-scheme: dark;
+      }
+    }
+
+    :root[data-theme="dark"] {
+      --bg-canvas: #121210;
+      --bg-surface: #1A1A17;
+      --bg-subtle: #23231F;
+      --ink-primary: #F2F1EC;
+      --ink-muted: #A3A198;
+      --border-hairline: #2E2E29;
+      --border-strong: #42423B;
+      --accent: #45B59B;
+      --accent-hover: #58C6AC;
+      --accent-soft: #17302A;
+      --accent-ink: #0D1412;
+      --danger: #E86A66;
+      --danger-soft: #351B1A;
+      --warning: #E5B454;
+      --warning-soft: #332711;
+      --focus-ring: #58C6AC;
+      --thumb-bg: #F2F1EC;
+      --thumb-border: rgba(13, 20, 18, 0.32);
+      color-scheme: dark;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    [hidden] {
+      display: none !important;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow-x: clip;
+      overflow-y: hidden;
+      background-color: var(--bg-canvas);
+      color: var(--ink-primary);
+      font-family: var(--font-ui);
+      font-size: 13px;
+      line-height: 1.35;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+      user-select: none;
+    }
+
+    button {
+      font-family: var(--font-ui);
+      font-size: inherit;
+      color: inherit;
+      cursor: pointer;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--focus-ring);
+      outline-offset: 2px;
+    }
+
+    .icon {
+      width: 14px;
+      height: 14px;
+      flex: 0 0 14px;
+      stroke: currentColor;
+      stroke-width: 1.75;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      fill: none;
+    }
+
+    /* Fine top lacquer hairline echoing archival paper sheets */
+    .shell {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      width: 100%;
+      height: 100vh;
+      max-height: 500px;
+      padding: 13px 16px 14px;
+      background-color: var(--bg-canvas);
+      border-top: 2px solid var(--accent);
+      overflow: hidden;
+    }
+
+    /* Top bar */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-2);
+      height: 28px;
+      flex: 0 0 auto;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+    }
+
+    .brand-mark {
+      width: 22px;
+      height: 22px;
+      flex: 0 0 22px;
+      display: block;
+    }
+
+    .brand-name {
+      font-family: var(--font-display);
+      font-size: 18px;
+      font-weight: 600;
+      font-style: normal;
+      letter-spacing: -0.02em;
+      line-height: 1;
+      color: var(--ink-primary);
+    }
+
+    .ver-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 6px;
+      background-color: var(--bg-subtle);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-xs);
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--ink-muted);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .ota-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: var(--radius-pill);
+      background-color: var(--accent);
+      flex: 0 0 6px;
+    }
+
+    .theme-seg {
+      display: inline-grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 1px;
+      padding: 2px;
+      background-color: var(--bg-subtle);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-sm);
+      flex: 0 0 auto;
+    }
+
+    .theme-btn {
+      height: 22px;
+      padding: 0 6px;
+      border: 1px solid transparent;
+      border-radius: 4px;
+      background: transparent;
+      color: var(--ink-muted);
+      font-size: 10.5px;
+      font-weight: 500;
+      white-space: nowrap;
+      transition: background-color var(--dur-fast) var(--ease-out),
+                  color var(--dur-fast) var(--ease-out),
+                  border-color var(--dur-fast) var(--ease-out);
+    }
+
+    .theme-btn:hover {
+      color: var(--ink-primary);
+    }
+
+    .theme-btn[aria-pressed="true"] {
+      background-color: var(--bg-surface);
+      color: var(--ink-primary);
+      border-color: var(--border-hairline);
+      font-weight: 600;
+    }
+
+    /* Hero Switch Card */
+    .hero-card {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 13px 14px;
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      flex: 0 0 auto;
+      overflow: hidden;
+      transition: border-color var(--dur-mid) var(--ease-out),
+                  background-color var(--dur-mid) var(--ease-out);
+    }
+
+    .hero-card.is-vi {
+      border-color: var(--accent);
+    }
+
+    /* Whisper-fine geometric syllable orbit ornament */
+    .hero-orbit {
+      position: absolute;
+      right: -18px;
+      top: -22px;
+      width: 112px;
+      height: 112px;
+      color: var(--accent);
+      opacity: 0.08;
+      pointer-events: none;
+    }
+
+    .hero-card:not(.is-vi) .hero-orbit {
+      color: var(--ink-muted);
+      opacity: 0.07;
+    }
+
+    .hero-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+      flex: 1 1 auto;
+      position: relative;
+      z-index: 1;
+    }
+
+    .mode-badge-btn {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 48px;
+      height: 48px;
+      flex: 0 0 48px;
+      padding: 0;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--border-strong);
+      background-color: var(--bg-subtle);
+      color: var(--ink-primary);
+      font-family: var(--font-display);
+      font-size: 22px;
+      font-weight: 600;
+      font-style: normal;
+      line-height: 1;
+      transition: background-color var(--dur-mid) var(--ease-out),
+                  border-color var(--dur-mid) var(--ease-out),
+                  color var(--dur-mid) var(--ease-out),
+                  transform var(--dur-fast) var(--ease-out);
+    }
+
+    .mode-badge-btn::after {
+      content: "";
+      position: absolute;
+      inset: -4px;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--border-hairline);
+      pointer-events: none;
+      transition: border-color var(--dur-mid) var(--ease-out);
+    }
+
+    .hero-card.is-vi .mode-badge-btn {
+      background-color: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-ink);
+    }
+
+    .hero-card.is-vi .mode-badge-btn::after {
+      border-color: var(--accent-soft);
+    }
+
+    .mode-badge-btn:hover {
+      transform: scale(1.03);
+    }
+
+    .mode-badge-btn:active {
+      transform: scale(0.96);
+    }
+
+    .hero-info {
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+
+    .hero-title {
+      font-family: var(--font-display);
+      font-size: 18px;
+      font-weight: 600;
+      font-style: normal;
+      line-height: 1.15;
+      letter-spacing: -0.015em;
+      color: var(--ink-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .hero-meta {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 4px;
+      min-width: 0;
+      flex-wrap: nowrap;
+    }
+
+    .hero-app {
+      font-size: 11.5px;
+      color: var(--ink-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-width: 0;
+    }
+
+    .code-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      height: 18px;
+      padding: 0 6px;
+      border-radius: var(--radius-pill);
+      background-color: var(--accent-soft);
+      border: 1px solid var(--accent);
+      color: var(--accent);
+      font-size: 10px;
+      font-weight: 600;
+      white-space: nowrap;
+      flex: 0 0 auto;
+    }
+
+    .hero-toggle {
+      position: relative;
+      z-index: 1;
+      display: inline-grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 2px;
+      padding: 2px;
+      background-color: var(--bg-subtle);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-sm);
+      flex: 0 0 auto;
+    }
+
+    .hero-seg-btn {
+      width: 30px;
+      height: 28px;
+      padding: 0;
+      border: 1px solid transparent;
+      border-radius: 4px;
+      background: transparent;
+      color: var(--ink-muted);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 700;
+      transition: background-color var(--dur-fast) var(--ease-out),
+                  color var(--dur-fast) var(--ease-out),
+                  border-color var(--dur-fast) var(--ease-out);
+    }
+
+    .hero-seg-btn:hover {
+      color: var(--ink-primary);
+    }
+
+    .hero-seg-btn.vi[aria-pressed="true"] {
+      background-color: var(--accent);
+      color: var(--accent-ink);
+      border-color: var(--accent);
+    }
+
+    .hero-seg-btn.en[aria-pressed="true"] {
+      background-color: var(--bg-surface);
+      color: var(--ink-primary);
+      border-color: var(--border-strong);
+    }
+
+    /* Quick Input Method Selector */
+    .block {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      flex: 0 0 auto;
+    }
+
+    .block-label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 2px;
+      font-size: 10.5px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--ink-muted);
+    }
+
+    .method-seg {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 2px;
+      padding: 3px;
+      background-color: var(--bg-subtle);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-sm);
+    }
+
+    .method-btn {
+      height: 29px;
+      padding: 0 4px;
+      border: 1px solid transparent;
+      border-radius: 4px;
+      background: transparent;
+      color: var(--ink-muted);
+      font-size: 12px;
+      font-weight: 500;
+      white-space: nowrap;
+      transition: background-color var(--dur-fast) var(--ease-out),
+                  color var(--dur-fast) var(--ease-out),
+                  border-color var(--dur-fast) var(--ease-out),
+                  transform var(--dur-fast) var(--ease-out);
+    }
+
+    .method-btn:hover {
+      color: var(--ink-primary);
+    }
+
+    .method-btn:active {
+      transform: translateY(1px);
+    }
+
+    .method-btn[aria-checked="true"] {
+      background-color: var(--bg-surface);
+      border-color: var(--accent);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    /* 4 Essential Hairline Toggles */
+    .card {
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      flex: 0 0 auto;
+    }
+
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      height: 39px;
+      padding: 0 12px;
+      min-width: 0;
+    }
+
+    .row + .row {
+      border-top: 1px solid var(--border-hairline);
+    }
+
+    .row-main {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+      min-width: 0;
+      overflow: hidden;
+    }
+
+    .row-label {
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--ink-primary);
+      white-space: nowrap;
+    }
+
+    .row-hint {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--ink-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .switch {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      width: 34px;
+      height: 20px;
+      padding: 2px;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-pill);
+      background-color: var(--bg-subtle);
+      flex: 0 0 34px;
+      transition: background-color var(--dur-mid) var(--ease-out),
+                  border-color var(--dur-mid) var(--ease-out),
+                  transform var(--dur-fast) var(--ease-out);
+    }
+
+    .switch:hover:not(:disabled) {
+      border-color: var(--ink-muted);
+    }
+
+    .switch:active:not(:disabled) {
+      transform: scale(0.94);
+    }
+
+    .switch[aria-checked="true"] {
+      background-color: var(--accent);
+      border-color: var(--accent);
+    }
+
+    .switch-thumb {
+      width: 14px;
+      height: 14px;
+      border-radius: var(--radius-pill);
+      background-color: var(--thumb-bg);
+      border: 1px solid var(--thumb-border);
+      transform: translateX(0);
+      transition: transform var(--dur-mid) var(--ease-out);
+    }
+
+    .switch[aria-checked="true"] .switch-thumb {
+      transform: translateX(14px);
+      border-color: transparent;
+    }
+
+    /* Quick utility row */
+    .util-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 8px;
+      flex: 0 0 auto;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 32px;
+      padding: 0 10px;
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-sm);
+      background-color: var(--bg-surface);
+      color: var(--ink-primary);
+      font-size: 12px;
+      font-weight: 500;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      transition: background-color var(--dur-fast) var(--ease-out),
+                  border-color var(--dur-fast) var(--ease-out),
+                  color var(--dur-fast) var(--ease-out),
+                  transform var(--dur-fast) var(--ease-out);
+    }
+
+    .btn:hover:not(:disabled):not([data-state="loading"]) {
+      background-color: var(--bg-subtle);
+      border-color: var(--border-strong);
+    }
+
+    .btn:active:not(:disabled):not([data-state="loading"]) {
+      transform: translateY(1px);
+    }
+
+    .btn:disabled {
+      opacity: 0.48;
+      cursor: not-allowed;
+    }
+
+    .btn[data-state="loading"] {
+      pointer-events: none;
+      opacity: 0.85;
+    }
+
+    .btn[data-state="success"] {
+      border-color: var(--accent);
+      background-color: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .btn[data-state="error"] {
+      border-color: var(--danger);
+      background-color: var(--danger-soft);
+      color: var(--danger);
+    }
+
+    .btn[data-state="warning"] {
+      border-color: var(--warning);
+      background-color: var(--warning-soft);
+      color: var(--warning);
+    }
+
+    .spinner {
+      width: 11px;
+      height: 11px;
+      border: 1.75px solid currentColor;
+      border-right-color: transparent;
+      border-radius: var(--radius-pill);
+      animation: spin 680ms linear infinite;
+      flex: 0 0 11px;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    /* Fixed-height inline feedback line (prevents vertical shift/overflow) */
+    .inline-status {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 16px;
+      padding: 0 4px;
+      font-size: 11px;
+      color: var(--ink-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      flex: 0 0 16px;
+      transition: color var(--dur-fast) var(--ease-out);
+    }
+
+    .inline-status.is-success {
+      color: var(--accent);
+    }
+
+    .inline-status.is-warning {
+      color: var(--warning);
+    }
+
+    .inline-status.is-error {
+      color: var(--danger);
+    }
+
+    /* Footer Primary Action */
+    .footer-cta {
+      margin-top: auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      width: 100%;
+      height: 38px;
+      padding: 0 14px;
+      border: 1px solid var(--accent);
+      border-radius: var(--radius-sm);
+      background-color: var(--accent);
+      color: var(--accent-ink);
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: -0.005em;
+      flex: 0 0 38px;
+      transition: background-color var(--dur-fast) var(--ease-out),
+                  border-color var(--dur-fast) var(--ease-out),
+                  transform var(--dur-fast) var(--ease-out);
+    }
+
+    .footer-cta:hover {
+      background-color: var(--accent-hover);
+      border-color: var(--accent-hover);
+    }
+
+    .footer-cta:active {
+      transform: translateY(1px);
+    }
+
+    .footer-cta .arrow {
+      font-family: var(--font-mono);
+      font-weight: 500;
+      transition: transform var(--dur-fast) var(--ease-out);
+    }
+
+    .footer-cta:hover .arrow {
+      transform: translateX(2px);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="shell" aria-label="Thiết lập tinh gọn zGo">
+    <!-- Top Bar -->
+    <header class="topbar">
+      <div class="brand">
+        <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
+          <rect x="2" y="2" width="60" height="60" rx="14" fill="#1B6B5A"/>
+          <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="13.25" fill="none" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="1.5"/>
+          <path d="M35.5 14.5 L42.5 11 L36.8 19.6 L33.2 19.6 Z" fill="#F7F6F3"/>
+          <path d="M19 25 H45 V29.6 L26.9 46.8 H45.5 V52 H18.5 V47.4 L36.6 30.2 H19 Z" fill="#F7F6F3"/>
+        </svg>
+        <span class="brand-name">zGo</span>
+        <span class="ver-wrap">
+          <span id="compact-ver">v0.0.1</span>
+          <span class="ota-dot" id="ota-dot" hidden title="Có bản cập nhật mới" aria-label="Có bản cập nhật mới"></span>
+        </span>
+      </div>
+
+      <div class="theme-seg" role="group" aria-label="Giao diện màu">
+        <button type="button" class="theme-btn" data-theme-choice="system" aria-pressed="true">Máy</button>
+        <button type="button" class="theme-btn" data-theme-choice="light" aria-pressed="false">Sáng</button>
+        <button type="button" class="theme-btn" data-theme-choice="dark" aria-pressed="false">Tối</button>
+      </div>
+    </header>
+
+    <!-- Hero V/E Switch Card -->
+    <section class="hero-card is-vi" id="hero-card" aria-label="Chế độ gõ hiện tại">
+      <svg class="hero-orbit" viewBox="0 0 120 120" fill="none" stroke="currentColor" aria-hidden="true">
+        <circle cx="60" cy="60" r="34" stroke-width="1"/>
+        <circle cx="60" cy="60" r="46" stroke-width="0.75" stroke-dasharray="3 4"/>
+        <path d="M60 10 L66 4 L61.5 14 Z" fill="currentColor" stroke="none"/>
+      </svg>
+
+      <div class="hero-left">
+        <button type="button" class="mode-badge-btn" id="btn-hero-badge" aria-label="Chuyển đổi tiếng Việt hoặc tiếng Anh">V</button>
+        <div class="hero-info">
+          <div class="hero-title" id="hero-title">Tiếng Việt</div>
+          <div class="hero-meta">
+            <span class="hero-app" id="hero-app">Sẵn sàng trên mọi ứng dụng</span>
+            <span class="code-pill" id="code-pill" hidden>Code</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="hero-toggle" role="group" aria-label="Chọn nhanh Việt Anh">
+        <button type="button" class="hero-seg-btn vi" id="btn-vi" aria-pressed="true">V</button>
+        <button type="button" class="hero-seg-btn en" id="btn-en" aria-pressed="false">E</button>
+      </div>
+    </section>
+
+    <!-- Quick Input Method -->
+    <section class="block" aria-label="Kiểu gõ nhanh">
+      <div class="block-label">
+        <span>Kiểu gõ</span>
+        <span id="method-hint" style="font-family: var(--font-mono); letter-spacing: 0; text-transform: none;">Telex</span>
+      </div>
+      <div class="method-seg" role="radiogroup" aria-label="Chọn kiểu gõ nhanh">
+        <button type="button" class="method-btn" role="radio" data-method="telex" aria-checked="true">Telex</button>
+        <button type="button" class="method-btn" role="radio" data-method="vni" aria-checked="false">VNI</button>
+        <button type="button" class="method-btn" role="radio" data-method="simple_telex" aria-checked="false">Simple</button>
+        <button type="button" class="method-btn" role="radio" data-method="viqr" aria-checked="false">VIQR</button>
+      </div>
+    </section>
+
+    <!-- 4 Essential Toggles -->
+    <section class="card" aria-label="Tùy chọn thiết yếu">
+      <div class="row">
+        <div class="row-main">
+          <span class="row-label">Đặt dấu mới</span>
+          <span class="row-hint">hoà, thuý</span>
+        </div>
+        <button type="button" class="switch" role="switch" id="sw-modern-tone" aria-checked="true" aria-label="Đặt dấu mới">
+          <span class="switch-thumb"></span>
+        </button>
+      </div>
+
+      <div class="row">
+        <div class="row-main">
+          <span class="row-label">Khôi phục tiếng Anh</span>
+        </div>
+        <button type="button" class="switch" role="switch" id="sw-auto-restore" aria-checked="true" aria-label="Khôi phục tiếng Anh">
+          <span class="switch-thumb"></span>
+        </button>
+      </div>
+
+      <div class="row">
+        <div class="row-main">
+          <span class="row-label">Tối ưu Terminal &amp; IDE</span>
+        </div>
+        <button type="button" class="switch" role="switch" id="sw-code-mode" aria-checked="true" aria-label="Tối ưu Terminal và IDE">
+          <span class="switch-thumb"></span>
+        </button>
+      </div>
+
+      <div class="row">
+        <div class="row-main">
+          <span class="row-label">Trợ lý gõ thông minh</span>
+        </div>
+        <button type="button" class="switch" role="switch" id="sw-ghost" aria-checked="true" aria-label="Trợ lý gõ thông minh">
+          <span class="switch-thumb"></span>
+        </button>
+      </div>
+    </section>
+
+    <!-- Quick Utility Row -->
+    <div class="util-row">
+      <button type="button" class="btn" id="btn-convert">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="8" y="3" width="8" height="4" rx="1"/>
+          <path d="M16 5h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2"/>
+          <path d="M9 13h6M12 10l3 3-3 3"/>
+        </svg>
+        <span id="btn-convert-text">Chuyển mã</span>
+      </button>
+
+      <button type="button" class="btn" id="btn-check-ota">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
+          <path d="M21 3v6h-6"/>
+        </svg>
+        <span id="btn-ota-text">Kiểm tra cập nhật</span>
+      </button>
+    </div>
+
+    <!-- Reserved inline status line -->
+    <div class="inline-status" id="inline-status" role="status" aria-live="polite">zGo v0.0.1 — Sẵn sàng</div>
+
+    <!-- Footer Primary CTA -->
+    <button type="button" class="footer-cta" id="btn-open-advanced">
+      <span>Thiết lập chuyên sâu</span>
+      <span class="arrow" aria-hidden="true">&rarr;</span>
+    </button>
+  </main>
+
+  <script>
+    (() => {
+      "use strict";
+
+      const hasWinBridge = () =>
+        typeof window.ipc !== "undefined" &&
+        window.ipc !== null &&
+        typeof window.ipc.postMessage === "function";
+
+      const hasWKWebView = () =>
+        typeof window.webkit !== "undefined" &&
+        window.webkit !== null &&
+        window.webkit.messageHandlers &&
+        window.webkit.messageHandlers.zgo &&
+        typeof window.webkit.messageHandlers.zgo.postMessage === "function";
+
+      function post(payload) {
+        if (hasWinBridge()) {
+          window.ipc.postMessage(JSON.stringify(payload));
+          return;
+        }
+        if (hasWKWebView()) {
+          window.webkit.messageHandlers.zgo.postMessage(payload);
+          return;
+        }
+        handleMockCommand(payload);
+      }
+
+      window.__zgoPost = post;
+
+      const DEFAULT_STATE = {
+        vietnamese: true,
+        theme: "system",
+        input_method: "telex",
+        modern_tone_placement: true,
+        auto_restore_english: true,
+        code_mode: true,
+        ghost_enabled: true,
+        ota: {
+          state: "idle",
+          current_version: "0.0.1",
+          latest_version: "",
+          update_available: false,
+          message: "",
+          progress_percent: 0
+        },
+        status: {
+          engine: "zGo Core",
+          version: "0.0.1",
+          hook_active: false,
+          focused_app: "",
+          app_profile: "normal",
+          config_path: "",
+          platform: ""
+        }
+      };
+
+      let state = structuredClone(DEFAULT_STATE);
+      let statusTimer = null;
+
+      const $ = (id) => document.getElementById(id);
+
+      function setInlineStatus(text, level = "") {
+        const el = $("inline-status");
+        if (statusTimer) {
+          window.clearTimeout(statusTimer);
+          statusTimer = null;
+        }
+        el.textContent = text;
+        el.className = level ? `inline-status is-${level}` : "inline-status";
+        if (level) {
+          statusTimer = window.setTimeout(() => {
+            const ver = (state.status && state.status.version) || "0.0.1";
+            el.className = "inline-status";
+            el.textContent = state.ota && state.ota.update_available && state.ota.latest_version
+              ? `Có bản mới v${state.ota.latest_version}`
+              : `zGo v${ver} — Sẵn sàng`;
+          }, 3400);
+        }
+      }
+
+      function handleMockCommand(payload) {
+        if (!payload || !payload.cmd) return;
+        switch (payload.cmd) {
+          case "ready":
+            render();
+            break;
+          case "update_config":
+            Object.assign(state, payload.patch || {});
+            render();
+            break;
+          case "convert_clipboard":
+            window.setTimeout(() => {
+              window.__zgoReceive({
+                type: "convert_result",
+                data: {
+                  ok: true,
+                  status: "warning",
+                  message: "Xem trước trình duyệt: chưa kết nối clipboard."
+                }
+              });
+            }, 260);
+            break;
+          case "check_update":
+            state.ota = { ...state.ota, state: "checking", message: "Đang kiểm tra cập nhật..." };
+            render();
+            window.setTimeout(() => {
+              state.ota = {
+                ...state.ota,
+                state: "up_to_date",
+                current_version: "0.0.1",
+                update_available: false,
+                message: "Bạn đang dùng bản mới nhất (v0.0.1)."
+              };
+              render();
+              setInlineStatus("Đã ở bản mới nhất v0.0.1", "success");
+            }, 420);
+            break;
+          case "open_advanced":
+            setInlineStatus("Đang mở thiết lập chuyên sâu...", "success");
+            break;
+        }
+      }
+
+      window.__zgoReceive = function (msg) {
+        if (!msg || !msg.type) return;
+        if (msg.type === "snapshot" && msg.data) {
+          state = Object.assign(structuredClone(DEFAULT_STATE), msg.data);
+          state.status = Object.assign(structuredClone(DEFAULT_STATE.status), msg.data.status || {});
+          state.ota = Object.assign(structuredClone(DEFAULT_STATE.ota), msg.data.ota || {});
+          render();
+        } else if (msg.type === "convert_result" && msg.data) {
+          const btn = $("btn-convert");
+          const oldSpinner = btn.querySelector(".spinner");
+          if (oldSpinner) oldSpinner.remove();
+          btn.disabled = false;
+          const level = msg.data.status === "warning" || msg.data.warning
+            ? "warning"
+            : msg.data.ok
+              ? "success"
+              : "error";
+          btn.setAttribute("data-state", level);
+          $("btn-convert-text").textContent = level === "success"
+            ? "Hoàn tất"
+            : level === "warning"
+              ? "Xem trước"
+              : "Lỗi";
+          setInlineStatus(msg.data.message || "Đã xử lý clipboard.", level);
+          window.setTimeout(() => {
+            btn.removeAttribute("data-state");
+            $("btn-convert-text").textContent = "Chuyển mã";
+          }, 1900);
+        }
+      };
+
+      function applyTheme(mode) {
+        document.documentElement.dataset.theme =
+          mode === "light" || mode === "dark" ? mode : "system";
+        document.querySelectorAll("[data-theme-choice]").forEach((btn) => {
+          btn.setAttribute("aria-pressed", String(btn.dataset.themeChoice === mode));
+        });
+      }
+
+      function setSwitch(el, checked) {
+        el.setAttribute("aria-checked", String(Boolean(checked)));
+      }
+
+      function renderOta() {
+        const ota = state.ota || {};
+        const btn = $("btn-check-ota");
+        const label = $("btn-ota-text");
+        const dot = $("ota-dot");
+
+        dot.hidden = !ota.update_available;
+        const oldSpinner = btn.querySelector(".spinner");
+        if (oldSpinner) oldSpinner.remove();
+        btn.removeAttribute("data-state");
+        btn.disabled = false;
+
+        if (ota.state === "checking") {
+          btn.setAttribute("data-state", "loading");
+          btn.disabled = true;
+          const sp = document.createElement("span");
+          sp.className = "spinner";
+          sp.setAttribute("aria-hidden", "true");
+          btn.prepend(sp);
+          label.textContent = "Đang kiểm tra...";
+        } else if (ota.update_available && ota.latest_version) {
+          btn.setAttribute("data-state", "success");
+          label.textContent = `Có bản v${ota.latest_version}`;
+        } else if (ota.state === "error") {
+          btn.setAttribute("data-state", "error");
+          label.textContent = "Thử lại cập nhật";
+        } else {
+          label.textContent = "Kiểm tra cập nhật";
+        }
+      }
+
+      function render() {
+        applyTheme(state.theme || "system");
+
+        const st = state.status || {};
+        const ver = st.version || "0.0.1";
+        $("compact-ver").textContent = `v${ver}`;
+
+        // Hero V/E
+        const isVi = Boolean(state.vietnamese);
+        $("hero-card").classList.toggle("is-vi", isVi);
+        $("btn-hero-badge").textContent = isVi ? "V" : "E";
+        $("hero-title").textContent = isVi ? "Tiếng Việt" : "Tiếng Anh";
+        $("btn-vi").setAttribute("aria-pressed", String(isVi));
+        $("btn-en").setAttribute("aria-pressed", String(!isVi));
+
+        $("hero-app").textContent = st.focused_app || "Sẵn sàng trên mọi ứng dụng";
+        $("code-pill").hidden = st.app_profile !== "code_terminal";
+
+        // Input method
+        const method = state.input_method || "telex";
+        const METHOD_LABEL = { telex: "Telex", vni: "VNI", simple_telex: "Simple", telex_w: "Telex W", viqr: "VIQR" };
+        $("method-hint").textContent = METHOD_LABEL[method] || method;
+        document.querySelectorAll(".method-btn").forEach((b) => {
+          b.setAttribute("aria-checked", String(b.dataset.method === method));
+        });
+
+        // 4 Essential switches
+        setSwitch($("sw-modern-tone"), state.modern_tone_placement);
+        setSwitch($("sw-auto-restore"), state.auto_restore_english);
+        setSwitch($("sw-code-mode"), state.code_mode);
+        setSwitch($("sw-ghost"), state.ghost_enabled);
+
+        renderOta();
+      }
+
+      function patchConfig(patch) {
+        Object.assign(state, patch);
+        post({ cmd: "update_config", patch });
+        render();
+      }
+
+      // Wire events
+      document.querySelectorAll("[data-theme-choice]").forEach((btn) => {
+        btn.addEventListener("click", () => patchConfig({ theme: btn.dataset.themeChoice }));
+      });
+
+      $("btn-hero-badge").addEventListener("click", () => patchConfig({ vietnamese: !state.vietnamese }));
+      $("btn-vi").addEventListener("click", () => patchConfig({ vietnamese: true }));
+      $("btn-en").addEventListener("click", () => patchConfig({ vietnamese: false }));
+
+      document.querySelectorAll(".method-btn").forEach((btn) => {
+        btn.addEventListener("click", () => patchConfig({ input_method: btn.dataset.method }));
+      });
+
+      [
+        ["sw-modern-tone", "modern_tone_placement"],
+        ["sw-auto-restore", "auto_restore_english"],
+        ["sw-code-mode", "code_mode"],
+        ["sw-ghost", "ghost_enabled"]
+      ].forEach(([id, key]) => {
+        $(id).addEventListener("click", () => patchConfig({ [key]: !state[key] }));
+      });
+
+      $("btn-convert").addEventListener("click", () => {
+        const btn = $("btn-convert");
+        btn.setAttribute("data-state", "loading");
+        btn.disabled = true;
+        const sp = document.createElement("span");
+        sp.className = "spinner";
+        sp.setAttribute("aria-hidden", "true");
+        btn.prepend(sp);
+        $("btn-convert-text").textContent = "Đang chuyển...";
+        post({
+          cmd: "convert_clipboard",
+          from: "tcvn3",
+          to: "unicode",
+          case_mode: "keep",
+          strip_diacritics: false
+        });
+      });
+
+      $("btn-check-ota").addEventListener("click", () => {
+        if (state.ota && state.ota.update_available) {
+          post({ cmd: "open_advanced" });
+          return;
+        }
+        state.ota = { ...(state.ota || {}), state: "checking" };
+        renderOta();
+        setInlineStatus("Đang kiểm tra bản cập nhật mới...");
+        post({ cmd: "check_update" });
+      });
+
+      $("btn-open-advanced").addEventListener("click", () => {
+        post({ cmd: "open_advanced" });
+      });
+
+      // Boot
+      render();
+      post({ cmd: "ready" });
+    })();
+  </script>
+</body>
+</html>

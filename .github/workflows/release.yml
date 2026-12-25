@@ -1,4 +1,4 @@
-name: zGo v2 Release
+name: zGo Release
 
 on:
   push:
@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version without v prefix (e.g. 2.0.0)'
+        description: 'Release version without v prefix (e.g. 0.0.1)'
         required: false
-        default: '2.0.0'
+        default: '0.0.1'
 
 permissions:
   contents: write

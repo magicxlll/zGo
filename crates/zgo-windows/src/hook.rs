@@ -1,6 +1,9 @@
-use std::sync::{
-    Arc, OnceLock,
-    atomic::{AtomicBool, Ordering},
+use std::{
+    sync::{
+        Arc, OnceLock,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 use windows::Win32::{
@@ -19,18 +22,21 @@ use windows::Win32::{
             VK_TAB, VK_UP,
         },
         WindowsAndMessaging::{
-            CallNextHookEx, DispatchMessageW, GetMessageW, HHOOK, KBDLLHOOKSTRUCT, LLKHF_INJECTED,
-            MSG, PM_NOREMOVE, PeekMessageW, SetWindowsHookExW, TranslateMessage,
+            CallNextHookEx, DispatchMessageW, GetMessageW, HHOOK, KBDLLHOOKSTRUCT, LLKHF_EXTENDED,
+            LLKHF_INJECTED, MSG, PM_NOREMOVE, PeekMessageW, SetWindowsHookExW, TranslateMessage,
             UnhookWindowsHookEx, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN,
             WM_MBUTTONDOWN, WM_RBUTTONDOWN, WM_SYSKEYDOWN, WM_SYSKEYUP,
         },
     },
 };
-use zgo_core::{SessionAction, SessionKey, ToggleHotkey};
+use zgo_core::{AppProfile, BackspaceAction, SessionAction, SessionKey, SmartEnterResult};
 
-use crate::state::{
-    SendJob, SharedApp, WM_APP_CONVERT_CLIPBOARD, WM_THREAD_QUIT, WM_THREAD_REINSTALL_HOOK,
-    ZGO_INJECTED_TAG,
+use crate::{
+    ghost_overlay,
+    state::{
+        SendJob, SharedApp, WM_APP_CONVERT_CLIPBOARD, WM_THREAD_QUIT, WM_THREAD_REINSTALL_HOOK,
+        ZGO_INJECTED_TAG, u8_to_app_profile,
+    },
 };
 
 static SHARED: OnceLock<Arc<SharedApp>> = OnceLock::new();
@@ -47,6 +53,16 @@ static WIN_RIGHT: AtomicBool = AtomicBool::new(false);
 static CHORD_CTRL_SHIFT_ARMED: AtomicBool = AtomicBool::new(false);
 static CHORD_ALT_SHIFT_ARMED: AtomicBool = AtomicBool::new(false);
 static CHORD_TAINTED: AtomicBool = AtomicBool::new(false);
+static PREV_BS_DOWN: AtomicBool = AtomicBool::new(false);
+
+/// 256-bit table matching consumed WM_KEYDOWN events to their WM_KEYUP events so no stray
+/// keyup leaks into the target application.
+static CONSUMED_VKS: [AtomicU64; 4] = [
+    AtomicU64::new(0),
+    AtomicU64::new(0),
+    AtomicU64::new(0),
+    AtomicU64::new(0),
+];
 
 pub fn set_shared(shared: Arc<SharedApp>) {
     let _ = SHARED.set(shared);
@@ -72,6 +88,40 @@ pub fn is_win_down() -> bool {
     WIN_LEFT.load(Ordering::Relaxed) || WIN_RIGHT.load(Ordering::Relaxed)
 }
 
+#[inline]
+fn mark_vk_consumed(vk: u16) {
+    if vk < 256 {
+        let idx = (vk as usize) >> 6;
+        let bit = 1u64 << (vk & 63);
+        CONSUMED_VKS[idx].fetch_or(bit, Ordering::Relaxed);
+    }
+}
+
+#[inline]
+fn take_vk_consumed(vk: u16) -> bool {
+    if vk < 256 {
+        let idx = (vk as usize) >> 6;
+        let bit = 1u64 << (vk & 63);
+        (CONSUMED_VKS[idx].fetch_and(!bit, Ordering::Relaxed) & bit) != 0
+    } else {
+        false
+    }
+}
+
+#[inline]
+fn consume_key(vk: u16) -> Option<LRESULT> {
+    mark_vk_consumed(vk);
+    Some(LRESULT(1))
+}
+
+#[inline]
+fn now_unix_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
 fn update_heartbeat(shared: &SharedApp) {
     let now = unsafe { GetTickCount64() };
     shared.hook_heartbeat_ms.store(now, Ordering::Relaxed);
@@ -89,6 +139,10 @@ fn reset_modifiers() {
     CHORD_CTRL_SHIFT_ARMED.store(false, Ordering::Relaxed);
     CHORD_ALT_SHIFT_ARMED.store(false, Ordering::Relaxed);
     CHORD_TAINTED.store(false, Ordering::Relaxed);
+    PREV_BS_DOWN.store(false, Ordering::Relaxed);
+    for slot in &CONSUMED_VKS {
+        slot.store(0, Ordering::Relaxed);
+    }
 }
 
 fn is_modifier_vk(vk: u16) -> bool {
@@ -109,24 +163,18 @@ fn is_modifier_vk(vk: u16) -> bool {
 }
 
 fn track_modifier(vk: u16, is_down: bool) -> bool {
-    if vk == VK_LCONTROL.0 {
+    if vk == VK_LCONTROL.0 || vk == VK_CONTROL.0 {
         CTRL_LEFT.store(is_down, Ordering::Relaxed);
     } else if vk == VK_RCONTROL.0 {
         CTRL_RIGHT.store(is_down, Ordering::Relaxed);
-    } else if vk == VK_CONTROL.0 {
-        CTRL_LEFT.store(is_down, Ordering::Relaxed);
-    } else if vk == VK_LMENU.0 {
+    } else if vk == VK_LMENU.0 || vk == VK_MENU.0 {
         ALT_LEFT.store(is_down, Ordering::Relaxed);
     } else if vk == VK_RMENU.0 {
         ALT_RIGHT.store(is_down, Ordering::Relaxed);
-    } else if vk == VK_MENU.0 {
-        ALT_LEFT.store(is_down, Ordering::Relaxed);
-    } else if vk == VK_LSHIFT.0 {
+    } else if vk == VK_LSHIFT.0 || vk == VK_SHIFT.0 {
         SHIFT_LEFT.store(is_down, Ordering::Relaxed);
     } else if vk == VK_RSHIFT.0 {
         SHIFT_RIGHT.store(is_down, Ordering::Relaxed);
-    } else if vk == VK_SHIFT.0 {
-        SHIFT_LEFT.store(is_down, Ordering::Relaxed);
     } else if vk == VK_LWIN.0 {
         WIN_LEFT.store(is_down, Ordering::Relaxed);
     } else if vk == VK_RWIN.0 {
@@ -157,14 +205,28 @@ fn track_modifier(vk: u16, is_down: bool) -> bool {
     true
 }
 
-fn check_tap_release_toggle(shared: &SharedApp) {
-    let ctrl = is_ctrl_down();
-    let alt = is_alt_down();
-    let shift = is_shift_down();
-    let win = is_win_down();
+fn toggle_enabled_try_lock(shared: &SharedApp) {
+    let next = !shared.vn_enabled.load(Ordering::Acquire);
+    shared.vn_enabled.store(next, Ordering::Release);
+    shared.clear_active_ghost();
+    ghost_overlay::hide();
 
-    // Only fire when the entire chord has been released cleanly.
-    if ctrl || alt || shift || win {
+    if let Ok(mut session) = shared.session.try_lock() {
+        session.set_enabled(next);
+        session.reset();
+    }
+    if let Ok(mut state) = shared.engine.try_lock() {
+        state.config.enabled = next;
+        let app_name = state.active_app.name.clone();
+        if state.config.smart_switch && !app_name.is_empty() && !state.active_app.excluded {
+            state.config.app_lang_memory.insert(app_name, next);
+        }
+    }
+    shared.notify_state_changed();
+}
+
+fn check_tap_release_toggle(shared: &SharedApp) {
+    if is_ctrl_down() || is_alt_down() || is_shift_down() || is_win_down() {
         return;
     }
 
@@ -175,46 +237,27 @@ fn check_tap_release_toggle(shared: &SharedApp) {
         return;
     }
 
-    let Ok(mut state) = shared.engine.lock() else {
-        return;
-    };
-    let should_toggle = match state.config.toggle_hotkey {
-        ToggleHotkey::CtrlShift => cs_armed,
-        ToggleHotkey::AltShift => as_armed,
-        ToggleHotkey::AltZ => false,
-    };
+    let kind = shared.toggle_hotkey_kind.load(Ordering::Acquire);
+    let should_toggle = (kind == 0 && cs_armed) || (kind == 2 && as_armed);
     if should_toggle {
-        let next = !state.session.is_enabled();
-        state.session.set_enabled(next);
-        state.config.enabled = next;
-        state.session.reset();
-        let app_name = state.active_app.name.clone();
-        if state.config.smart_switch && !app_name.is_empty() && !state.active_app.excluded {
-            state.config.app_lang_memory.insert(app_name, next);
-        }
-        drop(state);
-        shared.notify_state_changed();
+        toggle_enabled_try_lock(shared);
     }
-}
-
-fn toggle_enabled_try_lock(shared: &SharedApp) {
-    let Ok(mut state) = shared.engine.try_lock() else {
-        return;
-    };
-    let next = !state.session.is_enabled();
-    state.session.set_enabled(next);
-    state.config.enabled = next;
-    state.session.reset();
-    let app_name = state.active_app.name.clone();
-    if state.config.smart_switch && !app_name.is_empty() && !state.active_app.excluded {
-        state.config.app_lang_memory.insert(app_name, next);
-    }
-    drop(state);
-    shared.notify_state_changed();
 }
 
 fn is_caps_lock_on() -> bool {
     (unsafe { GetKeyState(VK_CAPITAL.0 as i32) } & 0x0001) != 0
+}
+
+fn is_nav_or_clear_vk(vk: u16) -> bool {
+    vk == VK_ESCAPE.0
+        || vk == VK_LEFT.0
+        || vk == VK_RIGHT.0
+        || vk == VK_UP.0
+        || vk == VK_DOWN.0
+        || vk == VK_HOME.0
+        || vk == VK_END.0
+        || vk == VK_PRIOR.0
+        || vk == VK_NEXT.0
 }
 
 fn translate_vk(vk: u16, shift: bool, caps: bool) -> Option<SessionKey> {
@@ -276,6 +319,62 @@ fn translate_vk(vk: u16, shift: bool, caps: bool) -> Option<SessionKey> {
     }
 }
 
+fn replace_job(
+    shared: &SharedApp,
+    backspaces: usize,
+    text: String,
+    profile: AppProfile,
+) -> SendJob {
+    let is_terminal = profile == AppProfile::CodeTerminal;
+    let use_shift_left = if is_terminal {
+        false
+    } else {
+        shared.active_use_shift_left.load(Ordering::Relaxed)
+    };
+    let pace_ms = if is_terminal {
+        shared.terminal_pace_ms.load(Ordering::Relaxed)
+    } else {
+        0
+    };
+    SendJob::Replace {
+        backspaces,
+        text,
+        use_shift_left,
+        pace_ms,
+    }
+}
+
+fn hide_ghost(shared: &SharedApp) {
+    if shared.has_active_ghost.load(Ordering::Acquire) {
+        shared.clear_active_ghost();
+        ghost_overlay::hide();
+    }
+}
+
+fn update_ghost_prediction(shared: &SharedApp, line: &str) {
+    if !shared.ghost_enabled.load(Ordering::Relaxed) {
+        hide_ghost(shared);
+        return;
+    }
+    let now = now_unix_ms();
+    let suggestion = shared
+        .habits
+        .try_lock()
+        .ok()
+        .and_then(|habits| habits.predict(line, now));
+    match suggestion {
+        Some(s) if !s.suffix.is_empty() => {
+            let dark = shared.dark_mode_active.load(Ordering::Relaxed);
+            let display = s.suffix.clone();
+            shared.set_active_ghost(Some(s));
+            ghost_overlay::show(display, dark);
+        }
+        _ => {
+            hide_ghost(shared);
+        }
+    }
+}
+
 fn handle_keyboard(n_code: i32, w_param: WPARAM, l_param: LPARAM) -> Option<LRESULT> {
     if n_code < 0 {
         return None;
@@ -302,6 +401,7 @@ fn handle_keyboard(n_code: i32, w_param: WPARAM, l_param: LPARAM) -> Option<LRES
     }
 
     let vk = kbd.vkCode as u16;
+    let extended = (kbd.flags.0 & LLKHF_EXTENDED.0) != 0;
 
     if is_modifier_vk(vk) {
         track_modifier(vk, is_down);
@@ -312,11 +412,24 @@ fn handle_keyboard(n_code: i32, w_param: WPARAM, l_param: LPARAM) -> Option<LRES
     }
 
     if is_up {
+        if vk == VK_BACK.0 {
+            PREV_BS_DOWN.store(false, Ordering::Relaxed);
+        }
+        if take_vk_consumed(vk) {
+            return Some(LRESULT(1));
+        }
         return None;
     }
 
     // Any non-modifier keydown taints tap-release modifier chords.
     CHORD_TAINTED.store(true, Ordering::Relaxed);
+    let is_bs_key = vk == VK_BACK.0;
+    let is_bs_repeat = if is_bs_key {
+        PREV_BS_DOWN.swap(true, Ordering::Relaxed)
+    } else {
+        PREV_BS_DOWN.store(false, Ordering::Relaxed);
+        false
+    };
 
     let ctrl = is_ctrl_down();
     let alt = is_alt_down();
@@ -325,17 +438,17 @@ fn handle_keyboard(n_code: i32, w_param: WPARAM, l_param: LPARAM) -> Option<LRES
 
     // Quick hotkey: Ctrl+Shift+R — rescue last word.
     if ctrl && shift && !alt && !win && vk == b'R' as u16 {
-        let Ok(mut state) = shared.engine.try_lock() else {
+        hide_ghost(shared);
+        let profile = u8_to_app_profile(shared.active_profile.load(Ordering::Relaxed));
+        let Ok(mut session) = shared.session.try_lock() else {
             return None;
         };
-        let use_shift_left = state.active_app.use_shift_left;
-        if let SessionAction::Replace { backspaces, text } = state.session.rescue_last_word() {
-            let _ = shared.sender_tx.try_send(SendJob {
-                backspaces,
-                text,
-                use_shift_left,
-            });
-            return Some(LRESULT(1));
+        if let SessionAction::Replace { backspaces, text } = session.rescue_last_word() {
+            drop(session);
+            let job = replace_job(shared, backspaces, text, profile);
+            if shared.enqueue_send(job) {
+                return consume_key(vk);
+            }
         }
         return None;
     }
@@ -343,56 +456,176 @@ fn handle_keyboard(n_code: i32, w_param: WPARAM, l_param: LPARAM) -> Option<LRES
     // Quick hotkey: Ctrl+Shift+F6 — convert clipboard now.
     if ctrl && shift && !alt && !win && vk == VK_F6.0 {
         shared.post_tray(WM_APP_CONVERT_CLIPBOARD);
-        return Some(LRESULT(1));
+        return consume_key(vk);
     }
 
     // Toggle hotkey: Alt+Z.
-    if alt && !ctrl && !shift && !win && vk == b'Z' as u16 {
-        let is_alt_z = shared
-            .engine
-            .try_lock()
-            .is_ok_and(|s| s.config.toggle_hotkey == ToggleHotkey::AltZ);
-        if is_alt_z {
-            toggle_enabled_try_lock(shared);
-            return Some(LRESULT(1));
-        }
+    if alt
+        && !ctrl
+        && !shift
+        && !win
+        && vk == b'Z' as u16
+        && shared.toggle_hotkey_kind.load(Ordering::Acquire) == 1
+    {
+        toggle_enabled_try_lock(shared);
+        return consume_key(vk);
     }
 
-    // Any system shortcut modifier held: reset typing buffer and pass through.
+    // Any system shortcut modifier held: hide ghost, reset typing buffer, and pass through.
     if ctrl || alt || win {
-        if let Ok(mut state) = shared.engine.try_lock() {
-            state.session.reset();
+        hide_ghost(shared);
+        if let Ok(mut session) = shared.session.try_lock() {
+            session.reset();
         }
         return None;
+    }
+
+    // Lock-free excluded check before touching session mutex.
+    if shared.active_excluded.load(Ordering::Relaxed) {
+        hide_ghost(shared);
+        return None;
+    }
+
+    let profile = u8_to_app_profile(shared.active_profile.load(Ordering::Relaxed));
+
+    // Dismiss active ghost immediately on Esc or navigation arrows.
+    if is_nav_or_clear_vk(vk) {
+        hide_ghost(shared);
     }
 
     let key = translate_vk(vk, shift, is_caps_lock_on())?;
 
-    // CRITICAL: never block the low-level keyboard hook. If the mutex is contended, pass through.
-    let Ok(mut state) = shared.engine.try_lock() else {
+    // CRITICAL: never block the low-level keyboard hook. If the session mutex is contended, pass through.
+    let Ok(mut session) = shared.session.try_lock() else {
         return None;
     };
-    if state.active_app.excluded {
+
+    // Ghost Inline accept on Tab when a suggestion is active.
+    if vk == VK_TAB.0
+        && !shift
+        && shared.has_active_ghost.load(Ordering::Acquire)
+        && let Some(ghost) = shared.take_active_ghost()
+    {
+        ghost_overlay::hide();
+        if let SessionAction::Replace { backspaces, text } = session.accept_ghost(&ghost) {
+            drop(session);
+            let job = replace_job(shared, backspaces, text, profile);
+            if shared.enqueue_send(job) {
+                return consume_key(vk);
+            }
+        }
         return None;
     }
-    let use_shift_left = state.active_app.use_shift_left;
-    let action = state.session.process_key(key);
-    drop(state);
 
+    // Accelerated Backspace when holding Backspace without modifiers.
+    if is_bs_key && !shift {
+        hide_ghost(shared);
+        let accel_action = if shared.accel_backspace_enabled.load(Ordering::Relaxed) {
+            session.accelerated_backspace(now_unix_ms(), is_bs_repeat)
+        } else {
+            BackspaceAction::Normal
+        };
+
+        match accel_action {
+            BackspaceAction::Normal => {}
+            BackspaceAction::DeleteChars { count } => {
+                session.reset();
+                drop(session);
+                let job = replace_job(shared, count, String::new(), profile);
+                if shared.enqueue_send(job) {
+                    return consume_key(vk);
+                }
+                return None;
+            }
+            BackspaceAction::DeleteWordFallback => {
+                session.reset();
+                drop(session);
+                if shared.enqueue_send(SendJob::DeleteWord) {
+                    return consume_key(vk);
+                }
+                return None;
+            }
+        }
+    }
+
+    // Smart Enter & auto-learn completed line.
+    if vk == VK_RETURN.0 && !shift {
+        hide_ghost(shared);
+        let smart_enter_action = if shared.smart_enter_enabled.load(Ordering::Relaxed)
+            && matches!(profile, AppProfile::Normal | AppProfile::BrowserOmnibox)
+        {
+            session.smart_enter()
+        } else {
+            SmartEnterResult::None
+        };
+
+        let action = session.process_key(SessionKey::Enter);
+        let completed = session.take_completed_line();
+        drop(session);
+
+        if shared.auto_learn_enabled.load(Ordering::Relaxed)
+            && let Some(line) = completed
+        {
+            shared.queue_learn_line(line);
+        }
+
+        if let SmartEnterResult::Replace { backspaces, text } = smart_enter_action {
+            let job = replace_job(shared, backspaces, text, profile);
+            if shared.enqueue_send(job) {
+                return consume_key(vk);
+            }
+            return None;
+        }
+
+        return dispatch_action(shared, vk, extended, shift, profile, action);
+    }
+
+    let action = session.process_key(key);
+    let line_after = if matches!(key, SessionKey::Char(_) | SessionKey::Space) {
+        Some(session.current_line().to_string())
+    } else {
+        None
+    };
+    drop(session);
+
+    if let Some(line) = line_after {
+        update_ghost_prediction(shared, &line);
+    } else if !matches!(key, SessionKey::Tab) {
+        hide_ghost(shared);
+    }
+
+    dispatch_action(shared, vk, extended, shift, profile, action)
+}
+
+fn dispatch_action(
+    shared: &SharedApp,
+    vk: u16,
+    extended: bool,
+    shift: bool,
+    profile: AppProfile,
+    action: SessionAction,
+) -> Option<LRESULT> {
     match action {
-        SessionAction::PassThrough => None,
-        SessionAction::Consume => Some(LRESULT(1)),
+        SessionAction::PassThrough => {
+            // Preserve strict FIFO ordering: never let a PassThrough overtake an in-flight SendJob.
+            if shared.pending_jobs.load(Ordering::Acquire) > 0 {
+                let job = SendJob::PassVk {
+                    vk,
+                    extended,
+                    shift,
+                    ctrl: false,
+                };
+                if shared.enqueue_send(job) {
+                    return consume_key(vk);
+                }
+            }
+            None
+        }
+        SessionAction::Consume => consume_key(vk),
         SessionAction::Replace { backspaces, text } => {
-            if shared
-                .sender_tx
-                .try_send(SendJob {
-                    backspaces,
-                    text,
-                    use_shift_left,
-                })
-                .is_ok()
-            {
-                Some(LRESULT(1))
+            let job = replace_job(shared, backspaces, text, profile);
+            if shared.enqueue_send(job) {
+                consume_key(vk)
             } else {
                 None
             }
@@ -422,8 +655,9 @@ extern "system" fn low_level_mouse_proc(n_code: i32, w_param: WPARAM, l_param: L
             && let Some(shared) = SHARED.get()
         {
             update_heartbeat(shared);
-            if let Ok(mut state) = shared.engine.try_lock() {
-                state.session.reset();
+            hide_ghost(shared);
+            if let Ok(mut session) = shared.session.try_lock() {
+                session.reset();
             }
         }
     });
@@ -466,9 +700,7 @@ pub fn run_hook_loop(shared: Arc<SharedApp>) {
     let active = kbd_hook.is_some();
     shared.hook_active.store(active, Ordering::Release);
     if !active {
-        shared.set_last_error(Some(
-            "Không thể cài đặt hook bàn phím hệ thống.".to_string(),
-        ));
+        shared.set_last_error(Some("Không thể cài đặt bộ bắt phím hệ thống.".to_string()));
     } else {
         update_heartbeat(&shared);
         shared.notify_state_changed();
@@ -493,8 +725,7 @@ pub fn run_hook_loop(shared: Arc<SharedApp>) {
                     update_heartbeat(&shared);
                     shared.set_last_error(None);
                 } else {
-                    shared
-                        .set_last_error(Some("Khởi động lại hook bàn phím thất bại.".to_string()));
+                    shared.set_last_error(Some("Làm mới bộ bắt phím thất bại.".to_string()));
                 }
             }
             WM_THREAD_QUIT => break,

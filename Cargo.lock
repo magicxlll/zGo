@@ -2855,17 +2855,18 @@ dependencies = [
 
 [[package]]
 name = "zgo-core"
-version = "2.0.0"
+version = "0.0.1"
 dependencies = [
  "ngosen-bamboo",
  "serde",
  "serde_json",
+ "sha2",
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "zgo-ffi"
-version = "2.0.0"
+version = "0.0.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -2874,7 +2875,7 @@ dependencies = [
 
 [[package]]
 name = "zgo-ui"
-version = "2.0.0"
+version = "0.0.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -2882,7 +2883,7 @@ dependencies = [
 
 [[package]]
 name = "zgo-windows"
-version = "2.0.0"
+version = "0.0.1"
 dependencies = [
  "serde",
  "serde_json",

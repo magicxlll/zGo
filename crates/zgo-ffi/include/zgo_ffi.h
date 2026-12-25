@@ -11,6 +11,9 @@ extern "C" {
 /** Opaque handle owning a zGo typing session. */
 typedef struct ZgoSession ZgoSession;
 
+/** Opaque handle owning a zGo local habit & dictionary prediction store. */
+typedef struct ZgoHabits ZgoHabits;
+
 /**
  * Key kinds accepted by `zgo_session_process_key_json`:
  *   0 = Char (uses `codepoint` as a Unicode scalar value)
@@ -29,6 +32,18 @@ enum ZgoKeyKind {
     ZGO_KEY_TAB = 4,
     ZGO_KEY_ESCAPE = 5,
     ZGO_KEY_BOUNDARY = 6
+};
+
+/**
+ * Application profile kinds accepted by `zgo_session_set_profile`:
+ *   0 = Normal
+ *   1 = BrowserOmnibox
+ *   2 = CodeTerminal
+ */
+enum ZgoAppProfile {
+    ZGO_PROFILE_NORMAL = 0,
+    ZGO_PROFILE_BROWSER_OMNIBOX = 1,
+    ZGO_PROFILE_CODE_TERMINAL = 2
 };
 
 /**
@@ -54,8 +69,52 @@ void zgo_session_set_enabled(ZgoSession* session, bool enabled);
 /** Returns whether Vietnamese composition is currently enabled. Returns false on NULL. */
 bool zgo_session_is_enabled(const ZgoSession* session);
 
-/** Clears the session's active typing buffer. Safe on NULL. */
+/**
+ * Sets the active application profile for `session`
+ * (`0=Normal`, `1=BrowserOmnibox`, `2=CodeTerminal`). Safe on NULL.
+ */
+void zgo_session_set_profile(ZgoSession* session, uint32_t profile);
+
+/** Clears the session's active typing buffer and shadow line. Safe on NULL. */
 void zgo_session_reset(ZgoSession* session);
+
+/**
+ * Returns the shadow buffer text accumulated on the current line before the caret.
+ * Returns NULL on NULL session or panic.
+ * Free with `zgo_string_free`.
+ */
+char* zgo_session_current_line(const ZgoSession* session);
+
+/**
+ * Computes a Smart Enter JSON result (`{"kind":"none"}` or
+ * `{"kind":"replace","backspaces":N,"text":"..."}`) for the session's current shadow line.
+ * Returns NULL on NULL session or panic.
+ * Free with `zgo_string_free`.
+ */
+char* zgo_session_smart_enter_json(const ZgoSession* session);
+
+/**
+ * Computes an accelerated Backspace JSON action (`{"kind":"normal"}`,
+ * `{"kind":"delete_chars","count":N}`, or `{"kind":"delete_word_fallback"}`).
+ * Returns NULL on NULL session or panic.
+ * Free with `zgo_string_free`.
+ */
+char* zgo_session_backspace_accel_json(ZgoSession* session, uint64_t now_ms, bool is_repeat);
+
+/**
+ * Applies a JSON `GhostSuggestion` (`{"suffix":"...","replace_len":N,"replacement":"..."}`)
+ * to `session` and returns the resulting JSON `SessionAction`.
+ * Returns NULL on NULL pointers, invalid JSON, or panic.
+ * Free with `zgo_string_free`.
+ */
+char* zgo_session_accept_ghost_json(ZgoSession* session, const char* suggestion_json);
+
+/**
+ * Takes the most recently completed line captured on Enter (if non-empty and non-sensitive).
+ * Returns NULL if no line is pending, on NULL session, or on panic.
+ * Free with `zgo_string_free`.
+ */
+char* zgo_session_take_completed_line(ZgoSession* session);
 
 /**
  * Processes a keystroke and returns a heap-allocated JSON string describing `SessionAction`:
@@ -81,6 +140,73 @@ char* zgo_session_rescue_last_word_json(ZgoSession* session);
  * Free with `zgo_string_free`.
  */
 char* zgo_session_toggle_raw_json(ZgoSession* session);
+
+/**
+ * Creates a new `ZgoHabits` store loaded from `path_utf8`.
+ * Pass NULL or "" to use the default OS-specific `habits.json` path.
+ * Returns NULL on invalid UTF-8 or panic.
+ * Free with `zgo_habits_free`.
+ */
+ZgoHabits* zgo_habits_new(const char* path_utf8);
+
+/** Frees a `ZgoHabits` handle previously returned by `zgo_habits_new`. Safe on NULL. */
+void zgo_habits_free(ZgoHabits* habits);
+
+/**
+ * Predicts an inline ghost suggestion for `line_before_cursor`.
+ * Returns a JSON `GhostSuggestion` string, or NULL when there is no suggestion or on error.
+ * Free with `zgo_string_free`.
+ */
+char* zgo_habits_predict_json(
+    const ZgoHabits* habits,
+    const char* line_before_cursor,
+    uint64_t now_ms
+);
+
+/** Learns words, bigrams, and phrases from `text` (automatically skipping secrets). Safe on NULL. */
+void zgo_habits_learn(ZgoHabits* habits, const char* text, uint64_t now_ms);
+
+/** Adds a custom word to `habits` (automatically skipping secrets). Safe on NULL. */
+void zgo_habits_add_word(ZgoHabits* habits, const char* word);
+
+/** Removes `word` from custom and learned words. Returns false if not found or on NULL/error. */
+bool zgo_habits_remove_word(ZgoHabits* habits, const char* word);
+
+/** Clears all learned words, bigrams, phrases, and custom words from `habits`. Safe on NULL. */
+void zgo_habits_clear(ZgoHabits* habits);
+
+/**
+ * Returns a JSON array string containing up to `limit` top words from `habits`.
+ * Returns NULL on NULL handle or panic.
+ * Free with `zgo_string_free`.
+ */
+char* zgo_habits_top_words_json(const ZgoHabits* habits, uint32_t limit);
+
+/** Atomically saves `habits` to its backing file path. Returns false on NULL or I/O error. */
+bool zgo_habits_save(const ZgoHabits* habits);
+
+/**
+ * Parses a GitHub Releases API JSON response against `current_version` and `asset_name`,
+ * returning a JSON `OtaStatus` object.
+ * Returns NULL on NULL pointers, invalid UTF-8, or panic.
+ * Free with `zgo_string_free`.
+ */
+char* zgo_ota_parse_release_json(
+    const char* body,
+    const char* current_version,
+    const char* asset_name
+);
+
+/**
+ * Verifies the SHA-256 digest of `file_path` against `asset_name` in `sha256sums_text`
+ * using constant-time comparison.
+ * Returns false on mismatch, missing entry, NULL pointers, invalid UTF-8, I/O error, or panic.
+ */
+bool zgo_ota_verify_sha256(
+    const char* file_path,
+    const char* sha256sums_text,
+    const char* asset_name
+);
 
 /**
  * Runs a temporary typing session over `raw_utf8` (supports `\b` and `\n`) using `config_json`

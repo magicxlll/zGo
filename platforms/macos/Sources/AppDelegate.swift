@@ -22,12 +22,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     private let statusMenu = NSMenu()
 
-    private var hookStatusItem: NSMenuItem?
+    private var listenerStatusItem: NSMenuItem?
     private var toggleVietnameseItem: NSMenuItem?
     private var inputMethodItems: [String: NSMenuItem] = [:]
     private var accessibilityItem: NSMenuItem?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        let isFirstLaunch = !FileManager.default.fileExists(atPath: ZgoConfig.configURL.path)
+
         bridge.onStateChanged = { [weak self] in
             self?.refreshUI()
         }
@@ -35,6 +37,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setupStatusItem()
         bridge.start()
         refreshUI()
+
+        if isFirstLaunch {
+            settingsController.showCompact()
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -42,7 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        settingsController.showOrFocus()
+        settingsController.showCompact()
         return true
     }
 
@@ -53,10 +59,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item.menu = statusMenu
         self.statusItem = item
 
-        let header = NSMenuItem(title: "zGo v2.0.0", action: nil, keyEquivalent: "")
+        let appVersion = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "0.0.1"
+        let header = NSMenuItem(title: "zGo v\(appVersion)", action: nil, keyEquivalent: "")
         header.isEnabled = false
         statusMenu.addItem(header)
-        self.hookStatusItem = header
+        self.listenerStatusItem = header
 
         statusMenu.addItem(.separator())
 
@@ -107,21 +114,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         statusMenu.addItem(.separator())
 
-        let settingsItem = NSMenuItem(
-            title: "Cài đặt zGo...",
-            action: #selector(handleOpenSettings),
+        let quickPanelItem = NSMenuItem(
+            title: "Thiết lập nhanh...",
+            action: #selector(handleOpenCompact),
             keyEquivalent: ","
         )
-        settingsItem.target = self
-        statusMenu.addItem(settingsItem)
+        quickPanelItem.target = self
+        statusMenu.addItem(quickPanelItem)
 
-        let reinstallItem = NSMenuItem(
-            title: "Khởi động lại Hook",
-            action: #selector(handleReinstallHook),
+        let advancedItem = NSMenuItem(
+            title: "Thiết lập chuyên sâu...",
+            action: #selector(handleOpenAdvanced),
             keyEquivalent: ""
         )
-        reinstallItem.target = self
-        statusMenu.addItem(reinstallItem)
+        advancedItem.target = self
+        statusMenu.addItem(advancedItem)
+
+        let refreshItem = NSMenuItem(
+            title: "Làm mới bộ bắt phím",
+            action: #selector(handleRefreshListener),
+            keyEquivalent: ""
+        )
+        refreshItem.target = self
+        statusMenu.addItem(refreshItem)
 
         let accessItem = NSMenuItem(
             title: "Cấp quyền Trợ năng...",
@@ -157,13 +172,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 : "zGo — English"
         }
 
-        if let header = hookStatusItem {
-            if bridge.hookActive {
-                header.title = "zGo — Hook đang hoạt động"
+        if let header = listenerStatusItem {
+            if bridge.listenerActive {
+                header.title = "zGo — Bộ bắt phím đang hoạt động"
             } else if !AXIsProcessTrusted() {
                 header.title = "zGo — Cần cấp quyền Trợ năng"
             } else {
-                header.title = "zGo — Hook chưa kích hoạt"
+                header.title = "zGo — Bộ bắt phím chưa kích hoạt"
             }
         }
 
@@ -173,9 +188,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item.state = (slug == currentMethod) ? .on : .off
         }
 
-        accessibilityItem?.isHidden = bridge.hookActive && AXIsProcessTrusted()
+        accessibilityItem?.isHidden = bridge.listenerActive && AXIsProcessTrusted()
 
-        if settingsController.isOpen {
+        if settingsController.isAnyOpen {
             settingsController.pushSnapshot()
         }
     }
@@ -247,13 +262,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         _ = bridge.rescueLastWord()
     }
 
-    @objc private func handleOpenSettings() {
-        settingsController.showOrFocus()
+    @objc private func handleOpenCompact() {
+        settingsController.showCompact()
     }
 
-    @objc private func handleReinstallHook() {
-        bridge.reinstallHook()
-        if !bridge.hookActive && !AXIsProcessTrusted() {
+    @objc private func handleOpenAdvanced() {
+        settingsController.showAdvanced()
+    }
+
+    @objc private func handleRefreshListener() {
+        bridge.refreshListener()
+        if !bridge.listenerActive && !AXIsProcessTrusted() {
             bridge.promptAccessibilityPermission()
         }
     }

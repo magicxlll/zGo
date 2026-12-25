@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import Foundation
 import WebKit
 
@@ -15,105 +16,16 @@ private final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
     }
 }
 
-final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKNavigationDelegate {
-    private unowned let bridge: RustBridge
-    private var window: NSWindow?
-    private var webView: WKWebView?
-    private var isPageLoaded: Bool = false
-
-    init(bridge: RustBridge) {
-        self.bridge = bridge
-        super.init()
-    }
+private final class ManagedWebWindow {
+    var window: NSWindow?
+    var webView: WKWebView?
+    var isPageLoaded: Bool = false
 
     var isOpen: Bool {
         window != nil
     }
 
-    func showOrFocus() {
-        if let existing = window {
-            applyThemeAppearance(bridge.config.theme)
-            existing.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
-            pushSnapshot()
-            return
-        }
-
-        let contentController = WKUserContentController()
-        contentController.add(WeakScriptMessageHandler(self), name: "zgo")
-
-        let wkConfig = WKWebViewConfiguration()
-        wkConfig.userContentController = contentController
-        wkConfig.preferences.javaScriptCanOpenWindowsAutomatically = false
-        wkConfig.suppressesIncrementalRendering = false
-
-        let frame = NSRect(x: 0, y: 0, width: 840, height: 580)
-        let wv = WKWebView(frame: frame, configuration: wkConfig)
-        wv.autoresizingMask = [.width, .height]
-        wv.navigationDelegate = self
-        if #available(macOS 13.3, *) {
-            #if DEBUG
-            wv.isInspectable = true
-            #endif
-        }
-
-        let win = NSWindow(
-            contentRect: frame,
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
-            backing: .buffered,
-            defer: false
-        )
-        win.title = "zGo — Cài đặt"
-        win.minSize = NSSize(width: 520, height: 480)
-        win.isReleasedWhenClosed = false
-        win.delegate = self
-        win.contentView = wv
-        win.center()
-
-        self.window = win
-        self.webView = wv
-        self.isPageLoaded = false
-
-        applyThemeAppearance(bridge.config.theme)
-
-        if let htmlURL = Bundle.main.url(forResource: "index", withExtension: "html") {
-            wv.loadFileURL(htmlURL, allowingReadAccessTo: htmlURL.deletingLastPathComponent())
-        } else {
-            wv.loadHTMLString("<html><body><h3>Không tìm thấy index.html trong zGo.app</h3></body></html>", baseURL: nil)
-        }
-
-        win.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
-    }
-
-    func pushSnapshot() {
-        pushJSON(bridge.buildSnapshotJSON())
-    }
-
-    func pushJSON(_ json: String) {
-        DispatchQueue.main.async { [weak self] in
-            guard let self = self, let wv = self.webView, self.isPageLoaded else { return }
-            let script = "window.__zgoReceive && window.__zgoReceive(\(json));"
-            wv.evaluateJavaScript(script, completionHandler: nil)
-        }
-    }
-
-    func applyThemeAppearance(_ theme: String) {
-        guard let win = window else { return }
-        switch theme {
-        case "dark":
-            win.appearance = NSAppearance(named: .darkAqua)
-        case "light":
-            win.appearance = NSAppearance(named: .aqua)
-        default:
-            win.appearance = nil
-        }
-    }
-
-    // MARK: - NSWindowDelegate
-
-    func windowWillClose(_ notification: Notification) {
-        // Release WKWebView when closed so background menu bar footprint stays minimal.
+    func release() {
         if let wv = webView {
             wv.stopLoading()
             wv.navigationDelegate = nil
@@ -126,12 +38,215 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
         window = nil
         isPageLoaded = false
     }
+}
+
+final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessageHandler, WKNavigationDelegate {
+    private unowned let bridge: RustBridge
+    private let compactSlot = ManagedWebWindow()
+    private let advancedSlot = ManagedWebWindow()
+
+    init(bridge: RustBridge) {
+        self.bridge = bridge
+        super.init()
+    }
+
+    var isAnyOpen: Bool {
+        compactSlot.isOpen || advancedSlot.isOpen
+    }
+
+    func showCompact() {
+        if let existing = compactSlot.window {
+            applyThemeAppearance(bridge.config.theme)
+            existing.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            pushSnapshot(to: compactSlot)
+            return
+        }
+
+        let size = NSSize(width: 380, height: 500)
+        openWindow(
+            slot: compactSlot,
+            title: "zGo — Thiết lập nhanh",
+            resourceName: "compact",
+            size: size,
+            minSize: size,
+            resizable: false
+        )
+    }
+
+    func showAdvanced() {
+        // Close compact quick panel when transitioning to the full advanced window.
+        if let compactWin = compactSlot.window {
+            compactWin.close()
+        }
+
+        if let existing = advancedSlot.window {
+            applyThemeAppearance(bridge.config.theme)
+            existing.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            pushSnapshot(to: advancedSlot)
+            return
+        }
+
+        openWindow(
+            slot: advancedSlot,
+            title: "zGo — Thiết lập chuyên sâu",
+            resourceName: "index",
+            size: NSSize(width: 860, height: 600),
+            minSize: NSSize(width: 520, height: 480),
+            resizable: true
+        )
+    }
+
+    func pushSnapshot() {
+        let json = bridge.buildSnapshotJSON()
+        pushJSON(json, to: compactSlot)
+        pushJSON(json, to: advancedSlot)
+    }
+
+    func applyThemeAppearance(_ theme: String) {
+        let appearance: NSAppearance?
+        switch theme {
+        case "dark":
+            appearance = NSAppearance(named: .darkAqua)
+        case "light":
+            appearance = NSAppearance(named: .aqua)
+        default:
+            appearance = nil
+        }
+
+        compactSlot.window?.appearance = appearance
+        advancedSlot.window?.appearance = appearance
+        bridge.applyOverlayTheme(theme)
+    }
+
+    // MARK: - Window construction
+
+    private func openWindow(
+        slot: ManagedWebWindow,
+        title: String,
+        resourceName: String,
+        size: NSSize,
+        minSize: NSSize,
+        resizable: Bool
+    ) {
+        let contentController = WKUserContentController()
+        contentController.add(WeakScriptMessageHandler(self), name: "zgo")
+
+        let wkConfig = WKWebViewConfiguration()
+        wkConfig.userContentController = contentController
+        wkConfig.preferences.javaScriptCanOpenWindowsAutomatically = false
+        wkConfig.suppressesIncrementalRendering = false
+
+        let frame = NSRect(origin: .zero, size: size)
+        let wv = WKWebView(frame: frame, configuration: wkConfig)
+        wv.autoresizingMask = [.width, .height]
+        wv.navigationDelegate = self
+        if #available(macOS 13.3, *) {
+            #if DEBUG
+            wv.isInspectable = true
+            #endif
+        }
+
+        var styleMask: NSWindow.StyleMask = [.titled, .closable]
+        if resizable {
+            styleMask.insert(.miniaturizable)
+            styleMask.insert(.resizable)
+        }
+
+        let win = NSWindow(
+            contentRect: frame,
+            styleMask: styleMask,
+            backing: .buffered,
+            defer: false
+        )
+        win.title = title
+        if resizable {
+            win.minSize = minSize
+        } else {
+            win.contentMinSize = size
+            win.contentMaxSize = size
+        }
+        win.isReleasedWhenClosed = false
+        win.delegate = self
+        win.contentView = wv
+        win.center()
+
+        slot.window = win
+        slot.webView = wv
+        slot.isPageLoaded = false
+
+        applyThemeAppearance(bridge.config.theme)
+
+        if let htmlURL = Bundle.main.url(forResource: resourceName, withExtension: "html") {
+            wv.loadFileURL(htmlURL, allowingReadAccessTo: htmlURL.deletingLastPathComponent())
+        } else {
+            wv.loadHTMLString(
+                "<html><body><h3>Không tìm thấy \(resourceName).html trong zGo.app</h3></body></html>",
+                baseURL: nil
+            )
+        }
+
+        win.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func slot(for window: NSWindow) -> ManagedWebWindow? {
+        if compactSlot.window === window { return compactSlot }
+        if advancedSlot.window === window { return advancedSlot }
+        return nil
+    }
+
+    private func slot(for webView: WKWebView?) -> ManagedWebWindow? {
+        guard let webView = webView else { return nil }
+        if compactSlot.webView === webView { return compactSlot }
+        if advancedSlot.webView === webView { return advancedSlot }
+        return nil
+    }
+
+    private func pushSnapshot(to slot: ManagedWebWindow) {
+        pushJSON(bridge.buildSnapshotJSON(), to: slot)
+    }
+
+    private func pushJSON(_ json: String, to slot: ManagedWebWindow) {
+        DispatchQueue.main.async { [weak slot] in
+            guard let slot = slot, let wv = slot.webView, slot.isPageLoaded else { return }
+            let script = "window.__zgoReceive && window.__zgoReceive(\(json));"
+            wv.evaluateJavaScript(script, completionHandler: nil)
+        }
+    }
+
+    private func pushObject(_ object: [String: Any], to target: ManagedWebWindow?) {
+        guard let data = try? JSONSerialization.data(withJSONObject: object),
+              let json = String(data: data, encoding: .utf8)
+        else {
+            return
+        }
+        if let target = target {
+            pushJSON(json, to: target)
+        } else {
+            pushJSON(json, to: compactSlot)
+            pushJSON(json, to: advancedSlot)
+        }
+    }
+
+    // MARK: - NSWindowDelegate
+
+    func windowWillClose(_ notification: Notification) {
+        guard let win = notification.object as? NSWindow,
+              let closedSlot = slot(for: win)
+        else {
+            return
+        }
+        closedSlot.release()
+    }
 
     // MARK: - WKNavigationDelegate
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        isPageLoaded = true
-        pushSnapshot()
+        guard let loadedSlot = slot(for: webView) else { return }
+        loadedSlot.isPageLoaded = true
+        pushSnapshot(to: loadedSlot)
     }
 
     // MARK: - WKScriptMessageHandler
@@ -150,16 +265,23 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
             return
         }
 
-        handleCommand(payload)
+        handleCommand(payload, from: slot(for: message.webView))
     }
 
-    private func handleCommand(_ payload: [String: Any]) {
+    private func handleCommand(_ payload: [String: Any], from senderSlot: ManagedWebWindow?) {
         guard let cmd = payload["cmd"] as? String else { return }
 
         switch cmd {
         case "ready":
-            isPageLoaded = true
-            pushSnapshot()
+            if let senderSlot = senderSlot {
+                senderSlot.isPageLoaded = true
+                pushSnapshot(to: senderSlot)
+            } else {
+                pushSnapshot()
+            }
+
+        case "open_advanced":
+            showAdvanced()
 
         case "update_config":
             if let patch = payload["patch"] as? [String: Any] {
@@ -179,7 +301,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
                     "raw": raw,
                     "result": result,
                 ],
-            ])
+            ], to: senderSlot)
 
         case "convert_clipboard":
             let from = (payload["from"] as? String) ?? "tcvn3"
@@ -198,7 +320,24 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
                     "ok": ok,
                     "message": message,
                 ],
-            ])
+            ], to: senderSlot)
+
+        case "check_update":
+            bridge.checkForUpdates()
+
+        case "install_update":
+            bridge.installUpdate()
+
+        case "add_learned_word":
+            let word = (payload["word"] as? String) ?? ""
+            bridge.addLearnedWord(word)
+
+        case "remove_learned_word":
+            let word = (payload["word"] as? String) ?? ""
+            bridge.removeLearnedWord(word)
+
+        case "clear_learned_words":
+            bridge.clearLearnedWords()
 
         case "reset_defaults":
             bridge.resetDefaults()
@@ -210,8 +349,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
             NSWorkspace.shared.open(dir)
 
         case "reinstall_hook":
-            bridge.reinstallHook()
-            if !bridge.hookActive && !AXIsProcessTrusted() {
+            bridge.refreshListener()
+            if !bridge.listenerActive && !AXIsProcessTrusted() {
                 bridge.promptAccessibilityPermission()
             }
 
@@ -221,14 +360,5 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
         default:
             break
         }
-    }
-
-    private func pushObject(_ object: [String: Any]) {
-        guard let data = try? JSONSerialization.data(withJSONObject: object),
-              let json = String(data: data, encoding: .utf8)
-        else {
-            return
-        }
-        pushJSON(json)
     }
 }

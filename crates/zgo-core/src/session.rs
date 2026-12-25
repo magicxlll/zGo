@@ -3,13 +3,17 @@ use std::sync::OnceLock;
 use ngosen_bamboo::typing::{BracketMode, Key, Lists, Macros, Settings, Typing, W2uMode};
 use serde::{Deserialize, Serialize};
 
-use crate::config::{AppConfig, InputMethod};
+use crate::config::{AppConfig, AppProfile, InputMethod};
+use crate::lexicon::{GhostSuggestion, is_sensitive_text};
+use crate::smart::{BackspaceAccelerator, BackspaceAction, SmartEnterResult, compute_smart_enter};
 
 const ENGLISH_WORDS: &str = include_str!("../../../assets/dictionaries/english-common.txt");
 const KEEP_WORDS: &str = include_str!("../../../assets/dictionaries/keep-words.txt");
 
 /// Maximum word buffer length (in Unicode scalar values) before forcing a safe boundary reset.
 const MAX_WORD_CHARS: usize = 64;
+/// Maximum shadow line buffer length (in Unicode scalar values).
+const MAX_LINE_CHARS: usize = 256;
 
 static SHARED_LISTS: OnceLock<Lists> = OnceLock::new();
 
@@ -167,14 +171,72 @@ fn split_trailing_char(s: &str, expected: char) -> (&str, Option<char>) {
     }
 }
 
+fn is_code_prefix(c: char) -> bool {
+    matches!(
+        c,
+        '/' | '\\' | '-' | '.' | '@' | '$' | '#' | ':' | '~' | '`'
+    )
+}
+
+fn has_camel_case(s: &str) -> bool {
+    let mut prev_lower = false;
+    for c in s.chars() {
+        if prev_lower && c.is_ascii_uppercase() {
+            return true;
+        }
+        prev_lower = c.is_ascii_lowercase();
+    }
+    false
+}
+
+fn triggers_code_token_guard(candidate: &str) -> bool {
+    candidate.contains('_')
+        || candidate.contains("::")
+        || candidate.contains("->")
+        || candidate.contains("=>")
+        || candidate.contains("://")
+        || has_camel_case(candidate)
+}
+
+fn trim_line_front(line: &mut String) {
+    // Fast O(1) path: UTF-8 byte length is always >= Unicode scalar count.
+    if line.len() <= MAX_LINE_CHARS {
+        return;
+    }
+    let count = line.chars().count();
+    if count > MAX_LINE_CHARS {
+        let drop_n = count - MAX_LINE_CHARS;
+        if let Some((byte_idx, _)) = line.char_indices().nth(drop_n) {
+            line.drain(..byte_idx);
+        }
+    }
+}
+
+fn pop_chars(target: &mut String, count: usize) {
+    for _ in 0..count {
+        if target.pop().is_none() {
+            break;
+        }
+    }
+}
+
 /// Stateful per-context typing session wrapping `ngosen_bamboo::typing::Typing`.
 pub struct TypingSession {
     typing: Typing,
     config: AppConfig,
+    profile: AppProfile,
     /// Unicode text currently displayed in the active word before the caret.
     displayed: String,
     /// Raw ASCII keys typed for the active word.
     raw_keys: String,
+    /// Shadow buffer tracking up to `MAX_LINE_CHARS` characters on the current line before the caret.
+    current_line: String,
+    /// Line captured on the most recent `Enter` press, awaiting host learning.
+    completed_line: Option<String>,
+    /// True when the active token is bypassed verbatim by the Code Token Guard.
+    code_token_bypass: bool,
+    /// Tracks consecutive Backspace streaks for accelerated deletion.
+    backspace_accel: BackspaceAccelerator,
     /// Last committed (or currently typed when disabled) raw ASCII word.
     last_committed_raw: String,
     /// Last committed Unicode form corresponding to `last_committed_raw`.
@@ -190,11 +252,20 @@ pub struct TypingSession {
 impl TypingSession {
     /// Creates a new typing session using `config` and the process-wide shared offline word lists.
     pub fn new(config: &AppConfig) -> Self {
+        let mut clean = config.clone();
+        clean.sanitize();
+        let typing = build_typing(&clean);
+        let speed = clean.accel_backspace_speed;
         Self {
-            typing: build_typing(config),
-            config: config.clone(),
+            typing,
+            config: clean,
+            profile: AppProfile::Normal,
             displayed: String::new(),
             raw_keys: String::new(),
+            current_line: String::new(),
+            completed_line: None,
+            code_token_bypass: false,
+            backspace_accel: BackspaceAccelerator::new(speed),
             last_committed_raw: String::new(),
             last_committed_displayed: String::new(),
             last_committed_suffix: String::new(),
@@ -205,11 +276,88 @@ impl TypingSession {
 
     /// Rebuilds the underlying engine with updated settings and enabled macros.
     pub fn apply_config(&mut self, config: &AppConfig) {
-        self.config = config.clone();
+        let mut clean = config.clone();
+        clean.sanitize();
+        self.config = clean;
         self.typing = build_typing(&self.config);
+        self.backspace_accel
+            .set_speed(self.config.accel_backspace_speed);
+        self.backspace_accel.reset();
         self.displayed.clear();
         self.raw_keys.clear();
+        self.code_token_bypass = false;
         self.toggled_raw = false;
+    }
+
+    /// Sets the active application profile (normal, browser omnibox, or code/terminal).
+    pub fn set_profile(&mut self, profile: AppProfile) {
+        if self.profile != profile {
+            self.profile = profile;
+            self.code_token_bypass = false;
+        }
+    }
+
+    /// Returns the currently active application profile.
+    pub fn profile(&self) -> AppProfile {
+        self.profile
+    }
+
+    /// Returns whether the Code Token Guard is currently bypassing Vietnamese composition.
+    pub fn is_code_token_guard_active(&self) -> bool {
+        self.profile == AppProfile::CodeTerminal && self.config.code_mode && self.code_token_bypass
+    }
+
+    /// Returns the shadow buffer text accumulated on the current line before the caret.
+    pub fn current_line(&self) -> &str {
+        &self.current_line
+    }
+
+    /// Takes the most recently completed line (captured on `Enter`) for optional habit learning.
+    ///
+    /// Sensitive content (tokens, keys, emails, long URLs) and slash/bang commands are already
+    /// filtered out before capture.
+    pub fn take_completed_line(&mut self) -> Option<String> {
+        self.completed_line.take()
+    }
+
+    /// Applies an accepted ghost-text autocomplete suggestion and updates the shadow line buffer.
+    pub fn accept_ghost(&mut self, suggestion: &GhostSuggestion) -> SessionAction {
+        self.typing.reset();
+        self.displayed.clear();
+        self.raw_keys.clear();
+        self.code_token_bypass = false;
+        self.toggled_raw = false;
+        self.backspace_accel.reset();
+
+        pop_chars(&mut self.current_line, suggestion.replace_len);
+        self.current_line.push_str(&suggestion.replacement);
+        trim_line_front(&mut self.current_line);
+
+        if suggestion.replace_len == 0 && suggestion.replacement.is_empty() {
+            SessionAction::Consume
+        } else {
+            SessionAction::Replace {
+                backspaces: suggestion.replace_len,
+                text: suggestion.replacement.clone(),
+            }
+        }
+    }
+
+    /// Computes a smart-enter continuation/outdent action for the current shadow line.
+    pub fn smart_enter(&self) -> SmartEnterResult {
+        if !self.config.smart_enter_enabled {
+            return SmartEnterResult::None;
+        }
+        compute_smart_enter(&self.current_line)
+    }
+
+    /// Computes an accelerated backspace action for the current shadow line and streak timing.
+    pub fn accelerated_backspace(&mut self, now_ms: u64, is_repeat: bool) -> BackspaceAction {
+        if !self.config.accel_backspace_enabled {
+            return BackspaceAction::Normal;
+        }
+        self.backspace_accel
+            .on_backspace(&self.current_line, now_ms, is_repeat)
     }
 
     /// Enables or disables Vietnamese composition.
@@ -229,7 +377,9 @@ impl TypingSession {
         self.typing.reset();
         self.displayed.clear();
         self.raw_keys.clear();
+        self.code_token_bypass = false;
         self.toggled_raw = false;
+        self.backspace_accel.reset();
     }
 
     /// Returns whether Vietnamese composition is currently enabled.
@@ -242,6 +392,10 @@ impl TypingSession {
         self.typing.reset();
         self.displayed.clear();
         self.raw_keys.clear();
+        self.current_line.clear();
+        self.completed_line = None;
+        self.code_token_bypass = false;
+        self.backspace_accel.reset();
         self.last_committed_raw.clear();
         self.last_committed_displayed.clear();
         self.last_committed_suffix.clear();
@@ -261,28 +415,96 @@ impl TypingSession {
 
     /// Processes a single keystroke and returns the action to perform in the host application.
     pub fn process_key(&mut self, key: SessionKey) -> SessionAction {
+        if key != SessionKey::Backspace {
+            self.backspace_accel.reset();
+        }
+
         if !self.config.enabled {
             self.record_disabled_key(key);
+            self.update_current_line(key, &SessionAction::PassThrough);
             return SessionAction::PassThrough;
         }
 
-        match key {
+        let action = match key {
             SessionKey::Boundary => {
                 self.reset();
-                SessionAction::PassThrough
+                return SessionAction::PassThrough;
             }
             SessionKey::Escape => {
                 self.typing.reset();
                 self.displayed.clear();
                 self.raw_keys.clear();
+                self.code_token_bypass = false;
                 self.toggled_raw = false;
-                SessionAction::PassThrough
+                self.current_line.clear();
+                return SessionAction::PassThrough;
             }
             SessionKey::Space => self.process_char(' '),
             SessionKey::Char(c) => self.process_char(c),
             SessionKey::Backspace => self.process_backspace(),
             SessionKey::Enter => self.process_enter(),
             SessionKey::Tab => self.process_tab(),
+        };
+
+        self.update_current_line(key, &action);
+        action
+    }
+
+    fn capture_completed_line(&mut self) {
+        let trimmed = self.current_line.trim();
+        if !trimmed.is_empty()
+            && !trimmed.starts_with('/')
+            && !trimmed.starts_with('!')
+            && !is_sensitive_text(trimmed)
+        {
+            self.completed_line = Some(trimmed.to_string());
+        } else {
+            self.completed_line = None;
+        }
+        self.current_line.clear();
+    }
+
+    fn update_current_line(&mut self, key: SessionKey, action: &SessionAction) {
+        match action {
+            SessionAction::Consume => {}
+            SessionAction::PassThrough => match key {
+                SessionKey::Char(c) => {
+                    self.current_line.push(c);
+                    trim_line_front(&mut self.current_line);
+                }
+                SessionKey::Space => {
+                    self.current_line.push(' ');
+                    trim_line_front(&mut self.current_line);
+                }
+                SessionKey::Tab => {
+                    self.current_line.push('\t');
+                    trim_line_front(&mut self.current_line);
+                }
+                SessionKey::Backspace => {
+                    self.current_line.pop();
+                }
+                SessionKey::Enter => {
+                    self.capture_completed_line();
+                }
+                SessionKey::Escape | SessionKey::Boundary => {
+                    self.current_line.clear();
+                }
+            },
+            SessionAction::Replace { backspaces, text } => {
+                pop_chars(&mut self.current_line, *backspaces);
+                if key == SessionKey::Enter {
+                    if let Some(before_nl) = text.strip_suffix('\n') {
+                        self.current_line.push_str(before_nl);
+                        self.capture_completed_line();
+                    } else {
+                        self.current_line.push_str(text);
+                        trim_line_front(&mut self.current_line);
+                    }
+                } else {
+                    self.current_line.push_str(text);
+                    trim_line_front(&mut self.current_line);
+                }
+            }
         }
     }
 
@@ -515,6 +737,38 @@ impl TypingSession {
             self.toggled_raw = false;
         }
 
+        // Code Token Guard for terminal and IDE profiles.
+        if self.profile == AppProfile::CodeTerminal && self.config.code_mode {
+            if self.code_token_bypass {
+                if c.is_whitespace() {
+                    self.code_token_bypass = false;
+                }
+                return SessionAction::PassThrough;
+            }
+            if self.raw_keys.is_empty() && self.displayed.is_empty() && is_code_prefix(c) {
+                self.code_token_bypass = true;
+                return SessionAction::PassThrough;
+            }
+            if !c.is_whitespace() && !self.raw_keys.is_empty() {
+                let mut candidate = String::with_capacity(self.raw_keys.len() + c.len_utf8());
+                candidate.push_str(&self.raw_keys);
+                candidate.push(c);
+                if triggers_code_token_guard(&candidate) {
+                    let prev_displayed = std::mem::take(&mut self.displayed);
+                    let prev_raw = std::mem::take(&mut self.raw_keys);
+                    self.typing.reset();
+                    self.code_token_bypass = true;
+                    if prev_displayed != prev_raw {
+                        let (backspaces, text) = minimal_char_diff(&prev_displayed, &candidate);
+                        return SessionAction::Replace { backspaces, text };
+                    }
+                    return SessionAction::PassThrough;
+                }
+            }
+        } else {
+            self.code_token_bypass = false;
+        }
+
         self.enforce_length_limit();
 
         let took = self.typing.key(Key::Char(c));
@@ -679,10 +933,31 @@ impl TypingSession {
 
     fn process_enter(&mut self) -> SessionAction {
         self.toggled_raw = false;
+        self.code_token_bypass = false;
         let prev_displayed = self.displayed.clone();
         let prev_raw = self.raw_keys.clone();
-        let _took = self.typing.key(Key::Enter);
-        let commit = self.typing.take_commit();
+
+        // Never expand macros on Enter inside terminal/code profiles.
+        let has_enabled_macro = self
+            .config
+            .macros
+            .iter()
+            .any(|m| m.enabled && !m.trigger.trim().is_empty());
+        let commit = if self.profile == AppProfile::CodeTerminal
+            && has_enabled_macro
+            && !prev_raw.is_empty()
+        {
+            let mut no_macro = Typing::new(&bamboo_settings(&self.config), shared_lists());
+            for ch in prev_raw.chars() {
+                let _ = no_macro.key(Key::Char(ch));
+            }
+            let _ = no_macro.key(Key::Enter);
+            self.typing.reset();
+            no_macro.take_commit()
+        } else {
+            let _took = self.typing.key(Key::Enter);
+            self.typing.take_commit()
+        };
 
         self.displayed.clear();
         self.raw_keys.clear();
@@ -714,6 +989,7 @@ impl TypingSession {
 
     fn process_tab(&mut self) -> SessionAction {
         self.toggled_raw = false;
+        self.code_token_bypass = false;
         let prev_displayed = self.displayed.clone();
         let prev_raw = self.raw_keys.clone();
         let took = self.typing.key(Key::Char('\t'));

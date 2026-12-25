@@ -3,8 +3,12 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::json;
 use zgo_core::{
-    AppConfig, CaseMode, InputMethod, MacroEntry, SessionAction, SessionKey, ThemeMode,
-    ToggleHotkey, TypingSession, charset_names, convert_clipboard_text, minimal_char_diff,
+    AppConfig, AppProfile, BackspaceAccelerator, BackspaceAction, CaseMode, GhostSuggestion,
+    HabitStore, InputMethod, MacroEntry, OtaStatus, SessionAction, SessionKey, SmartEnterResult,
+    ThemeMode, ToggleHotkey, TypingSession, charset_names, compute_smart_enter,
+    convert_clipboard_text, english_dict_lookup, fold_vi, is_allowed_ota_url, is_newer_version,
+    is_sensitive_text, minimal_char_diff, parse_github_release, parse_sha256sums, sha256_file_hex,
+    verify_file_sha256sums, verify_sha256_hex,
 };
 
 fn apply_action(screen: &mut String, key: SessionKey, action: SessionAction) {
@@ -423,4 +427,473 @@ fn telex_corpus_report_and_latency_sanity() {
             assert!(avg_us < 5.0, "release latency too high: {avg_us:.2} µs/key");
         }
     }
+}
+
+#[test]
+fn app_profile_and_config_clamping() {
+    let mut cfg = AppConfig::default();
+    assert!(cfg.code_mode);
+    assert_eq!(cfg.terminal_pace_ms, 2);
+    assert!(cfg.ghost_enabled);
+    assert!(cfg.auto_learn_enabled);
+    assert!(cfg.smart_enter_enabled);
+    assert!(cfg.accel_backspace_enabled);
+    assert_eq!(cfg.accel_backspace_speed, 3);
+    assert!(cfg.ota_auto_check);
+    assert_eq!(cfg.ota_repo, "magicxlll/zGo");
+
+    assert_eq!(
+        cfg.app_profile(r"C:\Windows\System32\WindowsTerminal.exe"),
+        AppProfile::CodeTerminal
+    );
+    assert_eq!(
+        cfg.app_profile("com.apple.Terminal"),
+        AppProfile::CodeTerminal
+    );
+    assert_eq!(cfg.app_profile("code.exe"), AppProfile::CodeTerminal);
+    assert_eq!(cfg.app_profile("zdr.exe"), AppProfile::CodeTerminal);
+    assert_eq!(cfg.app_profile("CHROME.EXE"), AppProfile::BrowserOmnibox);
+    assert_eq!(cfg.app_profile("notepad.exe"), AppProfile::Normal);
+
+    cfg.apply_patch(&json!({
+        "terminal_pace_ms": 99,
+        "accel_backspace_speed": 0,
+        "ota_repo": "   "
+    }))
+    .unwrap();
+    assert_eq!(cfg.terminal_pace_ms, 15);
+    assert_eq!(cfg.accel_backspace_speed, 1);
+    assert_eq!(cfg.ota_repo, "magicxlll/zGo");
+
+    cfg.apply_patch(&json!({ "accel_backspace_speed": 10 }))
+        .unwrap();
+    assert_eq!(cfg.accel_backspace_speed, 5);
+
+    // Partial legacy JSON deserializes cleanly with defaults for all new fields
+    let legacy: AppConfig =
+        serde_json::from_str(r#"{"enabled":true,"modern_tone":false}"#).unwrap();
+    assert!(legacy.code_mode);
+    assert_eq!(legacy.terminal_pace_ms, 2);
+    assert_eq!(legacy.accel_backspace_speed, 3);
+    assert!(!legacy.code_terminal_apps.is_empty());
+}
+
+#[test]
+fn lexicon_secret_filter_fold_vi_predict_and_speed() {
+    assert_eq!(fold_vi("Tiếng Việt Đẹp"), "tieng viet dep");
+
+    // Secret filter blocks keys, tokens, hex digests, emails, and long URLs
+    assert!(is_sensitive_text("sk-abc123456789"));
+    assert!(is_sensitive_text("ghp_1234567890abcdef"));
+    assert!(is_sensitive_text("gho_1234567890abcdef"));
+    assert!(is_sensitive_text("AIzaSyFakeKey12345"));
+    assert!(is_sensitive_text("AKIAIOSFODNN7EXAMPLE"));
+    assert!(is_sensitive_text("eyJhbGciOiJIUzI1NiJ9.payload.sig"));
+    assert!(is_sensitive_text("Bearer my_secret_token"));
+    assert!(is_sensitive_text("token=supersecret"));
+    assert!(is_sensitive_text("password=hunter2"));
+    assert!(is_sensitive_text("deadbeefdeadbeefdeadbeefdeadbeef"));
+    assert!(is_sensitive_text("contact user@example.com please"));
+    assert!(is_sensitive_text(
+        "https://example.com/very/long/path/with/query?session=abc12345"
+    ));
+    assert!(!is_sensitive_text("triển khai tính năng tìm kiếm"));
+    assert!(!is_sensitive_text("desk-top layout"));
+
+    let mut store = HabitStore::new_empty();
+    let now = 1_700_000_000_000u64;
+    store.learn_text("triển khai tính năng mới cho bộ gõ", now);
+    store.learn_text("sk-shouldneverbelearned123", now);
+    store.learn_text("password=secretvalue", now);
+    store.learn_text("contact admin@example.com", now);
+    assert!(
+        store
+            .top_words(50)
+            .iter()
+            .all(|w| !w.contains("sk-") && !w.contains("password=") && !w.contains("admin@"))
+    );
+
+    // Unaccented prefix predicts Vietnamese diacritic form with replace_len
+    let vi_pred = store.predict("trien kh", now).unwrap();
+    assert!(vi_pred.replacement.contains("triển khai"));
+    assert!(vi_pred.replace_len > 0);
+
+    // Curated bigram after space
+    let git_pred = store.predict("git ", now).unwrap();
+    assert_eq!(git_pred.suffix, "status");
+    assert_eq!(git_pred.replace_len, 0);
+
+    // Custom word priority & remove/clear
+    store.add_word("CustomTermXYZ");
+    assert_eq!(
+        store.top_words(3).first().map(String::as_str),
+        Some("CustomTermXYZ")
+    );
+    let custom_pred = store.predict("CustomT", now).unwrap();
+    assert_eq!(custom_pred.suffix, "ermXYZ");
+    assert_eq!(custom_pred.replace_len, 0);
+    assert!(store.remove_word("customtermxyz"));
+    assert!(!store.remove_word("missingword"));
+
+    // Binary search English dictionary lookup speed
+    let _warmup = english_dict_lookup("win", 5);
+    let iters = 1_000usize;
+    let start = Instant::now();
+    for _ in 0..iters {
+        let hits = english_dict_lookup("devel", 8);
+        assert!(!hits.is_empty());
+    }
+    let avg_ns = start.elapsed().as_nanos() as f64 / iters as f64;
+    eprintln!("english_dict_lookup(\"devel\"): avg {avg_ns:.0} ns/lookup");
+
+    // Persistence round-trip
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("zgo_habits_test_{}_{nonce}", std::process::id()));
+    let path = dir.join("habits.json");
+    store.save_to(&path).unwrap();
+    let loaded = HabitStore::load_from(&path).unwrap();
+    assert_eq!(loaded.phrases, store.phrases);
+    assert_eq!(loaded.words, store.words);
+    store.clear();
+    assert!(store.top_words(10).is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn smart_enter_and_accelerated_backspace() {
+    // Task continuation & empty outdent / exit
+    assert_eq!(
+        compute_smart_enter("  - [x] Xong việc"),
+        SmartEnterResult::Replace {
+            backspaces: 0,
+            text: "\n  - [ ] ".to_string()
+        }
+    );
+    assert_eq!(
+        compute_smart_enter("  - [ ] "),
+        SmartEnterResult::Replace {
+            backspaces: 8,
+            text: "- [ ] ".to_string()
+        }
+    );
+    assert_eq!(
+        compute_smart_enter("- [ ] "),
+        SmartEnterResult::Replace {
+            backspaces: 6,
+            text: String::new()
+        }
+    );
+
+    // Bullet continuation & numbering increment
+    assert_eq!(
+        compute_smart_enter("• mục một"),
+        SmartEnterResult::Replace {
+            backspaces: 0,
+            text: "\n• ".to_string()
+        }
+    );
+    assert_eq!(
+        compute_smart_enter("3) bước ba"),
+        SmartEnterResult::Replace {
+            backspaces: 0,
+            text: "\n4) ".to_string()
+        }
+    );
+    assert_eq!(
+        compute_smart_enter("    code line"),
+        SmartEnterResult::Replace {
+            backspaces: 0,
+            text: "\n    ".to_string()
+        }
+    );
+    assert_eq!(compute_smart_enter("plain line"), SmartEnterResult::None);
+
+    // Empty bullet deleted in one beat by BackspaceAccelerator
+    let mut accel = BackspaceAccelerator::new(3);
+    assert_eq!(
+        accel.on_backspace("  - ", 1000, false),
+        BackspaceAction::DeleteChars { count: 4 }
+    );
+    assert_eq!(
+        accel.on_backspace("1. ", 1050, false),
+        BackspaceAction::DeleteChars { count: 3 }
+    );
+
+    // Escalation tiers for speed=5 (3/7/12)
+    let mut fast = BackspaceAccelerator::new(5);
+    let line = "Một câu đầu tiên. Một vế trước, rồi từ cuối";
+    for i in 0..3u64 {
+        assert_eq!(
+            fast.on_backspace(line, i * 50, true),
+            BackspaceAction::Normal
+        );
+    }
+    let word_del = fast.on_backspace(line, 200, true);
+    assert!(matches!(word_del, BackspaceAction::DeleteChars { count } if count == 4));
+    for i in 5..8u64 {
+        let _ = fast.on_backspace(line, i * 50, true);
+    }
+    let clause_del = fast.on_backspace(line, 400, true);
+    assert!(matches!(clause_del, BackspaceAction::DeleteChars { count } if count >= 10));
+    for i in 9..13u64 {
+        let _ = fast.on_backspace(line, i * 50, true);
+    }
+    let sent_del = fast.on_backspace(line, 700, true);
+    assert!(matches!(sent_del, BackspaceAction::DeleteChars { count } if count >= 20));
+
+    // Empty buffer falls back to native word delete
+    assert_eq!(
+        fast.on_backspace("", 750, true),
+        BackspaceAction::DeleteWordFallback
+    );
+
+    // Slow speed=1 keeps Normal longer than speed=5
+    let mut slow = BackspaceAccelerator::new(1);
+    for i in 0..9u64 {
+        assert_eq!(
+            slow.on_backspace(line, i * 50, true),
+            BackspaceAction::Normal
+        );
+    }
+    assert!(matches!(
+        slow.on_backspace(line, 500, true),
+        BackspaceAction::DeleteChars { .. }
+    ));
+}
+
+#[test]
+fn code_token_guard_and_no_macro_on_terminal_enter() {
+    let cfg = AppConfig {
+        code_mode: true,
+        macros: vec![MacroEntry {
+            id: "1".into(),
+            trigger: "ko".into(),
+            replacement: "không".into(),
+            enabled: true,
+        }],
+        ..AppConfig::default()
+    };
+    let mut session = TypingSession::new(&cfg);
+    session.set_profile(AppProfile::CodeTerminal);
+
+    // Path, flag, env var, dotfile, snake_case, camelCase, scope operator pass through verbatim
+    for token in [
+        "/userr/local ",
+        "--verbosee ",
+        ".gitignorre ",
+        "$HOOME ",
+        "vieet_name ",
+        "getUserName ",
+        "std::vectoor ",
+    ] {
+        session.reset();
+        let out = type_str(&mut session, token);
+        assert_eq!(out, token, "code token mangled: {token:?}");
+    }
+
+    // Enter in CodeTerminal MUST NOT expand macro
+    session.reset();
+    let out = type_str(&mut session, "ko\n");
+    assert_eq!(out, "ko\n");
+
+    // Enter in Normal profile STILL expands macro
+    session.set_profile(AppProfile::Normal);
+    session.reset();
+    let out_normal = type_str(&mut session, "ko\n");
+    assert_eq!(out_normal, "không\n");
+
+    // accept_ghost updates current_line
+    session.reset();
+    let _ = type_str(&mut session, "trien");
+    let action = session.accept_ghost(&GhostSuggestion {
+        suffix: " khai".to_string(),
+        replace_len: 5,
+        replacement: "triển khai".to_string(),
+    });
+    assert_eq!(
+        action,
+        SessionAction::Replace {
+            backspaces: 5,
+            text: "triển khai".to_string()
+        }
+    );
+    assert_eq!(session.current_line(), "triển khai");
+
+    // take_completed_line captures normal lines and drops secrets
+    let _ = session.process_key(SessionKey::Enter);
+    assert_eq!(session.take_completed_line().as_deref(), Some("triển khai"));
+    assert_eq!(session.take_completed_line(), None);
+
+    let _ = type_str(&mut session, "sk-topsecret12345\n");
+    assert_eq!(session.take_completed_line(), None);
+}
+
+#[test]
+fn stress_500_words_rapid_tone_changes_and_backspace_diff_invariant() {
+    let base_words = [
+        "tieengs",
+        "vieetj",
+        "dduowcj",
+        "nguwowif",
+        "truwowngf",
+        "khawngs",
+        "dduwa",
+        "hoa",
+        "thuwowngf",
+        "quaan",
+        "chieens",
+        "dduwocs",
+        "nhieeus",
+        "tuowis",
+        "phawngs",
+        "bieetj",
+        "giois",
+        "quys",
+        "windows",
+        "syntax",
+    ];
+    let tones = ['s', 'f', 'r', 'x', 'j', 'z'];
+
+    let mut session = TypingSession::new(&AppConfig::default());
+    let mut screen = String::with_capacity(64);
+    let start = Instant::now();
+    let mut total_keys = 0usize;
+
+    for i in 0..500usize {
+        session.reset();
+        screen.clear();
+        let word = base_words[i % base_words.len()];
+
+        // Type base word
+        for c in word.chars() {
+            let key = SessionKey::Char(c);
+            let action = session.process_key(key);
+            apply_action(&mut screen, key, action);
+            assert_eq!(
+                screen,
+                session.current_line(),
+                "shadow line diverged at word #{i} ({word:?})"
+            );
+            total_keys += 1;
+        }
+
+        // Rapidly switch tones on the active word
+        for t in 0..3usize {
+            let key = SessionKey::Char(tones[(i + t) % tones.len()]);
+            let action = session.process_key(key);
+            apply_action(&mut screen, key, action);
+            assert_eq!(screen, session.current_line());
+            total_keys += 1;
+        }
+
+        // Interleave backspaces and retype a character
+        for _ in 0..2 {
+            let action = session.process_key(SessionKey::Backspace);
+            apply_action(&mut screen, SessionKey::Backspace, action);
+            assert_eq!(screen, session.current_line());
+            total_keys += 1;
+        }
+
+        let tail_key = SessionKey::Char(if i % 2 == 0 { 'a' } else { 'e' });
+        let action = session.process_key(tail_key);
+        apply_action(&mut screen, tail_key, action);
+        assert_eq!(screen, session.current_line());
+        total_keys += 1;
+
+        // Displayed preedit must match end of screen before Space
+        assert!(
+            screen.ends_with(session.displayed()),
+            "screen={screen:?} does not end with displayed={:?} (word #{i})",
+            session.displayed()
+        );
+
+        let space_action = session.process_key(SessionKey::Space);
+        apply_action(&mut screen, SessionKey::Space, space_action);
+        assert_eq!(screen, session.current_line());
+        total_keys += 1;
+    }
+
+    let avg_us = start.elapsed().as_secs_f64() * 1_000_000.0 / total_keys as f64;
+    eprintln!("stress 500 words ({total_keys} keys): avg {avg_us:.2} µs/key");
+}
+
+#[test]
+fn ota_url_semver_release_parse_and_sha256_verification() {
+    assert!(is_allowed_ota_url("https://github.com/magicxlll/zGo"));
+    assert!(is_allowed_ota_url(
+        "https://api.github.com/repos/magicxlll/zGo/releases/latest"
+    ));
+    assert!(is_allowed_ota_url(
+        "https://objects.githubusercontent.com/some/blob"
+    ));
+    assert!(!is_allowed_ota_url("http://github.com/magicxlll/zGo"));
+    assert!(!is_allowed_ota_url(
+        "https://github.com@evil.example/zgo.exe"
+    ));
+    assert!(!is_allowed_ota_url("https://evil.example/zgo.exe"));
+
+    assert!(is_newer_version("0.0.1", "0.0.2"));
+    assert!(is_newer_version("v0.0.1", "v0.1.0"));
+    assert!(is_newer_version("0.0.2-alpha.1", "0.0.2"));
+    assert!(!is_newer_version("0.0.2", "0.0.2"));
+    assert!(!is_newer_version("0.1.0", "0.0.9"));
+
+    let payload = r#"{
+        "tag_name": "v0.0.2",
+        "html_url": "https://github.com/magicxlll/zGo/releases/tag/v0.0.2",
+        "body": "Bug fixes",
+        "assets": [
+            {
+                "name": "zgo-x64.exe",
+                "browser_download_url": "https://github.com/magicxlll/zGo/releases/download/v0.0.2/zgo-x64.exe",
+                "size": 1234
+            },
+            {
+                "name": "SHA256SUMS.txt",
+                "browser_download_url": "https://github.com/magicxlll/zGo/releases/download/v0.0.2/SHA256SUMS.txt",
+                "size": 128
+            },
+            {
+                "name": "evil.exe",
+                "browser_download_url": "https://evil.example/evil.exe",
+                "size": 99
+            }
+        ]
+    }"#;
+    match parse_github_release(payload, "0.0.1", "zgo-x64.exe") {
+        OtaStatus::UpdateAvailable { release, .. } => {
+            assert_eq!(release.version, "0.0.2");
+            assert_eq!(release.asset.unwrap().name, "zgo-x64.exe");
+            assert!(release.sha256sums_url.is_some());
+        }
+        other => panic!("expected UpdateAvailable, got {other:?}"),
+    }
+    assert!(matches!(
+        parse_github_release(payload, "0.0.2", "zgo-x64.exe"),
+        OtaStatus::UpToDate { .. }
+    ));
+
+    // SHA-256 checksum parsing & constant-time verification
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("zgo_ota_test_{}_{nonce}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file_path = dir.join("zgo-x64.exe");
+    std::fs::write(&file_path, b"hello-zgo-ota").unwrap();
+    let actual = sha256_file_hex(&file_path).unwrap();
+    let sums = format!("{actual}  *./zgo-x64.exe\n");
+    assert_eq!(
+        parse_sha256sums(&sums, "zgo-x64.exe").as_deref(),
+        Some(actual.as_str())
+    );
+    assert!(verify_sha256_hex(&actual, &actual.to_ascii_uppercase()));
+    assert!(!verify_sha256_hex(&actual, &"0".repeat(64)));
+    assert!(verify_file_sha256sums(&file_path, &sums, "zgo-x64.exe").unwrap());
+    assert!(!verify_file_sha256sums(&file_path, &sums, "other.exe").unwrap());
+    let _ = std::fs::remove_dir_all(&dir);
 }

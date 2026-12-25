@@ -24,8 +24,12 @@ use windows::{
     },
     core::PWSTR,
 };
+use zgo_core::AppProfile;
 
-use crate::state::{ActiveApp, SharedApp, WM_THREAD_QUIT, wide_slice_to_string};
+use crate::{
+    ghost_overlay,
+    state::{ActiveApp, SharedApp, WM_THREAD_QUIT, app_profile_to_u8, wide_slice_to_string},
+};
 
 static SHARED: OnceLock<Arc<SharedApp>> = OnceLock::new();
 
@@ -86,22 +90,23 @@ fn handle_foreground_change(hwnd: HWND) {
     let Some((pid, exe_name)) = query_exe_info(hwnd) else {
         return;
     };
-    // Keep previous app context when focusing zGo's own Settings window.
+    // Keep previous app context when focusing zGo's own windows.
     if pid == std::process::id() {
         return;
     }
 
     let mut config_to_save = None;
     let mut changed = false;
+    let mut new_profile: Option<AppProfile> = None;
+    let mut new_enabled: Option<bool> = None;
 
     if let Ok(mut state) = shared.engine.lock() {
         let prev_name = state.active_app.name.clone();
         let prev_excluded = state.active_app.excluded;
-        let prev_enabled = state.session.is_enabled();
+        let prev_enabled = shared.vn_enabled.load(Ordering::Acquire);
 
         if prev_name != exe_name {
             changed = true;
-            state.session.reset();
 
             if state.config.smart_switch {
                 if !prev_name.is_empty() && !prev_excluded {
@@ -111,18 +116,47 @@ fn handle_foreground_change(hwnd: HWND) {
                     }
                 }
                 if let Some(&remembered) = state.config.app_lang_memory.get(&exe_name) {
-                    state.session.set_enabled(remembered);
                     state.config.enabled = remembered;
+                    new_enabled = Some(remembered);
                 }
             }
 
             let excluded = state.config.is_excluded_app(&exe_name);
-            let use_shift_left = state.config.uses_shift_left(&exe_name);
+            let profile = state.config.app_profile(&exe_name);
+            let profile_u8 = app_profile_to_u8(profile);
+            let use_shift_left =
+                profile != AppProfile::CodeTerminal && state.config.uses_shift_left(&exe_name);
+
             state.active_app = ActiveApp {
                 name: exe_name,
                 excluded,
                 use_shift_left,
+                profile: profile_u8,
             };
+            shared.active_excluded.store(excluded, Ordering::Release);
+            shared.active_profile.store(profile_u8, Ordering::Release);
+            shared
+                .active_use_shift_left
+                .store(use_shift_left, Ordering::Release);
+            shared
+                .terminal_pace_ms
+                .store(state.config.terminal_pace_ms, Ordering::Release);
+            new_profile = Some(profile);
+        }
+    }
+
+    if changed {
+        shared.clear_active_ghost();
+        ghost_overlay::hide();
+        if let Ok(mut session) = shared.session.lock() {
+            session.reset();
+            if let Some(en) = new_enabled {
+                session.set_enabled(en);
+                shared.vn_enabled.store(en, Ordering::Release);
+            }
+            if let Some(prof) = new_profile {
+                session.set_profile(prof);
+            }
         }
     }
 

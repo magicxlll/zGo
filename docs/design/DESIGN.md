@@ -1,7 +1,7 @@
-# zGo v2 — Design System Specification (`DESIGN.md`)
+# zGo v0.0.1 — Design System Specification (`DESIGN.md`)
 
-Aesthetic movement: **Tactile Ink & Warm Paper** — see [`PHILOSOPHY.md`](PHILOSOPHY.md).  
-Platform scope: Offline self-contained settings workspace (`crates/zgo-ui`), Windows WebView2 & macOS WKWebView, brand identity & tray/app icons (`assets/brand`, `assets/icons`).
+Aesthetic movement: **Warm Paper & Matte Ink** — see [`PHILOSOPHY.md`](PHILOSOPHY.md).  
+Platform scope: Dual offline self-contained UI bundle (`crates/zgo-ui`), Windows & macOS native web hosts, brand identity & tray/app icons (`assets/brand`, `assets/icons`).
 
 ---
 
@@ -19,12 +19,12 @@ Every colour declaration in UI markup and stylesheets MUST reference a CSS custo
 | `--ink-primary` | `#161614` | Primary headings, labels, body copy |
 | `--ink-muted` | `#5F5E58` | Helper prose, secondary metadata, inactive icons |
 | `--border-hairline` | `#E4E2DA` | Standard 1px structural dividers, card & row borders |
-| `--border-strong` | `#CECBC0` | Active control edges, input focus baseline, `<kbd>` bottom lip |
+| `--border-strong` | `#CECBC0` | Active control edges, input focus baseline, `<kbd>` bottom lip, auto-hide scrollbar thumb |
 | `--accent` | `#1B6B5A` | Deep lacquer jade — active toggle, selected mode, Vietnamese (`V`) state |
 | `--accent-hover` | `#155648` | Hover shift on primary accent actions |
 | `--accent-soft` | `#E5F2EE` | Soft jade tint for active nav item, live status chip, confirmation tint |
 | `--accent-ink` | `#FFFFFF` | Text/glyph on `--accent` fill |
-| `--danger` | `#B8322E` | Destructive actions, validation error text, broken hook indicator |
+| `--danger` | `#B8322E` | Destructive actions, validation error text, inactive key listener indicator |
 | `--danger-soft` | `#FBECEB` | Subtle error banner & destructive confirmation background |
 | `--warning` | `#8F5B00` | Caution notices, fallback mode indicator |
 | `--warning-soft` | `#FBF3DC` | Subtle caution banner background |
@@ -40,20 +40,18 @@ Every colour declaration in UI markup and stylesheets MUST reference a CSS custo
 | `--ink-primary` | `#F2F1EC` | Primary headings, labels, body copy |
 | `--ink-muted` | `#A3A198` | Helper prose, secondary metadata, inactive icons |
 | `--border-hairline` | `#2E2E29` | Standard 1px structural dividers, card & row borders |
-| `--border-strong` | `#42423B` | Active control edges, `<kbd>` bottom lip |
+| `--border-strong` | `#42423B` | Active control edges, `<kbd>` bottom lip, auto-hide scrollbar thumb |
 | `--accent` | `#45B59B` | Oxidized jade — active toggle, selected mode, Vietnamese (`V`) state |
 | `--accent-hover` | `#58C6AC` | Hover shift on primary accent actions |
 | `--accent-soft` | `#17302A` | Soft jade tint for active nav item, live status chip |
 | `--accent-ink` | `#0D1412` | Text/glyph on `--accent` fill |
-| `--danger` | `#E86A66` | Destructive actions, validation error text, broken hook indicator |
+| `--danger` | `#E86A66` | Destructive actions, validation error text, inactive key listener indicator |
 | `--danger-soft` | `#351B1A` | Subtle error banner & destructive confirmation background |
 | `--warning` | `#E5B454` | Caution notices, fallback mode indicator |
 | `--warning-soft` | `#332711` | Subtle caution banner background |
 | `--focus-ring` | `#58C6AC` | `:focus-visible` outline (`2px solid`, `offset: 2px`) |
 
 ### 1.3 Verified Contrast Ratios (WCAG 2.1 AA / AAA)
-
-Computed mathematically from sRGB relative luminance:
 
 | Pair | Light Mode | Dark Mode | Requirement |
 | :--- | :---: | :---: | :---: |
@@ -84,120 +82,92 @@ Zero external CDN font requests. 100% offline-safe OS serif/sans/mono stacks. **
 | :--- | :--- | :--- |
 | `--font-display` | `'Iowan Old Style', 'Palatino Linotype', 'Georgia', serif` | Wordmark `zGo`, page titles (`h1`), editorial specimen marks |
 | `--font-ui` | `'Segoe UI Variable Text', 'SF Pro Text', 'Helvetica Neue', system-ui, sans-serif` | Controls, labels, descriptions, table cells, navigation |
-| `--font-mono` | `'Cascadia Mono', 'SF Mono', 'JetBrains Mono', ui-monospace, monospace` | `<kbd>` keycaps, raw typing streams, process names, config paths, diagnostic telemetry |
+| `--font-mono` | `'Cascadia Mono', 'SF Mono', 'JetBrains Mono', ui-monospace, monospace` | `<kbd>` keycaps, raw typing streams, process names, config paths, version numbers |
 
 ### Type Scale & Rules
 
-- **Page Title (`h1`)**: `--font-display`, `24px`, `font-weight: 600`, `line-height: 1.15`, `letter-spacing: -0.02em`, **`font-style: normal`** (no italic headers anywhere).
-- **Section Heading (`h2`)**: `--font-ui`, `12px`, `font-weight: 600`, `letter-spacing: 0.06em`, `text-transform: uppercase`, `--ink-muted`.
+- **Page Title (`h1`)**: `--font-display`, `24px`, `font-weight: 600`, `line-height: 1.15`, `letter-spacing: -0.02em`, **`font-style: normal`**.
+- **Section Heading (`h2`)**: `--font-ui`, `11.5px`, `font-weight: 600`, `letter-spacing: 0.06em`, `text-transform: uppercase`, `--ink-muted`.
 - **Body / Setting Label**: `--font-ui`, `13.5px`, `font-weight: 500`, `line-height: 1.4`.
 - **Helper / Description**: `--font-ui`, `12.5px`, `font-weight: 400`, `line-height: 1.45`, `--ink-muted`.
-- **Keycap (`<kbd>`)**: `--font-mono`, `11.5px`, `font-weight: 500`, `--bg-subtle`, `1px solid var(--border-hairline)` + `border-bottom-color: var(--border-strong)`, `border-radius: 4px`.
-- **Tabular Numerals**: Apply `font-variant-numeric: tabular-nums` on version strings, macro counts, and diagnostic rows.
-- **No Italic Headers**: Headings and display glyphs are strictly roman (`font-style: normal`). Emphasis uses weight, jade accent, or hairline rules.
+- **Keycap (`<kbd>`)**: `--font-mono`, `11px`, `font-weight: 500`, `--bg-subtle`, `1px solid var(--border-hairline)` + `border-bottom: 2px solid var(--border-strong)`, `border-radius: 4px`.
+- **Tabular Numerals**: Apply `font-variant-numeric: tabular-nums` on version strings, counts, sliders, and diagnostic rows.
 
 ---
 
-## 3. Spacing, Layout & Surface Elevation
+## 3. Dual-UI Architecture
 
-Base unit: **4px**.
+### 3.1 Compact Tool Card (`compact.html`, `COMPACT_HTML`)
+- Target viewport: **`380 × 500`**, zero vertical scroll, zero horizontal overflow.
+- Opens on single/double-click of the tray / menu bar icon.
+- Components:
+  - Top bar: logo SVG, wordmark `zGo`, `v0.0.1` badge, subtle update dot (only when `ota.update_available`), compact theme toggle (`Máy / Sáng / Tối`).
+  - Hero switch card: large **Tiếng Việt (`V`) / Tiếng Anh (`E`)** toggle with geometric tonal orbit ring, focused app name, and *Chế độ Code* pill when `status.app_profile === "code_terminal"`.
+  - Quick input method selector: 4-way segmented control (`Telex · VNI · Simple · VIQR`).
+  - 4 essential hairline toggle rows: *Đặt dấu mới*, *Khôi phục tiếng Anh*, *Tối ưu Terminal & IDE*, *Trợ lý gõ thông minh*.
+  - Quick utility row: *Chuyển mã Clipboard* & *Kiểm tra cập nhật* with reserved inline status line.
+  - Primary full-width footer button: **Thiết lập chuyên sâu →** (`{ cmd: "open_advanced" }`).
 
-| Token | Value | Usage |
+### 3.2 Advanced Settings Workspace (`index.html`, `SETTINGS_HTML`)
+- Target viewport: **`860 × 600`**, `--sidebar-w: 212px`, fluid content pane `max-width: 680px`.
+- Responsive cleanly down to `520px` and `320px` (`@media (max-width: 680px)` collapses sidebar into sticky horizontal header).
+- **Auto-hide scrollbar** (`.scroll-area`): `6px` slim track, `transparent` at rest, reveals softly with `--border-strong` on `:hover` or during scroll (`.is-scrolling` cleared `900ms` after last scroll event). Supports both `::-webkit-scrollbar` and standard `scrollbar-color`.
+- **5 Navigation Pages**:
+  1. **Gõ chữ** — Input methods, tone placement, basic rules, hotkeys, and upgraded Live Typing Sandbox (inline Ghost suggestion via `Tab`, Smart Enter lists/tasks/unindent, accelerated Backspace hold).
+  2. **Thông minh** — Ghost Inline, auto-learning, Smart Enter, accelerated Backspace with 1–5 speed slider, short forms, teencode, SmartSwitch, launch at login, learned words manager (add / 24×24 chip delete / inline-confirmed clear), and clipboard encoding converter.
+  3. **Gõ tắt** — Search, quick add, flat hairline table, per-row toggle, delete with Undo toast.
+  4. **Code & Ứng dụng** — Terminal/IDE/CLI optimization (`code_mode`, `terminal_pace_ms` `0–15 ms`, editable `code_terminal_apps`), excluded apps, and Shift+Left browser apps.
+  5. **Cập nhật & Kiểm tra** — OTA updates (`v0.0.1`, all 8 states, slim progress bar, auto-check toggle, check/install actions), host diagnostics (`zGo Core`, key listener status, focused app profile, config path), maintenance actions (inline confirmations), and minimal About card.
+
+---
+
+## 4. Spacing, Radii, Elevation & States
+
+Base unit: **4px** (`--space-1`..`--space-8`).
+
+| Radius Token | Value | Usage |
 | :--- | :---: | :--- |
-| `--space-1` | `4px` | Icon-to-text micro-gaps, keycap stack gaps |
-| `--space-2` | `8px` | Tight control groups, inline badges |
-| `--space-3` | `12px` | Row internal vertical padding, compact form gap |
-| `--space-4` | `16px` | Card internal padding, section item gap |
-| `--space-5` | `20px` | Sidebar horizontal inset, narrow breakpoint padding |
-| `--space-6` | `24px` | Page content horizontal padding, vertical section gap |
-| `--space-8` | `32px` | Major page header bottom clearance |
-
-### Border Radius (Crisp Stationery Geometry)
-
-| Token | Value | Usage |
-| :--- | :---: | :--- |
-| `--radius-xs` | `4px` | `<kbd>` keycaps, micro tags |
+| `--radius-xs` | `4px` | `<kbd>` keycaps, micro tags, app/word chips |
 | `--radius-sm` | `6px` | Buttons, inputs, selects, nav items, segmented buttons |
 | `--radius-md` | `8px` | Flat cards, tables, banners, toast notifications |
-| `--radius-pill` | `999px` | Switch tracks, tiny status dots & count badges ONLY (never large buttons/cards) |
+| `--radius-pill` | `999px` | Switch tracks, scrollbar thumbs, tiny status dots & count badges |
 
-### Elevation & Depth
-
-- Flat architectural hierarchy: depth is communicated through surface step (`--bg-canvas` -> `--bg-surface` -> `--bg-subtle`) and crisp `1px solid var(--border-hairline)` rules.
-- **No `shadow-md`, `shadow-lg`, or blurred glow shadows.**
-- Single exception: floating toast uses at most `0 1px 2px rgba(22, 22, 20, 0.08)` hairline lift (light) or crisp `--border-strong` border (dark).
-
-### Window Shell & Responsive Floor
-
-- Desktop target: `840 × 580` (`--sidebar-w: 204px`, fluid content pane `max-width: 680px` reading measure).
-- Narrow breakpoint (`@media (max-width: 680px)`): sidebar collapses into a compact single-row sticky horizontal header containing wordmark, `V/E` switch, 5 scrollable nav tabs (`white-space: nowrap`), and compact theme switcher.
-- Verified clean down to `320px`: `html, body { overflow-x: clip; }`, `minmax(0, 1fr)` grids, `overflow-wrap: anywhere; min-width: 0` on paths and headers.
+- Flat architectural elevation: surface stepping + `1px solid var(--border-hairline)`. No `shadow-md`/`shadow-lg`.
+- All interactive controls implement the 8 states: default, hover, `:focus-visible`, `:active`, disabled, loading, error, success.
+- Standard easing `cubic-bezier(0.16, 1, 0.3, 1)`, durations `110ms` / `170ms`. Honors `prefers-reduced-motion: reduce`.
+- Custom inline SVG icons only (`stroke="currentColor"`, `stroke-width="1.75"`, `fill="none"`).
 
 ---
 
-## 4. The 8 Mandatory Interactive States
-
-Every interactive control (buttons, switches, nav items, inputs, selects, segmented controls, macro actions) implements all eight states explicitly:
-
-| State | Visual Specification |
-| :--- | :--- |
-| **1. default** | Surface fill + `1px solid var(--border-hairline)` (or solid `--accent` for primary action) |
-| **2. hover** | Subtle background shift (`--bg-subtle` or `--accent-hover`), border tightens to `--border-strong` |
-| **3. `:focus-visible`** | Crisp `2px solid var(--focus-ring)` with `outline-offset: 2px`; never removed |
-| **4. `:active`** | Tactile `transform: translateY(1px)` or `scale(0.985)` (`100ms`) |
-| **5. disabled** | `opacity: 0.48`, `cursor: not-allowed`, no hover lift or press transform |
-| **6. loading** | `aria-busy="true"`, inline minimal CSS ring spinner (`border-top-color: currentColor`), pointer-events locked |
-| **7. error** | `data-state="error"`, `--danger` text/border on `--danger-soft` background, clear inline recovery message |
-| **8. success** | `data-state="success"`, `--accent` checkmark/text on `--accent-soft` background, resets smoothly |
-
----
-
-## 5. Motion & Accessibility
-
-- Standard easing: `cubic-bezier(0.16, 1, 0.3, 1)`.
-- Durations: `110ms` micro press/hover, `160ms` toggle/switch thumb, `180ms` panel fade-in & toast reveal.
-- Animate exclusively `transform`, `opacity`, `background-color`, `border-color`, `color` — never `width`/`height`/`top`/`left`.
-- Respect `@media (prefers-reduced-motion: reduce)`: collapse all animations/transitions to `0.01ms` and remove spinner rotation/shifts.
-- Minimum hit target `>= 32px` desktop / `>= 38px` compact controls, accessible `aria-label` on icon-only buttons, `role="tablist"` / `aria-selected` on segmented controls and nav, `role="switch"` / `aria-checked` on toggles, `aria-live="polite"` on toast and typing preview output.
-
----
-
-## 6. Iconography & Brand Assets
-
-- Custom inline SVG primitives ONLY (`stroke="currentColor"`, `stroke-width="1.75"`, `stroke-linecap="round"`, `stroke-linejoin="round"`, `fill="none"`, `16×16` or `18×18` optical box). No Lucide/Feather CDN, no emojis.
-- Official brand & platform assets:
-  - [`../../assets/brand/zgo-poster.png`](../../assets/brand/zgo-poster.png) — `1200×800` visual identity plate (*Tactile Ink & Warm Paper*)
-  - [`../../assets/icons/zgo-logo.svg`](../../assets/icons/zgo-logo.svg) — vector logo mark (`#1B6B5A` jade lacquer + `#F7F6F3` roman `z` & acute diacritic)
-  - [`../../assets/icons/zgo-icon.png`](../../assets/icons/zgo-icon.png) — `512×512` macOS app icon with standard squircle margin
-  - [`../../assets/icons/zgo.ico`](../../assets/icons/zgo.ico) — Windows multi-size app icon (`16, 24, 32, 48, 64, 256`)
-  - [`../../assets/icons/tray-v.ico`](../../assets/icons/tray-v.ico) — Windows tray icon (`V`, jade `#1B6B5A`, `16, 24, 32, 48`)
-  - [`../../assets/icons/tray-e.ico`](../../assets/icons/tray-e.ico) — Windows tray icon (`E`, slate charcoal `#474742`, `16, 24, 32, 48`)
-
----
-
-## 7. Host <-> UI IPC Protocol (`zgo-ui`)
+## 5. Host <-> UI IPC Protocol (`zgo-ui`)
 
 - **UI -> Host (`window.__zgoPost(payload)`)**:
-  1. Windows WebView2: `window.ipc.postMessage(JSON.stringify(payload))`
-  2. macOS WKWebView: `window.webkit.messageHandlers.zgo.postMessage(payload)`
-  3. Standalone browser QA: local mock fallback (no errors, interactive Telex mini-preview)
-- **Commands (`cmd` tagged enum in `crates/zgo-ui/src/lib.rs`)**:
+  1. Windows native IPC bridge: `window.ipc.postMessage(JSON.stringify(payload))`
+  2. macOS native WKWebView bridge: `window.webkit.messageHandlers.zgo.postMessage(payload)`
+  3. Standalone browser preview: local mock fallback (no fake host diagnostics)
+- **Commands (`UiCommand` tagged enum)**:
   - `ready`
+  - `open_advanced`
   - `update_config { patch }`
   - `preview_typing { raw }`
   - `convert_clipboard { from, to, case_mode, strip_diacritics }`
+  - `check_update`
+  - `install_update`
+  - `add_learned_word { word }`
+  - `remove_learned_word { word }`
+  - `clear_learned_words`
   - `reset_defaults`
   - `open_config_folder`
-  - `reinstall_hook`
+  - `reinstall_hook` (label shown to user: *Làm mới bộ bắt phím*)
   - `quit_app`
 - **Host -> UI (`window.__zgoReceive(msg)`)**:
   - `{ type: "snapshot", data: UiSnapshot }`
   - `{ type: "preview", data: { raw, result } }`
-  - `{ type: "convert_result", data: { ok, message } }`
+  - `{ type: "convert_result", data: { ok, status?, message } }`
 
 ---
 
-## 8. Absolute Prohibitions
+## 6. Absolute Prohibitions
 
 1. No `Inter`, `Roboto`, or `Open Sans`.
 2. No purple, indigo, or neon gradients; no glassmorphism blur soup.
@@ -207,3 +177,4 @@ Every interactive control (buttons, switches, nav items, inputs, selects, segmen
 6. No italic headers (`font-style: italic` on `h1`–`h6` or display marks).
 7. No fabricated telemetry, fake latency claims, or placeholder testimonials.
 8. No external CDN requests, remote fonts, or tracking scripts (100% offline).
+9. No third-party product/engine names in user-facing UI strings; engine is presented strictly as **zGo Core**.

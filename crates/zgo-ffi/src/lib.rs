@@ -1,17 +1,24 @@
-//! C ABI bridge exposing `zgo-core` typing sessions and charset conversion.
+//! C ABI bridge exposing `zgo-core` typing sessions, habits, OTA verification, and charset conversion.
 
 use std::ffi::{CStr, CString, c_char};
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::Path;
 use std::ptr;
 
 use zgo_core::{
-    AppConfig, CaseMode, SessionAction, SessionKey, TypingSession, charset_names,
-    convert_clipboard_text,
+    AppConfig, AppProfile, CaseMode, GhostSuggestion, HabitStore, SessionAction, SessionKey,
+    TypingSession, charset_names, convert_clipboard_text, parse_github_release,
+    verify_file_sha256sums,
 };
 
 /// Opaque session handle owned across the C ABI boundary.
 pub struct ZgoSession {
     inner: TypingSession,
+}
+
+/// Opaque habit store handle owned across the C ABI boundary.
+pub struct ZgoHabits {
+    inner: HabitStore,
 }
 
 /// Converts a C string pointer into an optional `&str`.
@@ -37,10 +44,14 @@ fn into_c_string(value: String) -> *mut c_char {
         .unwrap_or(ptr::null_mut())
 }
 
-fn action_to_c_json(action: &SessionAction) -> *mut c_char {
-    serde_json::to_string(action)
+fn json_to_c_string<T: serde::Serialize>(value: &T) -> *mut c_char {
+    serde_json::to_string(value)
         .map(into_c_string)
         .unwrap_or(ptr::null_mut())
+}
+
+fn action_to_c_json(action: &SessionAction) -> *mut c_char {
+    json_to_c_string(action)
 }
 
 fn parse_config_opt(config_json: Option<&str>) -> Option<AppConfig> {
@@ -71,6 +82,15 @@ fn decode_session_key(kind: u32, codepoint: u32) -> Option<SessionKey> {
         4 => Some(SessionKey::Tab),
         5 => Some(SessionKey::Escape),
         6 => Some(SessionKey::Boundary),
+        _ => None,
+    }
+}
+
+fn decode_app_profile(profile: u32) -> Option<AppProfile> {
+    match profile {
+        0 => Some(AppProfile::Normal),
+        1 => Some(AppProfile::BrowserOmnibox),
+        2 => Some(AppProfile::CodeTerminal),
         _ => None,
     }
 }
@@ -181,7 +201,26 @@ pub unsafe extern "C" fn zgo_session_is_enabled(session: *const ZgoSession) -> b
     .unwrap_or(false)
 }
 
-/// Resets the session's active typing buffer.
+/// Sets the active application profile for `session` (`0=Normal, 1=BrowserOmnibox, 2=CodeTerminal`).
+///
+/// # Safety
+/// `session` must be null or a valid uniquely accessed `ZgoSession` pointer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zgo_session_set_profile(session: *mut ZgoSession, profile: u32) {
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        if session.is_null() {
+            return;
+        }
+        let Some(decoded) = decode_app_profile(profile) else {
+            return;
+        };
+        // SAFETY: Checked non-null above; caller guarantees exclusive access for this call.
+        let session_ref = unsafe { &mut *session };
+        session_ref.inner.set_profile(decoded);
+    }));
+}
+
+/// Resets the session's active typing buffer and shadow line.
 ///
 /// # Safety
 /// `session` must be null or a valid uniquely accessed `ZgoSession` pointer.
@@ -195,6 +234,121 @@ pub unsafe extern "C" fn zgo_session_reset(session: *mut ZgoSession) {
         let session_ref = unsafe { &mut *session };
         session_ref.inner.reset();
     }));
+}
+
+/// Returns the shadow line buffer text currently before the caret.
+///
+/// Free the returned string with [`zgo_string_free`].
+///
+/// # Safety
+/// `session` must be null or a valid `ZgoSession` pointer not mutated concurrently.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zgo_session_current_line(session: *const ZgoSession) -> *mut c_char {
+    catch_unwind(AssertUnwindSafe(|| {
+        if session.is_null() {
+            return ptr::null_mut();
+        }
+        // SAFETY: Checked non-null above; caller guarantees shared valid access for this call.
+        let session_ref = unsafe { &*session };
+        into_c_string(session_ref.inner.current_line().to_string())
+    }))
+    .unwrap_or(ptr::null_mut())
+}
+
+/// Computes a Smart Enter JSON result for `session`'s current shadow line.
+///
+/// Free the returned string with [`zgo_string_free`].
+///
+/// # Safety
+/// `session` must be null or a valid `ZgoSession` pointer not mutated concurrently.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zgo_session_smart_enter_json(session: *const ZgoSession) -> *mut c_char {
+    catch_unwind(AssertUnwindSafe(|| {
+        if session.is_null() {
+            return ptr::null_mut();
+        }
+        // SAFETY: Checked non-null above; caller guarantees shared valid access for this call.
+        let session_ref = unsafe { &*session };
+        json_to_c_string(&session_ref.inner.smart_enter())
+    }))
+    .unwrap_or(ptr::null_mut())
+}
+
+/// Computes an accelerated Backspace JSON action for `session`.
+///
+/// Free the returned string with [`zgo_string_free`].
+///
+/// # Safety
+/// `session` must be null or a valid uniquely accessed `ZgoSession` pointer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zgo_session_backspace_accel_json(
+    session: *mut ZgoSession,
+    now_ms: u64,
+    is_repeat: bool,
+) -> *mut c_char {
+    catch_unwind(AssertUnwindSafe(|| {
+        if session.is_null() {
+            return ptr::null_mut();
+        }
+        // SAFETY: Checked non-null above; caller guarantees exclusive access for this call.
+        let session_ref = unsafe { &mut *session };
+        json_to_c_string(&session_ref.inner.accelerated_backspace(now_ms, is_repeat))
+    }))
+    .unwrap_or(ptr::null_mut())
+}
+
+/// Applies a JSON-encoded `GhostSuggestion` to `session` and returns the JSON `SessionAction`.
+///
+/// Free the returned string with [`zgo_string_free`].
+///
+/// # Safety
+/// `session` must be null or a valid uniquely accessed `ZgoSession` pointer. `suggestion_json`
+/// must be null or a valid NUL-terminated C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zgo_session_accept_ghost_json(
+    session: *mut ZgoSession,
+    suggestion_json: *const c_char,
+) -> *mut c_char {
+    catch_unwind(AssertUnwindSafe(|| {
+        if session.is_null() || suggestion_json.is_null() {
+            return ptr::null_mut();
+        }
+        // SAFETY: Checked non-null above; caller guarantees valid NUL-terminated C string.
+        let Ok(Some(json_str)) = (unsafe { cstr_to_opt_str(suggestion_json) }) else {
+            return ptr::null_mut();
+        };
+        let Ok(suggestion) = serde_json::from_str::<GhostSuggestion>(json_str) else {
+            return ptr::null_mut();
+        };
+        // SAFETY: Checked non-null above; caller guarantees exclusive access for this call.
+        let session_ref = unsafe { &mut *session };
+        let action = session_ref.inner.accept_ghost(&suggestion);
+        action_to_c_json(&action)
+    }))
+    .unwrap_or(ptr::null_mut())
+}
+
+/// Takes the most recently completed line captured on Enter (if non-empty and non-sensitive).
+///
+/// Returns `NULL` when no completed line is pending. Free non-null results with [`zgo_string_free`].
+///
+/// # Safety
+/// `session` must be null or a valid uniquely accessed `ZgoSession` pointer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zgo_session_take_completed_line(session: *mut ZgoSession) -> *mut c_char {
+    catch_unwind(AssertUnwindSafe(|| {
+        if session.is_null() {
+            return ptr::null_mut();
+        }
+        // SAFETY: Checked non-null above; caller guarantees exclusive access for this call.
+        let session_ref = unsafe { &mut *session };
+        session_ref
+            .inner
+            .take_completed_line()
+            .map(into_c_string)
+            .unwrap_or(ptr::null_mut())
+    }))
+    .unwrap_or(ptr::null_mut())
 }
 
 /// Processes a single key event and returns a JSON-encoded `SessionAction`.
@@ -264,6 +418,279 @@ pub unsafe extern "C" fn zgo_session_toggle_raw_json(session: *mut ZgoSession) -
         action_to_c_json(&action)
     }))
     .unwrap_or(ptr::null_mut())
+}
+
+/// Creates a new `ZgoHabits` handle loaded from `path_utf8` (or default OS path if NULL/empty).
+///
+/// Free with [`zgo_habits_free`].
+///
+/// # Safety
+/// If `path_utf8` is non-null, it must point to a valid NUL-terminated C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zgo_habits_new(path_utf8: *const c_char) -> *mut ZgoHabits {
+    catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: Caller guarantees `path_utf8` is either null or a valid NUL-terminated C string.
+        let path_opt = match unsafe { cstr_to_opt_str(path_utf8) } {
+            Ok(opt) => opt,
+            Err(()) => return ptr::null_mut(),
+        };
+        let store = match path_opt.map(str::trim).filter(|p| !p.is_empty()) {
+            Some(p) => {
+                let path = Path::new(p);
+                HabitStore::load_from(path).unwrap_or_else(|_| {
+                    let mut s = HabitStore::new_empty();
+                    s.set_path(path);
+                    s
+                })
+            }
+            None => HabitStore::load(),
+        };
+        Box::into_raw(Box::new(ZgoHabits { inner: store }))
+    }))
+    .unwrap_or(ptr::null_mut())
+}
+
+/// Frees a `ZgoHabits` handle created by [`zgo_habits_new`]. Safe to call with `NULL`.
+///
+/// # Safety
+/// `habits` must be either null or a pointer returned by `zgo_habits_new` that has not yet been
+/// freed and is not concurrently accessed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zgo_habits_free(habits: *mut ZgoHabits) {
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        if habits.is_null() {
+            return;
+        }
+        // SAFETY: Caller guarantees `habits` was allocated by `Box::into_raw` in `zgo_habits_new`
+        // and is uniquely owned here.
+        unsafe {
+            drop(Box::from_raw(habits));
+        }
+    }));
+}
+
+/// Predicts an inline ghost suggestion for `line_before_cursor`.
+///
+/// Returns a JSON `GhostSuggestion` string or `NULL` if no suggestion matches.
+/// Free non-null results with [`zgo_string_free`].
+///
+/// # Safety
+/// `habits` must be null or a valid `ZgoHabits` pointer not mutated concurrently.
+/// `line_before_cursor` must be null or a valid NUL-terminated C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zgo_habits_predict_json(
+    habits: *const ZgoHabits,
+    line_before_cursor: *const c_char,
+    now_ms: u64,
+) -> *mut c_char {
+    catch_unwind(AssertUnwindSafe(|| {
+        if habits.is_null() || line_before_cursor.is_null() {
+            return ptr::null_mut();
+        }
+        // SAFETY: Checked non-null above; caller guarantees valid NUL-terminated C string.
+        let Ok(Some(line)) = (unsafe { cstr_to_opt_str(line_before_cursor) }) else {
+            return ptr::null_mut();
+        };
+        // SAFETY: Checked non-null above; caller guarantees shared valid access for this call.
+        let store = unsafe { &*habits };
+        store
+            .inner
+            .predict(line, now_ms)
+            .map(|sug| json_to_c_string(&sug))
+            .unwrap_or(ptr::null_mut())
+    }))
+    .unwrap_or(ptr::null_mut())
+}
+
+/// Learns words, bigrams, and phrases from `text` (automatically skipping secrets).
+///
+/// # Safety
+/// `habits` must be null or a valid uniquely accessed `ZgoHabits` pointer.
+/// `text` must be null or a valid NUL-terminated C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zgo_habits_learn(
+    habits: *mut ZgoHabits,
+    text: *const c_char,
+    now_ms: u64,
+) {
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        if habits.is_null() || text.is_null() {
+            return;
+        }
+        // SAFETY: Checked non-null above; caller guarantees valid NUL-terminated C string.
+        let Ok(Some(s)) = (unsafe { cstr_to_opt_str(text) }) else {
+            return;
+        };
+        // SAFETY: Checked non-null above; caller guarantees exclusive access for this call.
+        let store = unsafe { &mut *habits };
+        store.inner.learn_text(s, now_ms);
+    }));
+}
+
+/// Adds a custom word to `habits`.
+///
+/// # Safety
+/// `habits` must be null or a valid uniquely accessed `ZgoHabits` pointer.
+/// `word` must be null or a valid NUL-terminated C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zgo_habits_add_word(habits: *mut ZgoHabits, word: *const c_char) {
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        if habits.is_null() || word.is_null() {
+            return;
+        }
+        // SAFETY: Checked non-null above; caller guarantees valid NUL-terminated C string.
+        let Ok(Some(w)) = (unsafe { cstr_to_opt_str(word) }) else {
+            return;
+        };
+        // SAFETY: Checked non-null above; caller guarantees exclusive access for this call.
+        let store = unsafe { &mut *habits };
+        store.inner.add_word(w);
+    }));
+}
+
+/// Removes `word` from custom and learned words.
+///
+/// # Safety
+/// `habits` must be null or a valid uniquely accessed `ZgoHabits` pointer.
+/// `word` must be null or a valid NUL-terminated C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zgo_habits_remove_word(
+    habits: *mut ZgoHabits,
+    word: *const c_char,
+) -> bool {
+    catch_unwind(AssertUnwindSafe(|| {
+        if habits.is_null() || word.is_null() {
+            return false;
+        }
+        // SAFETY: Checked non-null above; caller guarantees valid NUL-terminated C string.
+        let Ok(Some(w)) = (unsafe { cstr_to_opt_str(word) }) else {
+            return false;
+        };
+        // SAFETY: Checked non-null above; caller guarantees exclusive access for this call.
+        let store = unsafe { &mut *habits };
+        store.inner.remove_word(w)
+    }))
+    .unwrap_or(false)
+}
+
+/// Clears all learned habits and custom words from `habits`.
+///
+/// # Safety
+/// `habits` must be null or a valid uniquely accessed `ZgoHabits` pointer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zgo_habits_clear(habits: *mut ZgoHabits) {
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        if habits.is_null() {
+            return;
+        }
+        // SAFETY: Checked non-null above; caller guarantees exclusive access for this call.
+        let store = unsafe { &mut *habits };
+        store.inner.clear();
+    }));
+}
+
+/// Returns a JSON array containing up to `limit` top words from `habits`.
+///
+/// Free with [`zgo_string_free`].
+///
+/// # Safety
+/// `habits` must be null or a valid `ZgoHabits` pointer not mutated concurrently.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zgo_habits_top_words_json(
+    habits: *const ZgoHabits,
+    limit: u32,
+) -> *mut c_char {
+    catch_unwind(AssertUnwindSafe(|| {
+        if habits.is_null() {
+            return ptr::null_mut();
+        }
+        // SAFETY: Checked non-null above; caller guarantees shared valid access for this call.
+        let store = unsafe { &*habits };
+        json_to_c_string(&store.inner.top_words(limit as usize))
+    }))
+    .unwrap_or(ptr::null_mut())
+}
+
+/// Atomically saves `habits` to its backing path.
+///
+/// # Safety
+/// `habits` must be null or a valid `ZgoHabits` pointer not mutated concurrently.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zgo_habits_save(habits: *const ZgoHabits) -> bool {
+    catch_unwind(AssertUnwindSafe(|| {
+        if habits.is_null() {
+            return false;
+        }
+        // SAFETY: Checked non-null above; caller guarantees shared valid access for this call.
+        let store = unsafe { &*habits };
+        store.inner.save().is_ok()
+    }))
+    .unwrap_or(false)
+}
+
+/// Parses a GitHub Releases API JSON response and returns a JSON `OtaStatus`.
+///
+/// Free with [`zgo_string_free`].
+///
+/// # Safety
+/// Non-null pointers must reference valid NUL-terminated C strings.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zgo_ota_parse_release_json(
+    body: *const c_char,
+    current_version: *const c_char,
+    asset_name: *const c_char,
+) -> *mut c_char {
+    catch_unwind(AssertUnwindSafe(|| {
+        if body.is_null() || current_version.is_null() {
+            return ptr::null_mut();
+        }
+        // SAFETY: Caller guarantees non-null pointers reference valid NUL-terminated C strings.
+        let Ok(Some(body_str)) = (unsafe { cstr_to_opt_str(body) }) else {
+            return ptr::null_mut();
+        };
+        // SAFETY: Checked non-null above; caller guarantees valid NUL-terminated C string.
+        let Ok(Some(cur_str)) = (unsafe { cstr_to_opt_str(current_version) }) else {
+            return ptr::null_mut();
+        };
+        // SAFETY: Caller guarantees `asset_name` is null or a valid NUL-terminated C string.
+        let Ok(asset_opt) = (unsafe { cstr_to_opt_str(asset_name) }) else {
+            return ptr::null_mut();
+        };
+        let status = parse_github_release(body_str, cur_str, asset_opt.unwrap_or(""));
+        json_to_c_string(&status)
+    }))
+    .unwrap_or(ptr::null_mut())
+}
+
+/// Verifies `file_path`'s SHA-256 hash against `asset_name` inside `sha256sums_text`.
+///
+/// # Safety
+/// Non-null pointers must reference valid NUL-terminated C strings.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zgo_ota_verify_sha256(
+    file_path: *const c_char,
+    sha256sums_text: *const c_char,
+    asset_name: *const c_char,
+) -> bool {
+    catch_unwind(AssertUnwindSafe(|| {
+        if file_path.is_null() || sha256sums_text.is_null() || asset_name.is_null() {
+            return false;
+        }
+        // SAFETY: Caller guarantees non-null pointers reference valid NUL-terminated C strings.
+        let Ok(Some(path_str)) = (unsafe { cstr_to_opt_str(file_path) }) else {
+            return false;
+        };
+        // SAFETY: Checked non-null above; caller guarantees valid NUL-terminated C string.
+        let Ok(Some(sums_str)) = (unsafe { cstr_to_opt_str(sha256sums_text) }) else {
+            return false;
+        };
+        // SAFETY: Checked non-null above; caller guarantees valid NUL-terminated C string.
+        let Ok(Some(asset_str)) = (unsafe { cstr_to_opt_str(asset_name) }) else {
+            return false;
+        };
+        verify_file_sha256sums(Path::new(path_str), sums_str, asset_str).unwrap_or(false)
+    }))
+    .unwrap_or(false)
 }
 
 /// Runs a temporary typing preview over `raw_utf8` using `config_json` (`NULL`/empty uses defaults).
@@ -376,6 +803,8 @@ pub unsafe extern "C" fn zgo_string_free(ptr: *mut c_char) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+    use zgo_core::{BackspaceAction, OtaStatus, SmartEnterResult, sha256_file_hex};
 
     fn take_c_string(ptr: *mut c_char) -> String {
         assert!(!ptr.is_null(), "expected non-null C string");
@@ -394,14 +823,34 @@ mod tests {
         // SAFETY: Testing null-pointer contracts explicitly documented as safe.
         unsafe {
             zgo_session_free(ptr::null_mut());
+            zgo_habits_free(ptr::null_mut());
             zgo_string_free(ptr::null_mut());
             assert!(!zgo_session_apply_config(ptr::null_mut(), ptr::null()));
             zgo_session_set_enabled(ptr::null_mut(), false);
             assert!(!zgo_session_is_enabled(ptr::null()));
+            zgo_session_set_profile(ptr::null_mut(), 2);
             zgo_session_reset(ptr::null_mut());
+            assert!(zgo_session_current_line(ptr::null()).is_null());
+            assert!(zgo_session_smart_enter_json(ptr::null()).is_null());
+            assert!(zgo_session_backspace_accel_json(ptr::null_mut(), 0, false).is_null());
+            assert!(zgo_session_accept_ghost_json(ptr::null_mut(), ptr::null()).is_null());
+            assert!(zgo_session_take_completed_line(ptr::null_mut()).is_null());
             assert!(zgo_session_process_key_json(ptr::null_mut(), 0, b'a' as u32).is_null());
             assert!(zgo_session_rescue_last_word_json(ptr::null_mut()).is_null());
             assert!(zgo_session_toggle_raw_json(ptr::null_mut()).is_null());
+            assert!(zgo_habits_predict_json(ptr::null(), ptr::null(), 0).is_null());
+            zgo_habits_learn(ptr::null_mut(), ptr::null(), 0);
+            zgo_habits_add_word(ptr::null_mut(), ptr::null());
+            assert!(!zgo_habits_remove_word(ptr::null_mut(), ptr::null()));
+            zgo_habits_clear(ptr::null_mut());
+            assert!(zgo_habits_top_words_json(ptr::null(), 10).is_null());
+            assert!(!zgo_habits_save(ptr::null()));
+            assert!(zgo_ota_parse_release_json(ptr::null(), ptr::null(), ptr::null()).is_null());
+            assert!(!zgo_ota_verify_sha256(
+                ptr::null(),
+                ptr::null(),
+                ptr::null()
+            ));
             assert!(zgo_preview_sequence(ptr::null(), ptr::null()).is_null());
             assert!(
                 zgo_convert_text(ptr::null(), ptr::null(), ptr::null(), ptr::null(), false)
@@ -418,11 +867,13 @@ mod tests {
         unsafe {
             assert!(zgo_session_new(bad_json.as_ptr()).is_null());
             assert!(zgo_session_new(bad_utf8.as_ptr()).is_null());
+            assert!(zgo_habits_new(bad_utf8.as_ptr()).is_null());
 
             let session = zgo_session_new(ptr::null());
             assert!(!session.is_null());
             assert!(!zgo_session_apply_config(session, bad_json.as_ptr()));
             assert!(!zgo_session_apply_config(session, bad_utf8.as_ptr()));
+            assert!(zgo_session_accept_ghost_json(session, bad_json.as_ptr()).is_null());
             assert!(zgo_session_process_key_json(session, 99, 0).is_null());
             assert!(zgo_session_process_key_json(session, 0, 0xD800).is_null());
             zgo_session_free(session);
@@ -479,6 +930,159 @@ mod tests {
             assert!(zgo_session_apply_config(session, vni_cfg.as_ptr()));
             zgo_session_free(session);
         }
+    }
+
+    #[test]
+    fn session_smart_features_and_profile_work() {
+        // SAFETY: Valid pointers allocated and freed cleanly within this test.
+        unsafe {
+            let session = zgo_session_new(ptr::null());
+            assert!(!session.is_null());
+
+            // Type bullet item and test Smart Enter
+            for c in "- mucj 1".chars() {
+                let _ = take_c_string(zgo_session_process_key_json(session, 0, c as u32));
+            }
+            let line = take_c_string(zgo_session_current_line(session));
+            assert_eq!(line, "- mục 1");
+
+            let smart_json = take_c_string(zgo_session_smart_enter_json(session));
+            let smart: SmartEnterResult = serde_json::from_str(&smart_json).unwrap();
+            assert_eq!(
+                smart,
+                SmartEnterResult::Replace {
+                    backspaces: 0,
+                    text: "\n- ".to_string()
+                }
+            );
+
+            // Accelerated backspace returns Normal first, then DeleteChars on hold
+            for step in 0..5u64 {
+                let bs_json = take_c_string(zgo_session_backspace_accel_json(
+                    session,
+                    1000 + step * 50,
+                    true,
+                ));
+                let bs: BackspaceAction = serde_json::from_str(&bs_json).unwrap();
+                assert_eq!(bs, BackspaceAction::Normal);
+            }
+            let bs_json = take_c_string(zgo_session_backspace_accel_json(session, 1300, true));
+            let bs: BackspaceAction = serde_json::from_str(&bs_json).unwrap();
+            assert!(matches!(bs, BackspaceAction::DeleteChars { count } if count >= 1));
+
+            // Accept ghost suggestion updates current_line
+            let ghost =
+                CString::new(r#"{"suffix":"0","replace_len":0,"replacement":"0"}"#).unwrap();
+            let ghost_action_json =
+                take_c_string(zgo_session_accept_ghost_json(session, ghost.as_ptr()));
+            let ghost_action: SessionAction = serde_json::from_str(&ghost_action_json).unwrap();
+            assert_eq!(
+                ghost_action,
+                SessionAction::Replace {
+                    backspaces: 0,
+                    text: "0".to_string()
+                }
+            );
+            assert_eq!(take_c_string(zgo_session_current_line(session)), "- mục 10");
+
+            // Enter captures completed line
+            let _ = take_c_string(zgo_session_process_key_json(session, 2, 0));
+            let completed = take_c_string(zgo_session_take_completed_line(session));
+            assert_eq!(completed, "- mục 10");
+            assert!(zgo_session_take_completed_line(session).is_null());
+
+            // CodeTerminal profile bypasses path tokens
+            zgo_session_set_profile(session, 2);
+            let mut term_out = String::new();
+            for c in "/userr/local".chars() {
+                let json = take_c_string(zgo_session_process_key_json(session, 0, c as u32));
+                let action: SessionAction = serde_json::from_str(&json).unwrap();
+                assert_eq!(action, SessionAction::PassThrough);
+                term_out.push(c);
+            }
+            assert_eq!(term_out, "/userr/local");
+
+            zgo_session_free(session);
+        }
+    }
+
+    #[test]
+    fn habits_and_ota_ffi_round_trip() {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("zgo_ffi_test_{}_{nonce}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let habits_path = dir.join("habits.json");
+        let asset_path = dir.join("zgo-x64.exe");
+        std::fs::write(&asset_path, b"zgo-test-binary").unwrap();
+        let expected_hash = sha256_file_hex(&asset_path).unwrap();
+
+        let habits_c = CString::new(habits_path.to_str().unwrap()).unwrap();
+        let sample = CString::new("triển khai tính năng tìm kiếm").unwrap();
+        let custom = CString::new("zGoEngine").unwrap();
+        let prefix = CString::new("zGoE").unwrap();
+        let asset_c = CString::new(asset_path.to_str().unwrap()).unwrap();
+        let asset_name = CString::new("zgo-x64.exe").unwrap();
+        let sums = CString::new(format!("{expected_hash}  zgo-x64.exe\n")).unwrap();
+        let release_json = CString::new(
+            r#"{
+                "tag_name": "v0.0.2",
+                "html_url": "https://github.com/magicxlll/zGo/releases/tag/v0.0.2",
+                "body": "Notes",
+                "assets": [{
+                    "name": "zgo-x64.exe",
+                    "browser_download_url": "https://github.com/magicxlll/zGo/releases/download/v0.0.2/zgo-x64.exe",
+                    "size": 15
+                }]
+            }"#,
+        )
+        .unwrap();
+        let cur_ver = CString::new("0.0.1").unwrap();
+
+        // SAFETY: All pointers are valid NUL-terminated C strings or live handles.
+        unsafe {
+            let habits = zgo_habits_new(habits_c.as_ptr());
+            assert!(!habits.is_null());
+            zgo_habits_learn(habits, sample.as_ptr(), 1_700_000_000_000);
+            zgo_habits_add_word(habits, custom.as_ptr());
+            let top_json = take_c_string(zgo_habits_top_words_json(habits, 5));
+            let top: Vec<String> = serde_json::from_str(&top_json).unwrap();
+            assert_eq!(top.first().map(String::as_str), Some("zGoEngine"));
+
+            let pred_json = take_c_string(zgo_habits_predict_json(
+                habits,
+                prefix.as_ptr(),
+                1_700_000_001_000,
+            ));
+            let pred: GhostSuggestion = serde_json::from_str(&pred_json).unwrap();
+            assert_eq!(pred.suffix, "ngine");
+
+            assert!(zgo_habits_save(habits));
+            assert!(zgo_habits_remove_word(habits, custom.as_ptr()));
+            zgo_habits_clear(habits);
+            let empty_top: Vec<String> =
+                serde_json::from_str(&take_c_string(zgo_habits_top_words_json(habits, 5))).unwrap();
+            assert!(empty_top.is_empty());
+            zgo_habits_free(habits);
+
+            let ota_json = take_c_string(zgo_ota_parse_release_json(
+                release_json.as_ptr(),
+                cur_ver.as_ptr(),
+                asset_name.as_ptr(),
+            ));
+            let status: OtaStatus = serde_json::from_str(&ota_json).unwrap();
+            assert!(matches!(status, OtaStatus::UpdateAvailable { .. }));
+
+            assert!(zgo_ota_verify_sha256(
+                asset_c.as_ptr(),
+                sums.as_ptr(),
+                asset_name.as_ptr()
+            ));
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

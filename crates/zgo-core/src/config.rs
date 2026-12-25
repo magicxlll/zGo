@@ -31,6 +31,47 @@ pub const DEFAULT_SHIFT_LEFT_APPS: &[&str] = &[
     "arc.exe",
 ];
 
+/// Default terminal and IDE process names / bundle IDs (lowercase) using [`AppProfile::CodeTerminal`].
+pub const DEFAULT_CODE_TERMINAL_APPS: &[&str] = &[
+    "windowsterminal.exe",
+    "wt.exe",
+    "powershell.exe",
+    "pwsh.exe",
+    "cmd.exe",
+    "alacritty.exe",
+    "wezterm-gui.exe",
+    "mintty.exe",
+    "code.exe",
+    "cursor.exe",
+    "windsurf.exe",
+    "idea64.exe",
+    "rustrover64.exe",
+    "clion64.exe",
+    "pycharm64.exe",
+    "webstorm64.exe",
+    "zed.exe",
+    "zdr.exe",
+    "com.apple.terminal",
+    "com.googlecode.iterm2",
+    "dev.warp.warp-stable",
+    "com.microsoft.vscode",
+    "com.todesktop.230313mzl4w4u92",
+    "dev.zed.zed",
+];
+
+/// Default GitHub repository used for OTA release checks.
+pub const DEFAULT_OTA_REPO: &str = "magicxlll/zGo";
+
+/// Active application profile controlling composition guards and injection pacing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum AppProfile {
+    #[default]
+    Normal,
+    BrowserOmnibox,
+    CodeTerminal,
+}
+
 /// UI theme preference.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
@@ -142,6 +183,25 @@ fn default_shift_left_apps() -> Vec<String> {
         .collect()
 }
 
+fn default_code_terminal_apps() -> Vec<String> {
+    DEFAULT_CODE_TERMINAL_APPS
+        .iter()
+        .map(|s| (*s).to_string())
+        .collect()
+}
+
+fn default_terminal_pace_ms() -> u32 {
+    2
+}
+
+fn default_accel_backspace_speed() -> u8 {
+    3
+}
+
+fn default_ota_repo() -> String {
+    DEFAULT_OTA_REPO.to_string()
+}
+
 /// Persistent application configuration for zGo v2.
 ///
 /// Every field carries a serde default so older or partial JSON files load safely.
@@ -172,6 +232,26 @@ pub struct AppConfig {
     #[serde(default = "default_shift_left_apps")]
     pub shift_left_apps: Vec<String>,
     pub app_lang_memory: BTreeMap<String, bool>,
+    #[serde(default = "default_true")]
+    pub code_mode: bool,
+    #[serde(default = "default_code_terminal_apps")]
+    pub code_terminal_apps: Vec<String>,
+    #[serde(default = "default_terminal_pace_ms")]
+    pub terminal_pace_ms: u32,
+    #[serde(default = "default_true")]
+    pub ghost_enabled: bool,
+    #[serde(default = "default_true")]
+    pub auto_learn_enabled: bool,
+    #[serde(default = "default_true")]
+    pub smart_enter_enabled: bool,
+    #[serde(default = "default_true")]
+    pub accel_backspace_enabled: bool,
+    #[serde(default = "default_accel_backspace_speed")]
+    pub accel_backspace_speed: u8,
+    #[serde(default = "default_true")]
+    pub ota_auto_check: bool,
+    #[serde(default = "default_ota_repo")]
+    pub ota_repo: String,
 }
 
 impl Default for AppConfig {
@@ -194,6 +274,16 @@ impl Default for AppConfig {
             excluded_apps: default_excluded_apps(),
             shift_left_apps: default_shift_left_apps(),
             app_lang_memory: BTreeMap::new(),
+            code_mode: true,
+            code_terminal_apps: default_code_terminal_apps(),
+            terminal_pace_ms: default_terminal_pace_ms(),
+            ghost_enabled: true,
+            auto_learn_enabled: true,
+            smart_enter_enabled: true,
+            accel_backspace_enabled: true,
+            accel_backspace_speed: default_accel_backspace_speed(),
+            ota_auto_check: true,
+            ota_repo: default_ota_repo(),
         }
     }
 }
@@ -206,6 +296,15 @@ fn normalize_app_id(app_id: &str) -> String {
 }
 
 impl AppConfig {
+    /// Clamps numeric settings into their supported bounds.
+    pub fn sanitize(&mut self) {
+        self.terminal_pace_ms = self.terminal_pace_ms.clamp(0, 15);
+        self.accel_backspace_speed = self.accel_backspace_speed.clamp(1, 5);
+        if self.ota_repo.trim().is_empty() {
+            self.ota_repo = default_ota_repo();
+        }
+    }
+
     /// Applies a partial JSON object patch onto this config atomically.
     ///
     /// On validation or deserialization error, `self` remains unchanged.
@@ -224,9 +323,40 @@ impl AppConfig {
         for (key, value) in patch_obj {
             base_obj.insert(key.clone(), value.clone());
         }
-        let updated: Self = serde_json::from_value(base)?;
+        let mut updated: Self = serde_json::from_value(base)?;
+        updated.sanitize();
         *self = updated;
         Ok(())
+    }
+
+    /// Classifies `app_id` into an [`AppProfile`].
+    ///
+    /// `code_terminal_apps` is checked first, followed by `shift_left_apps`.
+    pub fn app_profile(&self, app_id: &str) -> AppProfile {
+        let needle = normalize_app_id(app_id);
+        if needle.is_empty() {
+            return AppProfile::Normal;
+        }
+        if self
+            .code_terminal_apps
+            .iter()
+            .any(|entry| normalize_app_id(entry) == needle)
+        {
+            return AppProfile::CodeTerminal;
+        }
+        if self
+            .shift_left_apps
+            .iter()
+            .any(|entry| normalize_app_id(entry) == needle)
+        {
+            return AppProfile::BrowserOmnibox;
+        }
+        AppProfile::Normal
+    }
+
+    /// Returns `true` if `app_id` (executable name or full path) is in `code_terminal_apps`.
+    pub fn is_code_terminal_app(&self, app_id: &str) -> bool {
+        self.app_profile(app_id) == AppProfile::CodeTerminal
     }
 
     /// Returns `true` if `app_id` (executable name or full path) is in `excluded_apps`.
@@ -294,7 +424,8 @@ impl AppConfig {
     /// Loads configuration from an explicit path.
     pub fn load_from(path: &Path) -> Result<Self, CoreError> {
         let bytes = fs::read(path)?;
-        let config: Self = serde_json::from_slice(&bytes)?;
+        let mut config: Self = serde_json::from_slice(&bytes)?;
+        config.sanitize();
         Ok(config)
     }
 

@@ -60,8 +60,10 @@ struct ZgoMacroEntry: Codable, Equatable {
     }
 }
 
-/// Mirrors `zgo_core::config::AppConfig` so `config.json` is fully compatible with Rust core.
+/// Mirrors `zgo_core::config::AppConfig` so `config.json` stays compatible with zGo Core.
 struct ZgoConfig: Codable, Equatable {
+    static let defaultOtaRepo = "magicxlll/zGo"
+
     static let defaultExcludedApps = [
         "mstsc.exe",
         "rustdesk.exe",
@@ -83,6 +85,33 @@ struct ZgoConfig: Codable, Equatable {
         "arc.exe",
     ]
 
+    static let defaultCodeTerminalApps = [
+        "windowsterminal.exe",
+        "wt.exe",
+        "powershell.exe",
+        "pwsh.exe",
+        "cmd.exe",
+        "alacritty.exe",
+        "wezterm-gui.exe",
+        "mintty.exe",
+        "code.exe",
+        "cursor.exe",
+        "windsurf.exe",
+        "idea64.exe",
+        "rustrover64.exe",
+        "clion64.exe",
+        "pycharm64.exe",
+        "webstorm64.exe",
+        "zed.exe",
+        "zdr.exe",
+        "com.apple.terminal",
+        "com.googlecode.iterm2",
+        "dev.warp.warp-stable",
+        "com.microsoft.vscode",
+        "com.todesktop.230313mzl4w4u92",
+        "dev.zed.zed",
+    ]
+
     var enabled: Bool = true
     var input_method: String = "telex"
     var modern_tone: Bool = true
@@ -100,6 +129,16 @@ struct ZgoConfig: Codable, Equatable {
     var excluded_apps: [String] = defaultExcludedApps
     var shift_left_apps: [String] = defaultShiftLeftApps
     var app_lang_memory: [String: Bool] = [:]
+    var code_mode: Bool = true
+    var code_terminal_apps: [String] = defaultCodeTerminalApps
+    var terminal_pace_ms: Int = 2
+    var ghost_enabled: Bool = true
+    var auto_learn_enabled: Bool = true
+    var smart_enter_enabled: Bool = true
+    var accel_backspace_enabled: Bool = true
+    var accel_backspace_speed: Int = 3
+    var ota_auto_check: Bool = true
+    var ota_repo: String = defaultOtaRepo
 
     init() {}
 
@@ -122,6 +161,25 @@ struct ZgoConfig: Codable, Equatable {
         self.excluded_apps = try c.decodeIfPresent([String].self, forKey: .excluded_apps) ?? Self.defaultExcludedApps
         self.shift_left_apps = try c.decodeIfPresent([String].self, forKey: .shift_left_apps) ?? Self.defaultShiftLeftApps
         self.app_lang_memory = try c.decodeIfPresent([String: Bool].self, forKey: .app_lang_memory) ?? [:]
+        self.code_mode = try c.decodeIfPresent(Bool.self, forKey: .code_mode) ?? true
+        self.code_terminal_apps = try c.decodeIfPresent([String].self, forKey: .code_terminal_apps) ?? Self.defaultCodeTerminalApps
+        self.terminal_pace_ms = try c.decodeIfPresent(Int.self, forKey: .terminal_pace_ms) ?? 2
+        self.ghost_enabled = try c.decodeIfPresent(Bool.self, forKey: .ghost_enabled) ?? true
+        self.auto_learn_enabled = try c.decodeIfPresent(Bool.self, forKey: .auto_learn_enabled) ?? true
+        self.smart_enter_enabled = try c.decodeIfPresent(Bool.self, forKey: .smart_enter_enabled) ?? true
+        self.accel_backspace_enabled = try c.decodeIfPresent(Bool.self, forKey: .accel_backspace_enabled) ?? true
+        self.accel_backspace_speed = try c.decodeIfPresent(Int.self, forKey: .accel_backspace_speed) ?? 3
+        self.ota_auto_check = try c.decodeIfPresent(Bool.self, forKey: .ota_auto_check) ?? true
+        self.ota_repo = try c.decodeIfPresent(String.self, forKey: .ota_repo) ?? Self.defaultOtaRepo
+        sanitize()
+    }
+
+    mutating func sanitize() {
+        terminal_pace_ms = min(max(terminal_pace_ms, 0), 15)
+        accel_backspace_speed = min(max(accel_backspace_speed, 1), 5)
+        if ota_repo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            ota_repo = Self.defaultOtaRepo
+        }
     }
 
     static var configDirectoryURL: URL {
@@ -167,13 +225,27 @@ struct ZgoConfig: Codable, Equatable {
         return (parts.last.map(String.init) ?? trimmed).lowercased()
     }
 
-    func isExcludedApp(bundleId: String, name: String) -> Bool {
+    private func listContains(_ list: [String], bundleId: String, name: String) -> Bool {
         let b = Self.normalizeAppId(bundleId)
         let n = Self.normalizeAppId(name)
-        return excluded_apps.contains { raw in
+        return list.contains { raw in
             let entry = Self.normalizeAppId(raw)
             return !entry.isEmpty && (entry == b || entry == n)
         }
+    }
+
+    func isExcludedApp(bundleId: String, name: String) -> Bool {
+        listContains(excluded_apps, bundleId: bundleId, name: name)
+    }
+
+    func appProfile(bundleId: String, name: String) -> (raw: UInt32, slug: String) {
+        if listContains(code_terminal_apps, bundleId: bundleId, name: name) {
+            return (ZGO_PROFILE_CODE_TERMINAL.rawValue, "code_terminal")
+        }
+        if listContains(shift_left_apps, bundleId: bundleId, name: name) {
+            return (ZGO_PROFILE_BROWSER_OMNIBOX.rawValue, "browser_omnibox")
+        }
+        return (ZGO_PROFILE_NORMAL.rawValue, "normal")
     }
 
     mutating func applyUiPatch(_ patch: [String: Any]) -> Bool {
@@ -195,7 +267,7 @@ struct ZgoConfig: Codable, Equatable {
                 base["w2u"] = value
             case "bracket_keys":
                 base["brackets"] = value
-            case "rescue_hotkey", "status":
+            case "rescue_hotkey", "status", "ota", "learned_words":
                 continue
             default:
                 base[key] = value
@@ -203,11 +275,12 @@ struct ZgoConfig: Codable, Equatable {
         }
 
         guard let mergedData = try? JSONSerialization.data(withJSONObject: base),
-              let decoded = try? JSONDecoder().decode(ZgoConfig.self, from: mergedData)
+              var decoded = try? JSONDecoder().decode(ZgoConfig.self, from: mergedData)
         else {
             return false
         }
 
+        decoded.sanitize()
         self = decoded
         return true
     }
@@ -234,6 +307,30 @@ enum ZgoAction {
             return .replace(backspaces: max(0, bs), text: text)
         default:
             return .passThrough
+        }
+    }
+}
+
+private enum BackspaceAccelAction {
+    case normal
+    case deleteChars(count: Int)
+    case deleteWordFallback
+
+    static func parse(json: String) -> BackspaceAccelAction {
+        guard let data = json.data(using: .utf8),
+              let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let kind = obj["kind"] as? String
+        else {
+            return .normal
+        }
+        switch kind {
+        case "delete_chars":
+            let count = (obj["count"] as? Int) ?? (obj["count"] as? NSNumber)?.intValue ?? 0
+            return count > 0 ? .deleteChars(count: count) : .normal
+        case "delete_word_fallback":
+            return .deleteWordFallback
+        default:
+            return .normal
         }
     }
 }
@@ -275,18 +372,25 @@ private func normalizeCharsetName(_ raw: String) -> String {
     }
 }
 
-/// Owns the `ZgoSession` FFI handle, persistent configuration, CGEventTap hook, and SmartSwitch.
+/// Owns the `ZgoSession` and `ZgoHabits` FFI handles, config, CGEventTap listener, ghost overlay, and OTA updater.
 final class RustBridge {
     private var session: OpaquePointer?
+    private var habits: OpaquePointer?
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
     private var workspaceObserver: NSObjectProtocol?
+    private var pendingHabitsSave: DispatchWorkItem?
+
+    private let ghostOverlay = GhostOverlayController()
+    private let updater: ZgoUpdater
 
     private(set) var config: ZgoConfig
-    private(set) var hookActive: Bool = false
+    private(set) var listenerActive: Bool = false
     private(set) var focusedApp: String = ""
     private(set) var focusedAppName: String = ""
     private(set) var focusedAppExcluded: Bool = false
+    private(set) var activeProfileRaw: UInt32 = ZGO_PROFILE_NORMAL.rawValue
+    private(set) var activeProfileSlug: String = "normal"
     private(set) var rescueHotkey: String = "ctrl_shift_r"
     private(set) var lastError: String?
 
@@ -296,8 +400,15 @@ final class RustBridge {
 
     var onStateChanged: (() -> Void)?
 
+    private var appVersion: String {
+        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "0.0.1"
+    }
+
     init() {
         self.config = ZgoConfig.load()
+        let ver = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "0.0.1"
+        self.updater = ZgoUpdater(currentVersion: ver)
+
         // Prevent Electron / hung apps from stalling the global CGEventTap.
         let systemWide = AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(systemWide, 0.1)
@@ -310,10 +421,23 @@ final class RustBridge {
         if let session = self.session {
             zgo_session_set_enabled(session, config.enabled)
         }
+
+        self.habits = zgo_habits_new(nil)
+        self.ghostOverlay.applyTheme(config.theme)
+
+        self.updater.onStateChanged = { [weak self] in
+            self?.notifyStateChanged()
+        }
     }
 
     deinit {
         stop()
+        pendingHabitsSave?.cancel()
+        if let habits = habits {
+            _ = zgo_habits_save(habits)
+            zgo_habits_free(habits)
+            self.habits = nil
+        }
         if let session = session {
             zgo_session_free(session)
             self.session = nil
@@ -330,9 +454,17 @@ final class RustBridge {
         startWorkspaceObserver()
         installEventTap()
         notifyStateChanged()
+
+        if config.ota_auto_check {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak self] in
+                guard let self = self, self.config.ota_auto_check else { return }
+                self.checkForUpdates()
+            }
+        }
     }
 
     func stop() {
+        ghostOverlay.hide()
         removeEventTap()
         if let observer = workspaceObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(observer)
@@ -340,12 +472,17 @@ final class RustBridge {
         }
     }
 
-    func reinstallHook() {
+    func refreshListener() {
+        ghostOverlay.hide()
         removeEventTap()
         let systemWide = AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(systemWide, 0.1)
         installEventTap()
         notifyStateChanged()
+    }
+
+    func applyOverlayTheme(_ theme: String) {
+        ghostOverlay.applyTheme(theme)
     }
 
     func promptAccessibilityPermission() {
@@ -357,6 +494,7 @@ final class RustBridge {
     }
 
     func setVietnameseEnabled(_ enabled: Bool, rememberForApp: Bool = true) {
+        ghostOverlay.hide()
         if let session = session {
             zgo_session_set_enabled(session, enabled)
             zgo_session_reset(session)
@@ -374,6 +512,7 @@ final class RustBridge {
     }
 
     func setInputMethod(_ method: String) {
+        ghostOverlay.hide()
         config.input_method = method
         applyConfigToSession()
         saveConfig()
@@ -394,31 +533,39 @@ final class RustBridge {
         }
         lastError = nil
         applyConfigToSession()
+        if !config.ghost_enabled {
+            ghostOverlay.hide()
+        }
+        ghostOverlay.applyTheme(config.theme)
         if config.enabled != prevEnabled, config.smart_switch, !focusedApp.isEmpty, !focusedAppExcluded {
             config.app_lang_memory[focusedApp] = config.enabled
         }
-        focusedAppExcluded = config.isExcludedApp(bundleId: focusedApp, name: focusedAppName)
+        updateFocusedAppClassification()
         saveConfig()
         notifyStateChanged()
         return true
     }
 
     func resetDefaults() {
+        ghostOverlay.hide()
         config = ZgoConfig()
         rescueHotkey = "ctrl_shift_r"
         lastError = nil
         applyConfigToSession()
-        focusedAppExcluded = config.isExcludedApp(bundleId: focusedApp, name: focusedAppName)
+        ghostOverlay.applyTheme(config.theme)
+        updateFocusedAppClassification()
         saveConfig()
         notifyStateChanged()
     }
 
     func resetSession() {
+        ghostOverlay.hide()
         guard let session = session else { return }
         zgo_session_reset(session)
     }
 
     func rescueLastWord() -> Bool {
+        ghostOverlay.hide()
         guard let session = session else { return false }
         let json = takeCString(zgo_session_rescue_last_word_json(session)) ?? ""
         let action = ZgoAction.parse(json: json)
@@ -430,6 +577,7 @@ final class RustBridge {
     }
 
     func toggleRawComposed() -> Bool {
+        ghostOverlay.hide()
         guard let session = session else { return false }
         let json = takeCString(zgo_session_toggle_raw_json(session)) ?? ""
         let action = ZgoAction.parse(json: json)
@@ -439,6 +587,53 @@ final class RustBridge {
         }
         return false
     }
+
+    // MARK: - Habits & OTA actions
+
+    func addLearnedWord(_ rawWord: String) {
+        let word = rawWord.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !word.isEmpty, let habits = habits else { return }
+        word.withCString { zgo_habits_add_word(habits, $0) }
+        _ = zgo_habits_save(habits)
+        notifyStateChanged()
+    }
+
+    func removeLearnedWord(_ rawWord: String) {
+        let word = rawWord.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !word.isEmpty, let habits = habits else { return }
+        _ = word.withCString { zgo_habits_remove_word(habits, $0) }
+        _ = zgo_habits_save(habits)
+        notifyStateChanged()
+    }
+
+    func clearLearnedWords() {
+        ghostOverlay.hide()
+        guard let habits = habits else { return }
+        zgo_habits_clear(habits)
+        _ = zgo_habits_save(habits)
+        notifyStateChanged()
+    }
+
+    func topLearnedWords(limit: UInt32 = 100) -> [String] {
+        guard let habits = habits,
+              let json = takeCString(zgo_habits_top_words_json(habits, limit)),
+              let data = json.data(using: .utf8),
+              let words = try? JSONDecoder().decode([String].self, from: data)
+        else {
+            return []
+        }
+        return words
+    }
+
+    func checkForUpdates() {
+        updater.checkForUpdates(repo: config.ota_repo)
+    }
+
+    func installUpdate() {
+        updater.installUpdate()
+    }
+
+    // MARK: - Preview & Clipboard Conversion
 
     func previewSequence(raw: String) -> String {
         let cfgJson = config.toJSONString()
@@ -539,14 +734,26 @@ final class RustBridge {
             "teencode": config.teencode,
             "smart_switch": config.smart_switch,
             "launch_at_login": config.launch_at_login,
+            "code_mode": config.code_mode,
+            "code_terminal_apps": config.code_terminal_apps,
+            "terminal_pace_ms": config.terminal_pace_ms,
+            "ghost_enabled": config.ghost_enabled,
+            "auto_learn_enabled": config.auto_learn_enabled,
+            "smart_enter_enabled": config.smart_enter_enabled,
+            "accel_backspace_enabled": config.accel_backspace_enabled,
+            "accel_backspace_speed": config.accel_backspace_speed,
+            "ota_auto_check": config.ota_auto_check,
+            "learned_words": topLearnedWords(limit: 100),
+            "ota": updater.snapshotDict(),
             "macros": macros,
             "excluded_apps": config.excluded_apps,
             "shift_left_apps": config.shift_left_apps,
             "status": [
-                "engine": "ngosen-bamboo",
-                "version": (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "2.0.0",
-                "hook_active": hookActive,
+                "engine": "zGo Core",
+                "version": appVersion,
+                "hook_active": listenerActive,
                 "focused_app": focusedApp,
+                "app_profile": activeProfileSlug,
                 "config_path": ZgoConfig.configURL.path,
                 "platform": "macos",
             ],
@@ -566,11 +773,36 @@ final class RustBridge {
 
     // MARK: - Private helpers
 
+    private func nowMs() -> UInt64 {
+        UInt64(max(0, Date().timeIntervalSince1970 * 1000.0))
+    }
+
     private func applyConfigToSession() {
         guard let session = session else { return }
         let json = config.toJSONString()
         _ = json.withCString { zgo_session_apply_config(session, $0) }
         zgo_session_set_enabled(session, config.enabled)
+        zgo_session_set_profile(session, activeProfileRaw)
+    }
+
+    private func updateFocusedAppClassification() {
+        focusedAppExcluded = config.isExcludedApp(bundleId: focusedApp, name: focusedAppName)
+        let profile = config.appProfile(bundleId: focusedApp, name: focusedAppName)
+        activeProfileRaw = profile.raw
+        activeProfileSlug = profile.slug
+        if let session = session {
+            zgo_session_set_profile(session, profile.raw)
+        }
+    }
+
+    private func scheduleHabitsSave() {
+        pendingHabitsSave?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            guard let self = self, let habits = self.habits else { return }
+            _ = zgo_habits_save(habits)
+        }
+        pendingHabitsSave = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0, execute: item)
     }
 
     private func saveConfig() {
@@ -610,7 +842,7 @@ final class RustBridge {
         let bundleId = app?.bundleIdentifier ?? ""
         let appName = app?.localizedName ?? ""
 
-        // Do not overwrite last external app memory when user clicks into zGo's own settings window.
+        // Do not overwrite last external app memory when user clicks into zGo's own windows.
         if !bundleId.isEmpty && bundleId == Bundle.main.bundleIdentifier {
             resetSession()
             return
@@ -619,7 +851,7 @@ final class RustBridge {
         let changed = (bundleId != focusedApp || appName != focusedAppName)
         focusedApp = bundleId
         focusedAppName = appName
-        focusedAppExcluded = config.isExcludedApp(bundleId: bundleId, name: appName)
+        updateFocusedAppClassification()
 
         if changed {
             resetSession()
@@ -639,7 +871,7 @@ final class RustBridge {
         guard eventTap == nil else { return }
 
         guard AXIsProcessTrusted() else {
-            hookActive = false
+            listenerActive = false
             lastError = "Chưa cấp quyền Trợ năng (Accessibility). Mở System Settings > Privacy & Security > Accessibility để bật zGo."
             return
         }
@@ -668,8 +900,8 @@ final class RustBridge {
             callback: callback,
             userInfo: selfPtr
         ) else {
-            hookActive = false
-            lastError = "Không tạo được CGEventTap. Kiểm tra quyền Trợ năng (Accessibility)."
+            listenerActive = false
+            lastError = "Không tạo được bộ bắt phím. Kiểm tra quyền Trợ năng (Accessibility)."
             return
         }
 
@@ -679,7 +911,7 @@ final class RustBridge {
 
         eventTap = tap
         runLoopSource = source
-        hookActive = true
+        listenerActive = true
         lastError = nil
     }
 
@@ -693,7 +925,7 @@ final class RustBridge {
             CFMachPortInvalidate(tap)
             eventTap = nil
         }
-        hookActive = false
+        listenerActive = false
     }
 
     private func handleEvent(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
@@ -712,6 +944,7 @@ final class RustBridge {
 
         if type == .leftMouseDown || type == .rightMouseDown || type == .otherMouseDown {
             pendingToggleChord = false
+            ghostOverlay.hide()
             processBoundary()
             return Unmanaged.passUnretained(event)
         }
@@ -743,11 +976,13 @@ final class RustBridge {
 
         // Let Cmd/Ctrl shortcuts pass through and reset the active typing word.
         if flags.contains(.maskCommand) || flags.contains(.maskControl) {
+            ghostOverlay.hide()
             processBoundary()
             return Unmanaged.passUnretained(event)
         }
 
         if kNavigationKeyCodes.contains(keyCode) {
+            ghostOverlay.hide()
             processBoundary()
             return Unmanaged.passUnretained(event)
         }
@@ -758,6 +993,7 @@ final class RustBridge {
         }
 
         if focusedAppExcluded {
+            ghostOverlay.hide()
             return Unmanaged.passUnretained(event)
         }
 
@@ -765,20 +1001,104 @@ final class RustBridge {
             return Unmanaged.passUnretained(event)
         }
 
+        // Tab accepts an active inline ghost suggestion when one is visible.
+        if keyCode == kKeyCodeTab && ghostOverlay.isVisible {
+            if let suggestionJSON = ghostOverlay.consumeActiveSuggestion() {
+                let actionJSON = suggestionJSON.withCString { ptr in
+                    takeCString(zgo_session_accept_ghost_json(session, ptr))
+                } ?? ""
+                let action = ZgoAction.parse(json: actionJSON)
+                if case let .replace(backspaces, text) = action {
+                    emitReplacement(backspaces: backspaces, text: text)
+                }
+                return nil
+            }
+        }
+
+        // Backspace acceleration (char -> word -> clause -> sentence).
+        if keyCode == kKeyCodeBackspace {
+            let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
+            if config.accel_backspace_enabled && !flags.contains(.maskAlternate) && !flags.contains(.maskShift) {
+                let accelJSON = takeCString(zgo_session_backspace_accel_json(session, nowMs(), isRepeat)) ?? ""
+                switch BackspaceAccelAction.parse(json: accelJSON) {
+                case let .deleteChars(count):
+                    emitReplacement(backspaces: count, text: "")
+                    for _ in 0..<count {
+                        if let ptr = zgo_session_process_key_json(session, ZGO_KEY_BACKSPACE.rawValue, 0) {
+                            zgo_string_free(ptr)
+                        }
+                    }
+                    updateGhostPrediction()
+                    return nil
+                case .deleteWordFallback:
+                    ghostOverlay.hide()
+                    emitOptionBackspace()
+                    processBoundary()
+                    return nil
+                case .normal:
+                    break
+                }
+            }
+        }
+
+        // Smart Enter + auto-learn capture on Return/KeypadEnter.
+        if keyCode == kKeyCodeReturn || keyCode == kKeyCodeKeypadEnter {
+            ghostOverlay.hide()
+            let plainEnter = !flags.contains(.maskShift) && !flags.contains(.maskAlternate)
+            let smartAction: ZgoAction
+            if plainEnter && config.smart_enter_enabled {
+                let smartJSON = takeCString(zgo_session_smart_enter_json(session)) ?? ""
+                smartAction = ZgoAction.parse(json: smartJSON)
+            } else {
+                smartAction = .passThrough
+            }
+
+            let actionJson = takeCString(zgo_session_process_key_json(session, ZGO_KEY_ENTER.rawValue, 0)) ?? ""
+            let normalAction = ZgoAction.parse(json: actionJson)
+
+            if config.auto_learn_enabled,
+               let habits = habits,
+               let completedLine = takeCString(zgo_session_take_completed_line(session)),
+               !completedLine.isEmpty
+            {
+                let ts = nowMs()
+                completedLine.withCString { zgo_habits_learn(habits, $0, ts) }
+                scheduleHabitsSave()
+            } else if let unused = takeCString(zgo_session_take_completed_line(session)) {
+                _ = unused
+            }
+
+            if case let .replace(backspaces, text) = smartAction {
+                emitReplacement(backspaces: backspaces, text: text)
+                return nil
+            }
+
+            switch normalAction {
+            case .passThrough:
+                return Unmanaged.passUnretained(event)
+            case .consume:
+                return nil
+            case let .replace(backspaces, text):
+                emitReplacement(backspaces: backspaces, text: text)
+                return nil
+            }
+        }
+
         let (kind, codepoint): (UInt32, UInt32)
         switch keyCode {
         case kKeyCodeBackspace:
             (kind, codepoint) = (ZGO_KEY_BACKSPACE.rawValue, 0)
-        case kKeyCodeReturn, kKeyCodeKeypadEnter:
-            (kind, codepoint) = (ZGO_KEY_ENTER.rawValue, 0)
         case kKeyCodeSpace:
             (kind, codepoint) = (ZGO_KEY_SPACE.rawValue, 0)
         case kKeyCodeTab:
+            ghostOverlay.hide()
             (kind, codepoint) = (ZGO_KEY_TAB.rawValue, 0)
         case kKeyCodeEscape:
+            ghostOverlay.hide()
             (kind, codepoint) = (ZGO_KEY_ESCAPE.rawValue, 0)
         default:
             guard let scalar = extractSingleUnicodeScalar(from: event) else {
+                ghostOverlay.hide()
                 processBoundary()
                 return Unmanaged.passUnretained(event)
             }
@@ -788,15 +1108,54 @@ final class RustBridge {
         let actionJson = takeCString(zgo_session_process_key_json(session, kind, codepoint)) ?? ""
         let action = ZgoAction.parse(json: actionJson)
 
+        let result: Unmanaged<CGEvent>?
         switch action {
         case .passThrough:
-            return Unmanaged.passUnretained(event)
+            result = Unmanaged.passUnretained(event)
         case .consume:
-            return nil
+            result = nil
         case let .replace(backspaces, text):
             emitReplacement(backspaces: backspaces, text: text)
-            return nil
+            result = nil
         }
+
+        if kind == ZGO_KEY_ESCAPE.rawValue || kind == ZGO_KEY_TAB.rawValue {
+            ghostOverlay.hide()
+        } else {
+            updateGhostPrediction()
+        }
+
+        return result
+    }
+
+    private func updateGhostPrediction() {
+        guard config.ghost_enabled,
+              !focusedAppExcluded,
+              let session = session,
+              let habits = habits,
+              let line = takeCString(zgo_session_current_line(session)),
+              !line.isEmpty
+        else {
+            ghostOverlay.hide()
+            return
+        }
+
+        let ts = nowMs()
+        let predJSON = line.withCString { linePtr in
+            takeCString(zgo_habits_predict_json(habits, linePtr, ts))
+        }
+
+        guard let json = predJSON,
+              let data = json.data(using: .utf8),
+              let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let suffix = obj["suffix"] as? String,
+              !suffix.isEmpty
+        else {
+            ghostOverlay.hide()
+            return
+        }
+
+        ghostOverlay.show(suffix: suffix, suggestionJSON: json, theme: config.theme)
     }
 
     private func handleFlagsChanged(_ flags: CGEventFlags) {
@@ -869,6 +1228,20 @@ final class RustBridge {
         return str.unicodeScalars.first
     }
 
+    private func emitOptionBackspace() {
+        let source = CGEventSource(stateID: .hidSystemState)
+        if let down = CGEvent(keyboardEventSource: source, virtualKey: kKeyCodeBackspace, keyDown: true) {
+            down.flags = .maskAlternate
+            down.setIntegerValueField(.eventSourceUserData, value: kZGoEventMarker)
+            down.post(tap: .cghidEventTap)
+        }
+        if let up = CGEvent(keyboardEventSource: source, virtualKey: kKeyCodeBackspace, keyDown: false) {
+            up.flags = .maskAlternate
+            up.setIntegerValueField(.eventSourceUserData, value: kZGoEventMarker)
+            up.post(tap: .cghidEventTap)
+        }
+    }
+
     private func emitReplacement(backspaces: Int, text: String) {
         let source = CGEventSource(stateID: .hidSystemState)
 
@@ -888,6 +1261,12 @@ final class RustBridge {
         }
 
         guard !text.isEmpty else { return }
+
+        // Pace backspace-to-insert gap inside terminals/IDEs to avoid reordered characters.
+        if activeProfileRaw == ZGO_PROFILE_CODE_TERMINAL.rawValue && config.terminal_pace_ms > 0 {
+            let clampedMs = min(max(config.terminal_pace_ms, 0), 15)
+            usleep(useconds_t(clampedMs * 1000))
+        }
 
         let utf16 = Array(text.utf16)
         var index = 0

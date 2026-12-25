@@ -1,19 +1,30 @@
 use std::sync::{
-    Mutex,
-    atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicU64, Ordering},
+    Arc, Mutex,
+    atomic::{AtomicBool, AtomicIsize, AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering},
     mpsc::SyncSender,
 };
 
 use tao::event_loop::EventLoopProxy;
-use windows::Win32::{
-    Foundation::{HWND, LPARAM, WPARAM},
-    UI::WindowsAndMessaging::{PostMessageW, WM_APP, WM_USER},
+use windows::{
+    Win32::{
+        Foundation::{HWND, LPARAM, WPARAM},
+        System::Registry::{
+            HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, RegCloseKey, RegOpenKeyExW, RegQueryValueExW,
+        },
+        UI::WindowsAndMessaging::{PostMessageW, PostThreadMessageW, WM_APP, WM_USER},
+    },
+    core::PCWSTR,
 };
-use zgo_core::{AppConfig, InputMethod, ThemeMode, ToggleHotkey, TypingSession};
-use zgo_ui::{HostStatus, MacroEntry as UiMacroEntry, ThemeMode as UiThemeMode, UiSnapshot};
+use zgo_core::{
+    AppConfig, AppProfile, GhostSuggestion, HabitStore, InputMethod, ThemeMode, ToggleHotkey,
+    TypingSession,
+};
+use zgo_ui::{
+    HostStatus, MacroEntry as UiMacroEntry, OtaSnapshot, ThemeMode as UiThemeMode, UiSnapshot,
+};
 
 /// Unique marker attached to `dwExtraInfo` of every synthetic `SendInput` event emitted by zGo
-/// so the low-level keyboard hook immediately passes its own output through.
+/// so the low-level keyboard listener immediately passes its own output through.
 pub const ZGO_INJECTED_TAG: usize = 0x5A47_4F32;
 
 pub const IDI_APP: u16 = 1;
@@ -28,15 +39,40 @@ pub const WM_APP_TRAY_CALLBACK: u32 = WM_APP + 2;
 pub const WM_APP_REFRESH_TRAY: u32 = WM_APP + 3;
 pub const WM_APP_CONVERT_CLIPBOARD: u32 = WM_APP + 4;
 pub const WM_APP_QUIT: u32 = WM_APP + 5;
+pub const WM_APP_OPEN_ADVANCED: u32 = WM_APP + 6;
+pub const WM_APP_CHECK_UPDATE: u32 = WM_APP + 7;
 
 pub const WM_THREAD_REINSTALL_HOOK: u32 = WM_USER + 1;
 pub const WM_THREAD_QUIT: u32 = WM_USER + 2;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum WindowMode {
+    Compact = 0,
+    Advanced = 1,
+}
+
 #[derive(Debug, Clone)]
-pub struct SendJob {
-    pub backspaces: usize,
-    pub text: String,
-    pub use_shift_left: bool,
+pub enum SendJob {
+    Replace {
+        backspaces: usize,
+        text: String,
+        use_shift_left: bool,
+        pace_ms: u32,
+    },
+    PassVk {
+        vk: u16,
+        extended: bool,
+        shift: bool,
+        ctrl: bool,
+    },
+    DeleteWord,
+}
+
+#[derive(Debug, Clone)]
+pub enum HabitMsg {
+    LearnLine(String),
+    Save,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -44,11 +80,11 @@ pub struct ActiveApp {
     pub name: String,
     pub excluded: bool,
     pub use_shift_left: bool,
+    pub profile: u8,
 }
 
 pub struct EngineState {
     pub config: AppConfig,
-    pub session: TypingSession,
     pub active_app: ActiveApp,
     pub last_error: Option<String>,
 }
@@ -57,14 +93,45 @@ pub struct EngineState {
 pub enum WebviewEvent {
     Focus,
     PushJson(String),
+    SwitchMode(WindowMode),
     Close,
     Ipc(String),
 }
 
 pub struct SharedApp {
+    /// Dedicated typing session lock (isolated from config/UI/tray locks for low latency).
+    pub session: Mutex<TypingSession>,
+    /// Configuration, active app metadata, and last diagnostic message.
     pub engine: Mutex<EngineState>,
+    /// Local auto-learned word habits store.
+    pub habits: Mutex<HabitStore>,
+    /// Active ghost inline suggestion shown next to caret.
+    pub active_ghost: Mutex<Option<GhostSuggestion>>,
+    /// Live OTA update snapshot pushed to UI.
+    pub ota: Mutex<OtaSnapshot>,
+
     pub sender_tx: SyncSender<SendJob>,
     pub config_save_tx: SyncSender<AppConfig>,
+    pub habits_save_tx: SyncSender<HabitMsg>,
+    pub pending_jobs: Arc<AtomicUsize>,
+
+    // Lock-free hot-path mirrors read directly inside WH_KEYBOARD_LL.
+    pub active_excluded: AtomicBool,
+    pub active_use_shift_left: AtomicBool,
+    pub active_profile: AtomicU8,
+    pub terminal_pace_ms: AtomicU32,
+    pub ghost_enabled: AtomicBool,
+    pub auto_learn_enabled: AtomicBool,
+    pub smart_enter_enabled: AtomicBool,
+    pub accel_backspace_enabled: AtomicBool,
+    pub accel_backspace_speed: AtomicU8,
+    pub toggle_hotkey_kind: AtomicU8,
+    pub smart_switch_enabled: AtomicBool,
+    pub dark_mode_active: AtomicBool,
+    pub has_active_ghost: AtomicBool,
+    pub vn_enabled: AtomicBool,
+
+    pub ota_busy: AtomicBool,
     pub hook_active: AtomicBool,
     pub hook_heartbeat_ms: AtomicU64,
     pub hook_thread_id: AtomicU32,
@@ -72,25 +139,56 @@ pub struct SharedApp {
     pub tray_hwnd: AtomicIsize,
     pub settings_open: AtomicBool,
     pub settings_hwnd: AtomicIsize,
+    pub window_mode: AtomicU8,
     pub webview_proxy: Mutex<Option<EventLoopProxy<WebviewEvent>>>,
 }
 
 impl SharedApp {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         config: AppConfig,
+        habits: HabitStore,
         sender_tx: SyncSender<SendJob>,
         config_save_tx: SyncSender<AppConfig>,
+        habits_save_tx: SyncSender<HabitMsg>,
+        pending_jobs: Arc<AtomicUsize>,
     ) -> Self {
         let session = TypingSession::new(&config);
+        let dark_active = resolve_is_dark(config.theme);
+        let ota_initial = OtaSnapshot {
+            current_version: env!("CARGO_PKG_VERSION").to_string(),
+            ..OtaSnapshot::default()
+        };
+
         Self {
+            session: Mutex::new(session),
             engine: Mutex::new(EngineState {
-                config,
-                session,
+                config: config.clone(),
                 active_app: ActiveApp::default(),
                 last_error: None,
             }),
+            habits: Mutex::new(habits),
+            active_ghost: Mutex::new(None),
+            ota: Mutex::new(ota_initial),
             sender_tx,
             config_save_tx,
+            habits_save_tx,
+            pending_jobs,
+            active_excluded: AtomicBool::new(false),
+            active_use_shift_left: AtomicBool::new(false),
+            active_profile: AtomicU8::new(app_profile_to_u8(AppProfile::Normal)),
+            terminal_pace_ms: AtomicU32::new(config.terminal_pace_ms),
+            ghost_enabled: AtomicBool::new(config.ghost_enabled),
+            auto_learn_enabled: AtomicBool::new(config.auto_learn_enabled),
+            smart_enter_enabled: AtomicBool::new(config.smart_enter_enabled),
+            accel_backspace_enabled: AtomicBool::new(config.accel_backspace_enabled),
+            accel_backspace_speed: AtomicU8::new(config.accel_backspace_speed),
+            toggle_hotkey_kind: AtomicU8::new(toggle_hotkey_to_u8(config.toggle_hotkey)),
+            smart_switch_enabled: AtomicBool::new(config.smart_switch),
+            dark_mode_active: AtomicBool::new(dark_active),
+            has_active_ghost: AtomicBool::new(false),
+            vn_enabled: AtomicBool::new(config.enabled),
+            ota_busy: AtomicBool::new(false),
             hook_active: AtomicBool::new(false),
             hook_heartbeat_ms: AtomicU64::new(0),
             hook_thread_id: AtomicU32::new(0),
@@ -98,7 +196,78 @@ impl SharedApp {
             tray_hwnd: AtomicIsize::new(0),
             settings_open: AtomicBool::new(false),
             settings_hwnd: AtomicIsize::new(0),
+            window_mode: AtomicU8::new(WindowMode::Compact as u8),
             webview_proxy: Mutex::new(None),
+        }
+    }
+
+    pub fn sync_hot_atomics(&self, config: &AppConfig, active_name: &str) {
+        self.vn_enabled.store(config.enabled, Ordering::Release);
+        self.terminal_pace_ms
+            .store(config.terminal_pace_ms, Ordering::Release);
+        self.ghost_enabled
+            .store(config.ghost_enabled, Ordering::Release);
+        self.auto_learn_enabled
+            .store(config.auto_learn_enabled, Ordering::Release);
+        self.smart_enter_enabled
+            .store(config.smart_enter_enabled, Ordering::Release);
+        self.accel_backspace_enabled
+            .store(config.accel_backspace_enabled, Ordering::Release);
+        self.accel_backspace_speed
+            .store(config.accel_backspace_speed, Ordering::Release);
+        self.toggle_hotkey_kind
+            .store(toggle_hotkey_to_u8(config.toggle_hotkey), Ordering::Release);
+        self.smart_switch_enabled
+            .store(config.smart_switch, Ordering::Release);
+        self.dark_mode_active
+            .store(resolve_is_dark(config.theme), Ordering::Release);
+
+        if !active_name.is_empty() {
+            let excluded = config.is_excluded_app(active_name);
+            let profile = config.app_profile(active_name);
+            let use_shift_left =
+                profile != AppProfile::CodeTerminal && config.uses_shift_left(active_name);
+            self.active_excluded.store(excluded, Ordering::Release);
+            self.active_profile
+                .store(app_profile_to_u8(profile), Ordering::Release);
+            self.active_use_shift_left
+                .store(use_shift_left, Ordering::Release);
+        }
+    }
+
+    /// Enqueues a synthetic input job onto the FIFO sender channel while keeping `pending_jobs`
+    /// accurately balanced even when the channel is full.
+    pub fn enqueue_send(&self, job: SendJob) -> bool {
+        self.pending_jobs.fetch_add(1, Ordering::AcqRel);
+        if self.sender_tx.try_send(job).is_ok() {
+            true
+        } else {
+            saturating_dec(&self.pending_jobs);
+            false
+        }
+    }
+
+    pub fn set_active_ghost(&self, ghost: Option<GhostSuggestion>) {
+        let present = ghost.is_some();
+        if let Ok(mut guard) = self.active_ghost.try_lock() {
+            *guard = ghost;
+            self.has_active_ghost.store(present, Ordering::Release);
+        } else if !present {
+            self.has_active_ghost.store(false, Ordering::Release);
+        }
+    }
+
+    pub fn take_active_ghost(&self) -> Option<GhostSuggestion> {
+        if !self.has_active_ghost.swap(false, Ordering::AcqRel) {
+            return None;
+        }
+        self.active_ghost.try_lock().ok().and_then(|mut g| g.take())
+    }
+
+    pub fn clear_active_ghost(&self) {
+        self.has_active_ghost.store(false, Ordering::Release);
+        if let Ok(mut guard) = self.active_ghost.try_lock() {
+            *guard = None;
         }
     }
 
@@ -116,12 +285,7 @@ impl SharedApp {
         let tid = self.hook_thread_id.load(Ordering::Acquire);
         if tid != 0 {
             unsafe {
-                let _ = windows::Win32::UI::WindowsAndMessaging::PostThreadMessageW(
-                    tid,
-                    msg,
-                    WPARAM(0),
-                    LPARAM(0),
-                );
+                let _ = PostThreadMessageW(tid, msg, WPARAM(0), LPARAM(0));
             }
         }
     }
@@ -130,12 +294,7 @@ impl SharedApp {
         let tid = self.focus_thread_id.load(Ordering::Acquire);
         if tid != 0 {
             unsafe {
-                let _ = windows::Win32::UI::WindowsAndMessaging::PostThreadMessageW(
-                    tid,
-                    msg,
-                    WPARAM(0),
-                    LPARAM(0),
-                );
+                let _ = PostThreadMessageW(tid, msg, WPARAM(0), LPARAM(0));
             }
         }
     }
@@ -150,6 +309,23 @@ impl SharedApp {
 
     pub fn save_config_async(&self, cfg: AppConfig) {
         let _ = self.config_save_tx.try_send(cfg);
+    }
+
+    pub fn queue_learn_line(&self, line: String) {
+        if !line.trim().is_empty() {
+            let _ = self.habits_save_tx.try_send(HabitMsg::LearnLine(line));
+        }
+    }
+
+    pub fn queue_habits_save(&self) {
+        let _ = self.habits_save_tx.try_send(HabitMsg::Save);
+    }
+
+    pub fn set_ota_snapshot(&self, snap: OtaSnapshot) {
+        if let Ok(mut guard) = self.ota.lock() {
+            *guard = snap;
+        }
+        self.notify_state_changed();
     }
 
     pub fn set_last_error(&self, err: Option<String>) {
@@ -168,14 +344,24 @@ impl SharedApp {
     }
 
     pub fn build_snapshot_json(&self) -> String {
-        let (active_app, config) = match self.engine.lock() {
-            Ok(state) => {
-                let mut cfg = state.config.clone();
-                cfg.enabled = state.session.is_enabled();
-                (state.active_app.name.clone(), cfg)
-            }
-            Err(_) => (String::new(), AppConfig::default()),
+        let (active_app, active_profile_u8, mut config) = match self.engine.lock() {
+            Ok(state) => (
+                state.active_app.name.clone(),
+                state.active_app.profile,
+                state.config.clone(),
+            ),
+            Err(_) => (String::new(), 0, AppConfig::default()),
         };
+
+        config.enabled = self.vn_enabled.load(Ordering::Acquire);
+
+        let learned_words = self
+            .habits
+            .lock()
+            .map(|h| h.top_words(100))
+            .unwrap_or_default();
+
+        let ota = self.ota.lock().map(|o| o.clone()).unwrap_or_default();
 
         let snapshot = UiSnapshot {
             vietnamese: config.enabled,
@@ -196,6 +382,17 @@ impl SharedApp {
             teencode: config.teencode,
             smart_switch: config.smart_switch,
             launch_at_login: config.launch_at_login,
+            code_mode: config.code_mode,
+            code_terminal_apps: config.code_terminal_apps,
+            terminal_pace_ms: config.terminal_pace_ms,
+            ghost_enabled: config.ghost_enabled,
+            auto_learn_enabled: config.auto_learn_enabled,
+            smart_enter_enabled: config.smart_enter_enabled,
+            accel_backspace_enabled: config.accel_backspace_enabled,
+            accel_backspace_speed: config.accel_backspace_speed,
+            ota_auto_check: config.ota_auto_check,
+            learned_words,
+            ota,
             macros: config
                 .macros
                 .into_iter()
@@ -209,10 +406,11 @@ impl SharedApp {
             excluded_apps: config.excluded_apps,
             shift_left_apps: config.shift_left_apps,
             status: HostStatus {
-                engine: "ngosen-bamboo".to_string(),
+                engine: "zGo Core".to_string(),
                 version: env!("CARGO_PKG_VERSION").to_string(),
                 hook_active: self.hook_active.load(Ordering::Acquire),
                 focused_app: active_app,
+                app_profile: app_profile_slug(u8_to_app_profile(active_profile_u8)).to_string(),
                 config_path: AppConfig::config_path().display().to_string(),
                 platform: "windows".to_string(),
             },
@@ -223,6 +421,80 @@ impl SharedApp {
             "data": snapshot,
         })
         .to_string()
+    }
+}
+
+pub fn is_system_dark_mode() -> bool {
+    let subkey = to_wide_null("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize");
+    let value_name = to_wide_null("AppsUseLightTheme");
+    let mut hkey = HKEY::default();
+    let opened = unsafe {
+        RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            PCWSTR(subkey.as_ptr()),
+            0,
+            KEY_QUERY_VALUE,
+            &mut hkey,
+        )
+    };
+    if opened.is_err() {
+        return false;
+    }
+    let mut val: u32 = 1;
+    let mut size: u32 = size_of::<u32>() as u32;
+    let status = unsafe {
+        RegQueryValueExW(
+            hkey,
+            PCWSTR(value_name.as_ptr()),
+            None,
+            None,
+            Some((&raw mut val).cast::<u8>()),
+            Some(&mut size),
+        )
+    };
+    unsafe {
+        let _ = RegCloseKey(hkey);
+    }
+    status.is_ok() && val == 0
+}
+
+pub fn resolve_is_dark(theme: ThemeMode) -> bool {
+    match theme {
+        ThemeMode::Dark => true,
+        ThemeMode::Light => false,
+        ThemeMode::System => is_system_dark_mode(),
+    }
+}
+
+pub const fn app_profile_to_u8(profile: AppProfile) -> u8 {
+    match profile {
+        AppProfile::Normal => 0,
+        AppProfile::BrowserOmnibox => 1,
+        AppProfile::CodeTerminal => 2,
+    }
+}
+
+pub const fn u8_to_app_profile(val: u8) -> AppProfile {
+    match val {
+        1 => AppProfile::BrowserOmnibox,
+        2 => AppProfile::CodeTerminal,
+        _ => AppProfile::Normal,
+    }
+}
+
+pub const fn app_profile_slug(profile: AppProfile) -> &'static str {
+    match profile {
+        AppProfile::Normal => "normal",
+        AppProfile::BrowserOmnibox => "browser_omnibox",
+        AppProfile::CodeTerminal => "code_terminal",
+    }
+}
+
+pub const fn toggle_hotkey_to_u8(hotkey: ToggleHotkey) -> u8 {
+    match hotkey {
+        ToggleHotkey::CtrlShift => 0,
+        ToggleHotkey::AltZ => 1,
+        ToggleHotkey::AltShift => 2,
     }
 }
 
@@ -263,4 +535,15 @@ pub fn to_wide_null(s: &str) -> Vec<u16> {
 pub fn wide_slice_to_string(slice: &[u16]) -> String {
     let len = slice.iter().position(|&c| c == 0).unwrap_or(slice.len());
     String::from_utf16_lossy(&slice[..len])
+}
+
+#[inline]
+pub fn saturating_dec(counter: &AtomicUsize) {
+    let mut cur = counter.load(Ordering::Acquire);
+    while cur > 0 {
+        match counter.compare_exchange_weak(cur, cur - 1, Ordering::AcqRel, Ordering::Acquire) {
+            Ok(_) => break,
+            Err(next) => cur = next,
+        }
+    }
 }

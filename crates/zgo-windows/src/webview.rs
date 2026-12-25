@@ -13,15 +13,12 @@ use tao::{
         run_return::EventLoopExtRunReturn,
         windows::{EventLoopBuilderExtWindows, IconExtWindows, WindowExtWindows},
     },
-    window::{Icon, WindowBuilder},
+    window::{Icon, Window, WindowBuilder},
 };
 use windows::{
     Win32::{
         Foundation::{BOOL, HWND},
         Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute},
-        System::Registry::{
-            HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, RegCloseKey, RegOpenKeyExW, RegQueryValueExW,
-        },
         UI::{
             Shell::ShellExecuteW,
             WindowsAndMessaging::{
@@ -33,56 +30,16 @@ use windows::{
     core::{PCWSTR, w},
 };
 use wry::{Theme as WryTheme, WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows};
-use zgo_core::{AppConfig, CaseMode, ThemeMode, TypingSession};
+use zgo_core::{AppConfig, AppProfile, CaseMode, ThemeMode, TypingSession};
 
 use crate::{
     autostart, clipboard,
     state::{
-        IDI_APP, SharedApp, WM_APP_QUIT, WM_THREAD_REINSTALL_HOOK, WebviewEvent, to_wide_null,
+        IDI_APP, SharedApp, WM_APP_QUIT, WM_THREAD_REINSTALL_HOOK, WebviewEvent, WindowMode,
+        app_profile_to_u8, resolve_is_dark, to_wide_null,
     },
+    updater,
 };
-
-fn is_system_dark_mode() -> bool {
-    let subkey = to_wide_null("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize");
-    let value_name = to_wide_null("AppsUseLightTheme");
-    let mut hkey = HKEY::default();
-    let opened = unsafe {
-        RegOpenKeyExW(
-            HKEY_CURRENT_USER,
-            PCWSTR(subkey.as_ptr()),
-            0,
-            KEY_QUERY_VALUE,
-            &mut hkey,
-        )
-    };
-    if opened.is_err() {
-        return false;
-    }
-    let mut val: u32 = 1;
-    let mut size: u32 = size_of::<u32>() as u32;
-    let status = unsafe {
-        RegQueryValueExW(
-            hkey,
-            PCWSTR(value_name.as_ptr()),
-            None,
-            None,
-            Some((&raw mut val).cast::<u8>()),
-            Some(&mut size),
-        )
-    };
-    unsafe {
-        let _ = RegCloseKey(hkey);
-    }
-    status.is_ok() && val == 0
-}
-
-fn resolve_is_dark(theme: ThemeMode) -> bool {
-    match theme {
-        ThemeMode::Dark => true,
-        ThemeMode::Light => false,
-        ThemeMode::System => is_system_dark_mode(),
-    }
-}
 
 fn resolve_wry_theme(theme: ThemeMode) -> WryTheme {
     match theme {
@@ -108,15 +65,15 @@ fn webview_data_dir() -> Option<PathBuf> {
     let base = env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .or_else(|| env::var_os("TEMP").map(PathBuf::from))?;
-    let dir = base.join("zGo").join("WebView2");
+    let dir = base.join("zGo").join("UiCache");
     let _ = fs::create_dir_all(&dir);
     Some(dir)
 }
 
-fn show_webview2_missing_dialog(err: &str) {
-    let title = to_wide_null("zGo — Thiếu WebView2 Runtime");
+fn show_ui_runtime_missing_dialog(err: &str) {
+    let title = to_wide_null("zGo — Thiếu thành phần hiển thị giao diện");
     let body = to_wide_null(&format!(
-        "Không thể mở cửa sổ Cài đặt vì máy chưa có Microsoft Edge WebView2 Runtime.\n\n\
+        "Không thể mở cửa sổ Cài đặt vì máy chưa có thành phần hiển thị giao diện hệ thống.\n\n\
          Bạn vẫn có thể dùng đầy đủ zGo từ biểu tượng ở khay hệ thống (chuột phải để đổi kiểu gõ, bật/tắt Tiếng Việt, chuyển mã Clipboard).\n\n\
          Chi tiết: {err}"
     ));
@@ -187,8 +144,8 @@ fn normalize_ui_patch(patch: &serde_json::Value) -> serde_json::Value {
             "bracket_keys" => {
                 out.insert("brackets".to_string(), v.clone());
             }
-            // Fixed in zGo v2 (Ctrl+Shift+R) and not part of AppConfig.
-            "rescue_hotkey" | "status" => {}
+            // Host-managed/read-only fields not patched directly into AppConfig.
+            "rescue_hotkey" | "status" | "learned_words" | "ota" => {}
             other => {
                 out.insert(other.to_string(), v.clone());
             }
@@ -197,14 +154,53 @@ fn normalize_ui_patch(patch: &serde_json::Value) -> serde_json::Value {
     serde_json::Value::Object(out)
 }
 
+fn apply_window_mode(
+    shared: &Arc<SharedApp>,
+    window: &Window,
+    webview: &WebView,
+    hwnd: HWND,
+    mode: WindowMode,
+) {
+    shared.window_mode.store(mode as u8, Ordering::Release);
+    match mode {
+        WindowMode::Compact => {
+            window.set_title("zGo");
+            window.set_resizable(false);
+            window.set_min_inner_size(Some(LogicalSize::new(380.0, 500.0)));
+            window.set_inner_size(LogicalSize::new(380.0, 500.0));
+            let _ = webview.load_html(zgo_ui::COMPACT_HTML);
+        }
+        WindowMode::Advanced => {
+            window.set_title("zGo — Thiết lập chuyên sâu");
+            window.set_resizable(true);
+            window.set_min_inner_size(Some(LogicalSize::new(520.0, 480.0)));
+            window.set_inner_size(LogicalSize::new(860.0, 600.0));
+            let _ = webview.load_html(zgo_ui::SETTINGS_HTML);
+        }
+    }
+    let theme = shared
+        .engine
+        .lock()
+        .map(|s| s.config.theme)
+        .unwrap_or(ThemeMode::System);
+    apply_dwm_titlebar_theme(hwnd, theme);
+    window.set_focus();
+}
+
+enum IpcOutcome {
+    Continue,
+    SwitchMode(WindowMode),
+    CloseWindow,
+}
+
 fn handle_ipc_command(
     shared: &Arc<SharedApp>,
     webview: &WebView,
     hwnd: HWND,
     raw_msg: &str,
-) -> bool {
+) -> IpcOutcome {
     let Ok(value) = serde_json::from_str::<serde_json::Value>(raw_msg) else {
-        return false;
+        return IpcOutcome::Continue;
     };
     let cmd = value.get("cmd").and_then(|v| v.as_str()).unwrap_or("");
 
@@ -212,14 +208,19 @@ fn handle_ipc_command(
         "ready" => {
             push_json(webview, &shared.build_snapshot_json());
         }
+        "open_advanced" => {
+            return IpcOutcome::SwitchMode(WindowMode::Advanced);
+        }
         "update_config" => {
             let Some(raw_patch) = value.get("patch") else {
-                return false;
+                return IpcOutcome::Continue;
             };
             let patch = normalize_ui_patch(raw_patch);
             let mut autostart_to_set = None;
             let mut theme_to_apply = None;
             let mut cfg_to_save = None;
+            let mut app_name_snap = String::new();
+            let mut new_profile = None;
 
             if let Ok(mut state) = shared.engine.lock() {
                 let prev_launch = state.config.launch_at_login;
@@ -229,11 +230,14 @@ fn handle_ipc_command(
                 } else {
                     state.last_error = None;
                     let cfg_clone = state.config.clone();
-                    state.session.apply_config(&cfg_clone);
-                    let app_name = state.active_app.name.clone();
-                    if !app_name.is_empty() {
-                        state.active_app.excluded = cfg_clone.is_excluded_app(&app_name);
-                        state.active_app.use_shift_left = cfg_clone.uses_shift_left(&app_name);
+                    app_name_snap = state.active_app.name.clone();
+                    if !app_name_snap.is_empty() {
+                        let profile = cfg_clone.app_profile(&app_name_snap);
+                        state.active_app.excluded = cfg_clone.is_excluded_app(&app_name_snap);
+                        state.active_app.profile = app_profile_to_u8(profile);
+                        state.active_app.use_shift_left = profile != AppProfile::CodeTerminal
+                            && cfg_clone.uses_shift_left(&app_name_snap);
+                        new_profile = Some(profile);
                     }
                     if cfg_clone.launch_at_login != prev_launch {
                         autostart_to_set = Some(cfg_clone.launch_at_login);
@@ -245,13 +249,20 @@ fn handle_ipc_command(
                 }
             }
 
+            if let Some(cfg) = cfg_to_save {
+                shared.sync_hot_atomics(&cfg, &app_name_snap);
+                if let Ok(mut session) = shared.session.lock() {
+                    session.apply_config(&cfg);
+                    if let Some(prof) = new_profile {
+                        session.set_profile(prof);
+                    }
+                }
+                shared.save_config_async(cfg);
+            }
             if let Some(enable) = autostart_to_set
                 && let Err(err) = autostart::set_enabled(enable)
             {
                 shared.set_last_error(Some(err));
-            }
-            if let Some(cfg) = cfg_to_save {
-                shared.save_config_async(cfg);
             }
             if let Some(theme) = theme_to_apply {
                 apply_dwm_titlebar_theme(hwnd, theme);
@@ -310,23 +321,66 @@ fn handle_ipc_command(
             .to_string();
             push_json(webview, &json);
         }
+        "check_update" => {
+            updater::spawn_check_update(Arc::clone(shared));
+        }
+        "install_update" => {
+            updater::spawn_install_update(Arc::clone(shared));
+        }
+        "add_learned_word" => {
+            let word = value.get("word").and_then(|v| v.as_str()).unwrap_or("");
+            if !word.trim().is_empty() {
+                if let Ok(mut habits) = shared.habits.lock() {
+                    habits.add_word(word);
+                }
+                shared.queue_habits_save();
+                shared.notify_state_changed();
+            }
+        }
+        "remove_learned_word" => {
+            let word = value.get("word").and_then(|v| v.as_str()).unwrap_or("");
+            if !word.trim().is_empty() {
+                if let Ok(mut habits) = shared.habits.lock() {
+                    habits.remove_word(word);
+                }
+                shared.queue_habits_save();
+                shared.notify_state_changed();
+            }
+        }
+        "clear_learned_words" => {
+            if let Ok(mut habits) = shared.habits.lock() {
+                habits.clear();
+            }
+            shared.queue_habits_save();
+            shared.notify_state_changed();
+        }
         "reset_defaults" => {
-            let mut theme_to_apply = ThemeMode::System;
             let cfg = AppConfig::default();
+            let mut app_name_snap = String::new();
+            let mut new_profile = None;
             if let Ok(mut state) = shared.engine.lock() {
                 state.config = cfg.clone();
-                state.session.apply_config(&cfg);
                 state.last_error = None;
-                let app_name = state.active_app.name.clone();
-                if !app_name.is_empty() {
-                    state.active_app.excluded = cfg.is_excluded_app(&app_name);
-                    state.active_app.use_shift_left = cfg.uses_shift_left(&app_name);
+                app_name_snap = state.active_app.name.clone();
+                if !app_name_snap.is_empty() {
+                    let profile = cfg.app_profile(&app_name_snap);
+                    state.active_app.excluded = cfg.is_excluded_app(&app_name_snap);
+                    state.active_app.profile = app_profile_to_u8(profile);
+                    state.active_app.use_shift_left =
+                        profile != AppProfile::CodeTerminal && cfg.uses_shift_left(&app_name_snap);
+                    new_profile = Some(profile);
                 }
-                theme_to_apply = cfg.theme;
+            }
+            shared.sync_hot_atomics(&cfg, &app_name_snap);
+            if let Ok(mut session) = shared.session.lock() {
+                session.apply_config(&cfg);
+                if let Some(prof) = new_profile {
+                    session.set_profile(prof);
+                }
             }
             let _ = autostart::set_enabled(cfg.launch_at_login);
-            shared.save_config_async(cfg);
-            apply_dwm_titlebar_theme(hwnd, theme_to_apply);
+            shared.save_config_async(cfg.clone());
+            apply_dwm_titlebar_theme(hwnd, cfg.theme);
             shared.notify_state_changed();
         }
         "open_config_folder" => {
@@ -337,16 +391,20 @@ fn handle_ipc_command(
         }
         "quit_app" => {
             shared.post_tray(WM_APP_QUIT);
-            return true;
+            return IpcOutcome::CloseWindow;
         }
         _ => {}
     }
 
-    false
+    IpcOutcome::Continue
 }
 
-pub fn open_or_focus(shared: Arc<SharedApp>) {
+pub fn open_or_focus(shared: Arc<SharedApp>, mode: WindowMode) {
     if shared.settings_open.swap(true, Ordering::AcqRel) {
+        let current_mode = shared.window_mode.load(Ordering::Acquire);
+        if current_mode != mode as u8 {
+            shared.send_webview_event(WebviewEvent::SwitchMode(mode));
+        }
         let raw_hwnd = shared.settings_hwnd.load(Ordering::Acquire);
         if raw_hwnd != 0 {
             let hwnd = HWND(raw_hwnd as *mut core::ffi::c_void);
@@ -359,14 +417,15 @@ pub fn open_or_focus(shared: Arc<SharedApp>) {
         return;
     }
 
+    shared.window_mode.store(mode as u8, Ordering::Release);
     let _ = thread::Builder::new()
         .name("zgo-settings".to_string())
         .spawn(move || {
-            run_settings_window(shared);
+            run_settings_window(shared, mode);
         });
 }
 
-fn run_settings_window(shared: Arc<SharedApp>) {
+fn run_settings_window(shared: Arc<SharedApp>, initial_mode: WindowMode) {
     let mut event_loop = EventLoopBuilder::<WebviewEvent>::with_user_event()
         .with_any_thread(true)
         .build();
@@ -379,10 +438,28 @@ fn run_settings_window(shared: Arc<SharedApp>) {
         .unwrap_or(ThemeMode::System);
 
     let icon = Icon::from_resource(IDI_APP, None).ok();
+    let (title, size, min_size, resizable, initial_html) = match initial_mode {
+        WindowMode::Compact => (
+            "zGo",
+            LogicalSize::new(380.0, 500.0),
+            LogicalSize::new(380.0, 500.0),
+            false,
+            zgo_ui::COMPACT_HTML,
+        ),
+        WindowMode::Advanced => (
+            "zGo — Thiết lập chuyên sâu",
+            LogicalSize::new(860.0, 600.0),
+            LogicalSize::new(520.0, 480.0),
+            true,
+            zgo_ui::SETTINGS_HTML,
+        ),
+    };
+
     let window = match WindowBuilder::new()
-        .with_title("zGo — Cài đặt")
-        .with_inner_size(LogicalSize::new(840.0, 580.0))
-        .with_min_inner_size(LogicalSize::new(520.0, 480.0))
+        .with_title(title)
+        .with_inner_size(size)
+        .with_min_inner_size(min_size)
+        .with_resizable(resizable)
         .with_window_icon(icon)
         .build(&event_loop)
     {
@@ -402,7 +479,7 @@ fn run_settings_window(shared: Arc<SharedApp>) {
     let mut web_context = WebContext::new(webview_data_dir());
     let ipc_proxy = proxy.clone();
     let webview = match WebViewBuilder::new_with_web_context(&mut web_context)
-        .with_html(zgo_ui::SETTINGS_HTML)
+        .with_html(initial_html)
         .with_theme(resolve_wry_theme(current_theme))
         .with_browser_accelerator_keys(cfg!(debug_assertions))
         .with_devtools(cfg!(debug_assertions))
@@ -417,7 +494,7 @@ fn run_settings_window(shared: Arc<SharedApp>) {
             drop(window);
             shared.settings_hwnd.store(0, Ordering::Release);
             shared.settings_open.store(false, Ordering::Release);
-            show_webview2_missing_dialog(&msg);
+            show_ui_runtime_missing_dialog(&msg);
             return;
         }
     };
@@ -443,9 +520,18 @@ fn run_settings_window(shared: Arc<SharedApp>) {
                 WebviewEvent::PushJson(json) => {
                     push_json(&webview, &json);
                 }
+                WebviewEvent::SwitchMode(mode) => {
+                    apply_window_mode(&shared_loop, &window, &webview, hwnd, mode);
+                }
                 WebviewEvent::Ipc(raw) => {
-                    if handle_ipc_command(&shared_loop, &webview, hwnd, &raw) {
-                        *control_flow = ControlFlow::Exit;
+                    match handle_ipc_command(&shared_loop, &webview, hwnd, &raw) {
+                        IpcOutcome::Continue => {}
+                        IpcOutcome::SwitchMode(mode) => {
+                            apply_window_mode(&shared_loop, &window, &webview, hwnd, mode);
+                        }
+                        IpcOutcome::CloseWindow => {
+                            *control_flow = ControlFlow::Exit;
+                        }
                     }
                 }
                 WebviewEvent::Close => {

@@ -1,18 +1,68 @@
-//! Self-contained offline settings UI bundle and Host <-> UI IPC contracts for zGo v2.
+//! Self-contained offline dual-UI bundle and Host <-> UI IPC contracts for zGo v0.0.1.
 //!
 //! Aesthetic specification: `docs/design/PHILOSOPHY.md` & `docs/design/DESIGN.md`.
-//! Movement: *Tactile Ink & Warm Paper*.
+//! Movement: *Warm Paper & Matte Ink*.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// Complete offline settings interface HTML (inline CSS + JS + SVG primitives).
+/// Compact tray popup interface HTML (`380x500`, zero scroll, inline CSS + JS + SVG).
+pub const COMPACT_HTML: &str = include_str!("../assets/compact.html");
+
+/// Full offline advanced settings interface HTML (`860x600`, inline CSS + JS + SVG).
 pub const SETTINGS_HTML: &str = include_str!("../assets/index.html");
 
 /// Official vector brand glyph (`#1B6B5A` lacquer jade + `#F7F6F3` roman `z` & acute mark).
 pub const APP_ICON_SVG: &str = include_str!("../../../assets/icons/zgo-logo.svg");
 
-/// Theme selection supported by the settings UI.
+fn default_engine() -> String {
+    "zGo Core".to_string()
+}
+
+fn default_version() -> String {
+    env!("CARGO_PKG_VERSION").to_string()
+}
+
+fn default_app_profile() -> String {
+    "normal".to_string()
+}
+
+fn default_ota_state() -> String {
+    "idle".to_string()
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_terminal_pace_ms() -> u32 {
+    4
+}
+
+fn default_accel_backspace_speed() -> u8 {
+    3
+}
+
+fn default_code_terminal_apps() -> Vec<String> {
+    vec![
+        "code".to_string(),
+        "cursor".to_string(),
+        "windowsterminal".to_string(),
+        "wt".to_string(),
+        "powershell".to_string(),
+        "pwsh".to_string(),
+        "cmd".to_string(),
+        "iterm2".to_string(),
+        "terminal".to_string(),
+        "wezterm".to_string(),
+        "alacritty".to_string(),
+        "kitty".to_string(),
+        "warp".to_string(),
+        "nvim".to_string(),
+    ]
+}
+
+/// Theme selection supported by both compact and advanced UIs.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ThemeMode {
@@ -22,12 +72,14 @@ pub enum ThemeMode {
     Dark,
 }
 
-/// Commands sent from the WebView UI (`window.__zgoPost`) to the native host.
+/// Commands sent from the UI (`window.__zgoPost`) to the native host.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "cmd", rename_all = "snake_case")]
 pub enum UiCommand {
-    /// Signals that the WebView finished initializing and requests the initial `UiSnapshot`.
+    /// Signals that the UI finished initializing and requests the initial `UiSnapshot`.
     Ready,
+    /// Requests the host to open the full advanced settings window.
+    OpenAdvanced,
     /// Applies a partial configuration patch onto the host's live config.
     UpdateConfig { patch: Value },
     /// Requests a live typing engine preview for a raw keystroke sequence.
@@ -39,11 +91,21 @@ pub enum UiCommand {
         case_mode: String,
         strip_diacritics: bool,
     },
+    /// Triggers an OTA update check against the configured release feed.
+    CheckUpdate,
+    /// Downloads and stages/installs an available OTA update.
+    InstallUpdate,
+    /// Adds a custom word to the local auto-learning dictionary.
+    AddLearnedWord { word: String },
+    /// Removes a word from the local auto-learning dictionary.
+    RemoveLearnedWord { word: String },
+    /// Clears all learned words from the local dictionary.
+    ClearLearnedWords,
     /// Restores all user settings to factory defaults.
     ResetDefaults,
-    /// Opens the OS configuration directory in Explorer or Finder.
+    /// Opens the OS configuration directory in the file manager.
     OpenConfigFolder,
-    /// Reinstalls or restarts the OS input hook / text service.
+    /// Refreshes or restarts the OS key listener.
     ReinstallHook,
     /// Exits the zGo host application cleanly.
     QuitApp,
@@ -58,24 +120,63 @@ pub struct MacroEntry {
     pub enabled: bool,
 }
 
+/// Real-time OTA update state reported by the host.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OtaSnapshot {
+    #[serde(default = "default_ota_state")]
+    pub state: String,
+    #[serde(default = "default_version")]
+    pub current_version: String,
+    #[serde(default)]
+    pub latest_version: String,
+    #[serde(default)]
+    pub update_available: bool,
+    #[serde(default)]
+    pub message: String,
+    #[serde(default)]
+    pub progress_percent: u8,
+}
+
+impl Default for OtaSnapshot {
+    fn default() -> Self {
+        Self {
+            state: default_ota_state(),
+            current_version: default_version(),
+            latest_version: String::new(),
+            update_available: false,
+            message: String::new(),
+            progress_percent: 0,
+        }
+    }
+}
+
 /// Real-time diagnostics reported by the host (no invented values).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HostStatus {
+    #[serde(default = "default_engine")]
     pub engine: String,
+    #[serde(default = "default_version")]
     pub version: String,
+    #[serde(default)]
     pub hook_active: bool,
+    #[serde(default)]
     pub focused_app: String,
+    #[serde(default = "default_app_profile")]
+    pub app_profile: String,
+    #[serde(default)]
     pub config_path: String,
+    #[serde(default)]
     pub platform: String,
 }
 
 impl Default for HostStatus {
     fn default() -> Self {
         Self {
-            engine: "ngosen-bamboo".to_string(),
-            version: env!("CARGO_PKG_VERSION").to_string(),
+            engine: default_engine(),
+            version: default_version(),
             hook_active: false,
             focused_app: String::new(),
+            app_profile: default_app_profile(),
             config_path: String::new(),
             platform: std::env::consts::OS.to_string(),
         }
@@ -99,6 +200,28 @@ pub struct UiSnapshot {
     pub teencode: bool,
     pub smart_switch: bool,
     pub launch_at_login: bool,
+    #[serde(default = "default_true")]
+    pub code_mode: bool,
+    #[serde(default = "default_code_terminal_apps")]
+    pub code_terminal_apps: Vec<String>,
+    #[serde(default = "default_terminal_pace_ms")]
+    pub terminal_pace_ms: u32,
+    #[serde(default = "default_true")]
+    pub ghost_enabled: bool,
+    #[serde(default = "default_true")]
+    pub auto_learn_enabled: bool,
+    #[serde(default = "default_true")]
+    pub smart_enter_enabled: bool,
+    #[serde(default = "default_true")]
+    pub accel_backspace_enabled: bool,
+    #[serde(default = "default_accel_backspace_speed")]
+    pub accel_backspace_speed: u8,
+    #[serde(default = "default_true")]
+    pub ota_auto_check: bool,
+    #[serde(default)]
+    pub learned_words: Vec<String>,
+    #[serde(default)]
+    pub ota: OtaSnapshot,
     pub macros: Vec<MacroEntry>,
     pub excluded_apps: Vec<String>,
     pub shift_left_apps: Vec<String>,
@@ -122,6 +245,17 @@ impl Default for UiSnapshot {
             teencode: false,
             smart_switch: true,
             launch_at_login: false,
+            code_mode: true,
+            code_terminal_apps: default_code_terminal_apps(),
+            terminal_pace_ms: default_terminal_pace_ms(),
+            ghost_enabled: true,
+            auto_learn_enabled: true,
+            smart_enter_enabled: true,
+            accel_backspace_enabled: true,
+            accel_backspace_speed: default_accel_backspace_speed(),
+            ota_auto_check: true,
+            learned_words: Vec::new(),
+            ota: OtaSnapshot::default(),
             macros: Vec::new(),
             excluded_apps: Vec::new(),
             shift_left_apps: vec![
@@ -141,80 +275,8 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    #[test]
-    fn ui_command_roundtrip_all_variants() {
-        let cases = vec![
-            (UiCommand::Ready, json!({ "cmd": "ready" })),
-            (
-                UiCommand::UpdateConfig {
-                    patch: json!({ "vietnamese": false, "input_method": "vni" }),
-                },
-                json!({
-                    "cmd": "update_config",
-                    "patch": { "vietnamese": false, "input_method": "vni" }
-                }),
-            ),
-            (
-                UiCommand::PreviewTyping {
-                    raw: "tieengs Vieejt".to_string(),
-                },
-                json!({ "cmd": "preview_typing", "raw": "tieengs Vieejt" }),
-            ),
-            (
-                UiCommand::ConvertClipboard {
-                    from: "tcvn3".to_string(),
-                    to: "unicode".to_string(),
-                    case_mode: "keep".to_string(),
-                    strip_diacritics: false,
-                },
-                json!({
-                    "cmd": "convert_clipboard",
-                    "from": "tcvn3",
-                    "to": "unicode",
-                    "case_mode": "keep",
-                    "strip_diacritics": false
-                }),
-            ),
-            (UiCommand::ResetDefaults, json!({ "cmd": "reset_defaults" })),
-            (
-                UiCommand::OpenConfigFolder,
-                json!({ "cmd": "open_config_folder" }),
-            ),
-            (UiCommand::ReinstallHook, json!({ "cmd": "reinstall_hook" })),
-            (UiCommand::QuitApp, json!({ "cmd": "quit_app" })),
-        ];
-
-        for (cmd, expected_json) in cases {
-            let serialized = serde_json::to_value(&cmd).expect("serialize command");
-            assert_eq!(serialized, expected_json);
-            let decoded: UiCommand =
-                serde_json::from_value(serialized).expect("deserialize command");
-            assert_eq!(decoded, cmd);
-        }
-    }
-
-    #[test]
-    fn ui_snapshot_roundtrip_default() {
-        let mut snapshot = UiSnapshot::default();
-        snapshot.macros.push(MacroEntry {
-            id: "m1".to_string(),
-            trigger: "gv".to_string(),
-            replacement: "giảng viên".to_string(),
-            enabled: true,
-        });
-        snapshot.excluded_apps.push("VALORANT.exe".to_string());
-
-        let json_str = serde_json::to_string(&snapshot).expect("serialize snapshot");
-        let parsed: UiSnapshot = serde_json::from_str(&json_str).expect("deserialize snapshot");
-        assert_eq!(parsed, snapshot);
-        assert_eq!(parsed.theme, ThemeMode::System);
-        assert_eq!(parsed.status.engine, "ngosen-bamboo");
-    }
-
-    #[test]
-    fn settings_html_contains_locked_tokens_and_ipc() {
+    fn assert_common_design_invariants(name: &str, html: &str) {
         let required_tokens = [
-            "Hallmark · pre-emit critique:",
             // Light tokens
             "#F7F6F3",
             "#FFFFFF",
@@ -255,30 +317,22 @@ mod tests {
             "window.__zgoReceive",
             "window.ipc.postMessage",
             "window.webkit.messageHandlers.zgo.postMessage",
-            "preview_typing",
-            "convert_clipboard",
-            "reset_defaults",
-            "open_config_folder",
-            "reinstall_hook",
-            "quit_app",
         ];
 
         for needle in required_tokens {
             assert!(
-                SETTINGS_HTML.contains(needle),
-                "SETTINGS_HTML is missing required token/hook: {needle}"
+                html.contains(needle),
+                "{name} is missing required token/bridge: {needle}"
             );
         }
-    }
 
-    #[test]
-    fn settings_html_has_no_banned_patterns_or_emoji() {
-        let lower = SETTINGS_HTML
+        let lower = html
             .to_ascii_lowercase()
             // Allow the W3C SVG XML namespace inside offline data:image/svg+xml URIs.
             .replace("xmlns='http://www.w3.org/2000/svg'", "")
             .replace("xmlns=\"http://www.w3.org/2000/svg\"", "");
-        let banned = [
+
+        let banned_patterns = [
             "http://",
             "https://",
             "@import",
@@ -299,23 +353,186 @@ mod tests {
             "window.alert(",
         ];
 
-        for item in banned {
+        for item in banned_patterns {
             assert!(
                 !lower.contains(item),
-                "SETTINGS_HTML contains banned pattern: {item}"
+                "{name} contains banned pattern: {item}"
+            );
+        }
+
+        // Absolutely no third-party product/engine/game references (case-insensitive).
+        let banned_terms = [
+            "ngosen", "bamboo", "xkey", "evkey", "unikey", "webview2", "gonhanh", "valorant",
+            "cs2", "dota2",
+        ];
+
+        for term in banned_terms {
+            assert!(
+                !lower.contains(term),
+                "{name} contains forbidden third-party reference: {term}"
             );
         }
 
         // Guard against accidental emoji characters anywhere in the HTML bundle.
-        for ch in SETTINGS_HTML.chars() {
+        for ch in html.chars() {
             let cp = ch as u32;
             let is_emoji = matches!(
                 cp,
                 0x1F300..=0x1FAFF | 0x2600..=0x26FF | 0x2700..=0x27BF | 0xFE0F
             );
+            assert!(!is_emoji, "{name} contains emoji character U+{cp:04X}");
+        }
+    }
+
+    #[test]
+    fn ui_command_roundtrip_all_variants() {
+        let cases = vec![
+            (UiCommand::Ready, json!({ "cmd": "ready" })),
+            (UiCommand::OpenAdvanced, json!({ "cmd": "open_advanced" })),
+            (
+                UiCommand::UpdateConfig {
+                    patch: json!({ "vietnamese": false, "input_method": "vni" }),
+                },
+                json!({
+                    "cmd": "update_config",
+                    "patch": { "vietnamese": false, "input_method": "vni" }
+                }),
+            ),
+            (
+                UiCommand::PreviewTyping {
+                    raw: "tieengs Vieejt".to_string(),
+                },
+                json!({ "cmd": "preview_typing", "raw": "tieengs Vieejt" }),
+            ),
+            (
+                UiCommand::ConvertClipboard {
+                    from: "tcvn3".to_string(),
+                    to: "unicode".to_string(),
+                    case_mode: "keep".to_string(),
+                    strip_diacritics: false,
+                },
+                json!({
+                    "cmd": "convert_clipboard",
+                    "from": "tcvn3",
+                    "to": "unicode",
+                    "case_mode": "keep",
+                    "strip_diacritics": false
+                }),
+            ),
+            (UiCommand::CheckUpdate, json!({ "cmd": "check_update" })),
+            (UiCommand::InstallUpdate, json!({ "cmd": "install_update" })),
+            (
+                UiCommand::AddLearnedWord {
+                    word: "zgo".to_string(),
+                },
+                json!({ "cmd": "add_learned_word", "word": "zgo" }),
+            ),
+            (
+                UiCommand::RemoveLearnedWord {
+                    word: "zgo".to_string(),
+                },
+                json!({ "cmd": "remove_learned_word", "word": "zgo" }),
+            ),
+            (
+                UiCommand::ClearLearnedWords,
+                json!({ "cmd": "clear_learned_words" }),
+            ),
+            (UiCommand::ResetDefaults, json!({ "cmd": "reset_defaults" })),
+            (
+                UiCommand::OpenConfigFolder,
+                json!({ "cmd": "open_config_folder" }),
+            ),
+            (UiCommand::ReinstallHook, json!({ "cmd": "reinstall_hook" })),
+            (UiCommand::QuitApp, json!({ "cmd": "quit_app" })),
+        ];
+
+        for (cmd, expected_json) in cases {
+            let serialized = serde_json::to_value(&cmd).expect("serialize command");
+            assert_eq!(serialized, expected_json);
+            let decoded: UiCommand =
+                serde_json::from_value(serialized).expect("deserialize command");
+            assert_eq!(decoded, cmd);
+        }
+    }
+
+    #[test]
+    fn ui_snapshot_roundtrip_default() {
+        let mut snapshot = UiSnapshot::default();
+        snapshot.macros.push(MacroEntry {
+            id: "m1".to_string(),
+            trigger: "gv".to_string(),
+            replacement: "giảng viên".to_string(),
+            enabled: true,
+        });
+        snapshot.excluded_apps.push("game.exe".to_string());
+        snapshot.learned_words.push("tiếng Việt".to_string());
+
+        let json_str = serde_json::to_string(&snapshot).expect("serialize snapshot");
+        let parsed: UiSnapshot = serde_json::from_str(&json_str).expect("deserialize snapshot");
+        assert_eq!(parsed, snapshot);
+        assert_eq!(parsed.theme, ThemeMode::System);
+        assert_eq!(parsed.status.engine, "zGo Core");
+        assert_eq!(parsed.status.app_profile, "normal");
+        assert_eq!(parsed.ota.state, "idle");
+        assert_eq!(parsed.ota.current_version, "0.0.1");
+        assert_eq!(parsed.accel_backspace_speed, 3);
+        assert_eq!(parsed.terminal_pace_ms, 4);
+    }
+
+    #[test]
+    fn compact_html_satisfies_invariants_and_ipc() {
+        assert_common_design_invariants("COMPACT_HTML", COMPACT_HTML);
+        for needle in [
+            "0.0.1",
+            "open_advanced",
+            "convert_clipboard",
+            "check_update",
+            "code_terminal",
+            "code_mode",
+            "ghost_enabled",
+            "Thiết lập chuyên sâu",
+        ] {
             assert!(
-                !is_emoji,
-                "SETTINGS_HTML contains emoji character U+{cp:04X}"
+                COMPACT_HTML.contains(needle),
+                "COMPACT_HTML is missing required feature: {needle}"
+            );
+        }
+    }
+
+    #[test]
+    fn settings_html_satisfies_invariants_and_features() {
+        assert_common_design_invariants("SETTINGS_HTML", SETTINGS_HTML);
+        for needle in [
+            "Hallmark · pre-emit critique:",
+            "0.0.1",
+            "zGo Core",
+            "bindAutoHideScrollbar",
+            "is-scrolling",
+            "::-webkit-scrollbar",
+            "scrollbar-color",
+            "preview_typing",
+            "convert_clipboard",
+            "check_update",
+            "install_update",
+            "add_learned_word",
+            "remove_learned_word",
+            "clear_learned_words",
+            "terminal_pace_ms",
+            "code_terminal_apps",
+            "accel_backspace_speed",
+            "smart_enter_enabled",
+            "ghost_enabled",
+            "auto_learn_enabled",
+            "ota_auto_check",
+            "reset_defaults",
+            "open_config_folder",
+            "reinstall_hook",
+            "quit_app",
+            "Làm mới bộ bắt phím",
+        ] {
+            assert!(
+                SETTINGS_HTML.contains(needle),
+                "SETTINGS_HTML is missing required feature: {needle}"
             );
         }
     }

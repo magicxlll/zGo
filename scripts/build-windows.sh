@@ -30,30 +30,37 @@ else
 fi
 
 cat > "$DIST_DIR/README-TEST.txt" <<'EOF'
-zGo v2 — Hướng dẫn chạy thử (Portable)
-======================================
+zGo v0.0.1 — Hướng dẫn chạy thử (Portable)
+==========================================
 
 1. Khởi chạy
-   - Double-click vào `zgo-x64.exe` (hoặc `zgo-arm64.exe` trên máy Windows ARM64).
-   - Không cần cài đặt, không bật cửa sổ CMD đen.
+   - Nhấn đúp vào `zgo-x64.exe` (hoặc `zgo-arm64.exe` trên máy Windows ARM64).
+   - Không cần cài đặt, không bật cửa sổ dòng lệnh đen.
    - Biểu tượng `V` (Tiếng Việt) hoặc `E` (Tiếng Anh) sẽ xuất hiện ở khay hệ thống (góc dưới bên phải).
 
-2. Phím tắt mặc định
+2. Giao diện kép (Thiết lập nhanh & chuyên sâu)
+   - Click trái (hoặc nhấn đúp) biểu tượng `V`/`E` ở khay hệ thống để mở bảng **Thiết lập nhanh** (380×500).
+   - Trong bảng nhanh, nhấn nút **"Thiết lập chuyên sâu →"** (hoặc chọn từ menu chuột phải) để mở cửa sổ cấu hình đầy đủ.
+   - Click phải vào biểu tượng khay để chuyển nhanh Việt/Anh, chọn kiểu gõ (Telex / VNI / Simple Telex / Telex W / VIQR), chuyển mã Clipboard, làm mới bộ bắt phím, kiểm tra cập nhật, bật/tắt khởi động cùng Windows hoặc Thoát.
+
+3. Phím tắt mặc định
    - Chuyển nhanh Việt / Anh: theo cấu hình (mặc định Ctrl+Shift, có thể đổi sang Alt+Z hoặc Alt+Shift trong Cài đặt).
    - Cứu chữ (khôi phục từ vừa gõ): Ctrl+Shift+R.
-   - Chuyển mã nhanh Clipboard (TCVN3 -> Unicode): Ctrl+Shift+F6.
+   - Chuyển mã nhanh Clipboard (TCVN3 → Unicode): Ctrl+Shift+F6.
 
-3. Mở Cài đặt & Menu khay hệ thống
-   - Click trái (hoặc double-click) biểu tượng `V`/`E` để mở cửa sổ Cài đặt.
-   - Click phải để bật/tắt Tiếng Việt, đổi kiểu gõ (Telex / VNI / Simple Telex / Telex W / VIQR), chuyển mã Clipboard, khởi động lại Hook, bật/tắt khởi động cùng Windows hoặc Thoát.
+4. Tính năng thông minh & Chế độ Terminal/IDE
+   - **Chế độ Terminal/IDE**: Tự động phát hiện cửa sổ dòng lệnh và trình soạn code, sử dụng cơ chế xóa/chèn ký tự an toàn có giãn nhịp theo cấu hình để tránh lỗi ký tự lạ khi gõ tiếng Việt nhanh.
+   - **Gợi ý hoàn thành dòng (Ghost Inline Tab)**: Hiển thị gợi ý mờ cạnh con trỏ soạn thảo; nhấn `Tab` để nhận gợi ý, nhấn `Esc` hoặc di chuyển con trỏ/click chuột để ẩn.
+   - **Enter thông minh**: Tự động chuẩn hóa nội dung dòng trước khi xuống dòng ở các ô soạn thảo thông thường (có thể bật/tắt trong Cài đặt).
+   - **Backspace gia tốc**: Giữ phím `Backspace` để xóa nhanh hơn theo tốc độ tùy chỉnh.
+   - **Cập nhật tự động (OTA)**: Kiểm tra và tải bản cập nhật mới từ menu khay hoặc mục Cập nhật trong Cài đặt, tự động xác minh chữ ký băm SHA-256 trước khi thay thế.
 
-4. Cách thoát
+5. Cách thoát
    - Click phải biểu tượng zGo ở khay hệ thống -> chọn "Thoát".
 
-5. Lưu ý về WebView2
-   - Windows 11 đã tích hợp sẵn Microsoft Edge WebView2 Runtime.
-   - Nếu máy Windows 10 chưa có WebView2 Runtime, cửa sổ Cài đặt sẽ thông báo nhẹ nhàng nhưng bộ gõ và menu khay hệ thống vẫn hoạt động đầy đủ 100%.
-   - Bạn có thể tải WebView2 Evergreen Bootstrapper miễn phí từ Microsoft nếu muốn mở giao diện Cài đặt.
+6. Lưu ý về giao diện Cài đặt
+   - Windows 11 đã tích hợp sẵn thành phần hiển thị giao diện hệ thống.
+   - Nếu máy Windows 10 chưa có thành phần hiển thị giao diện hệ thống, zGo sẽ thông báo nhẹ nhàng; bộ gõ và menu khay hệ thống vẫn hoạt động đầy đủ 100%.
 EOF
 
 echo "==> Done! Output in $DIST_DIR:"

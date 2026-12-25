@@ -1,15 +1,28 @@
-//! Core Vietnamese input engine, configuration, and charset conversion for zGo v2.
+//! Core Vietnamese input engine, configuration, smart editing, lexicon, updater, and charset conversion for zGo v2.
 
 pub mod config;
 pub mod convert;
 pub mod error;
+pub mod lexicon;
 pub mod session;
+pub mod smart;
+pub mod updater;
 
 pub use config::{
-    AppConfig, CaseMode, DEFAULT_EXCLUDED_APPS, DEFAULT_SHIFT_LEFT_APPS, InputMethod, MacroEntry,
-    ThemeMode, ToggleHotkey,
+    AppConfig, AppProfile, CaseMode, DEFAULT_CODE_TERMINAL_APPS, DEFAULT_EXCLUDED_APPS,
+    DEFAULT_OTA_REPO, DEFAULT_SHIFT_LEFT_APPS, InputMethod, MacroEntry, ThemeMode, ToggleHotkey,
 };
 pub use convert::{charset_names, convert_clipboard_text};
 pub use error::CoreError;
+pub use lexicon::{
+    GhostSuggestion, HabitStore, PhraseCount, WordCount, english_dict_lookup, fold_vi,
+    is_sensitive_text,
+};
 pub use ngosen_bamboo::typing;
 pub use session::{SessionAction, SessionKey, TypingSession, minimal_char_diff};
+pub use smart::{BackspaceAccelerator, BackspaceAction, SmartEnterResult, compute_smart_enter};
+pub use updater::{
+    OtaRelease, OtaStatus, ReleaseAsset, is_allowed_ota_url, is_newer_version,
+    parse_github_release, parse_sha256sums, sha256_file_hex, verify_file_sha256sums,
+    verify_sha256_hex,
+};

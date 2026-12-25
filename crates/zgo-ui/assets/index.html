@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>zGo</title>
+  <title>zGo — Thiết lập chuyên sâu</title>
   <style>
     /* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5 */
-    /* Movement: Tactile Ink & Warm Paper — 100% offline self-contained settings shell */
+    /* Warm Paper & Matte Ink — 100% offline self-contained settings shell (860x600) */
 
     :root {
       /* Light mode — Warm Bone / Stationery */
@@ -59,7 +59,7 @@
       --dur-mid: 170ms;
 
       /* Layout */
-      --sidebar-w: 206px;
+      --sidebar-w: 214px;
       color-scheme: light;
     }
 
@@ -169,18 +169,57 @@
       fill: none;
     }
 
+    /* Auto-hide ultra-thin scrollbar (transparent at rest, reveals on hover/scroll) */
+    .content,
+    .scroll-area {
+      scrollbar-width: thin;
+      scrollbar-color: transparent transparent;
+      transition: scrollbar-color 220ms var(--ease-out);
+    }
+
+    .content:hover,
+    .content.is-scrolling,
+    .scroll-area:hover,
+    .scroll-area.is-scrolling {
+      scrollbar-color: var(--border-strong) transparent;
+    }
+
+    .content::-webkit-scrollbar,
+    .scroll-area::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+
+    .content::-webkit-scrollbar-track,
+    .scroll-area::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    .content::-webkit-scrollbar-thumb,
+    .scroll-area::-webkit-scrollbar-thumb {
+      background-color: transparent;
+      border-radius: var(--radius-pill);
+      transition: background-color 220ms var(--ease-out);
+    }
+
+    .content:hover::-webkit-scrollbar-thumb,
+    .content.is-scrolling::-webkit-scrollbar-thumb,
+    .scroll-area:hover::-webkit-scrollbar-thumb,
+    .scroll-area.is-scrolling::-webkit-scrollbar-thumb {
+      background-color: var(--border-strong);
+    }
+
     /* App Shell */
     .shell {
       display: grid;
       grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
-      min-height: 100vh;
+      height: 100vh;
+      overflow: hidden;
       background-color: var(--bg-canvas);
     }
 
     /* Sidebar */
     .sidebar {
-      position: sticky;
-      top: 0;
       height: 100vh;
       display: flex;
       flex-direction: column;
@@ -297,7 +336,7 @@
       display: flex;
       align-items: center;
       gap: 10px;
-      height: 34px;
+      height: 35px;
       padding: 0 10px;
       border: 1px solid transparent;
       border-radius: var(--radius-sm);
@@ -330,6 +369,15 @@
 
     .nav-item[aria-selected="true"] .icon {
       stroke: var(--accent);
+    }
+
+    .nav-dot {
+      margin-left: auto;
+      width: 6px;
+      height: 6px;
+      border-radius: var(--radius-pill);
+      background-color: var(--accent);
+      flex: 0 0 6px;
     }
 
     /* Sidebar Footer — Theme Control */
@@ -388,7 +436,10 @@
     }
 
     /* Main Content Pane */
-    .main {
+    .content {
+      height: 100vh;
+      overflow-y: auto;
+      overflow-x: clip;
       padding: var(--space-6) var(--space-6) var(--space-8);
       min-width: 0;
     }
@@ -600,6 +651,10 @@
       border-top: 1px solid var(--border-hairline);
     }
 
+    .row.is-disabled {
+      opacity: 0.52;
+    }
+
     .row-text {
       min-width: 0;
       flex: 1 1 auto;
@@ -716,6 +771,77 @@
       border-color: transparent;
     }
 
+    /* Range Slider (clean matte lacquer track) */
+    .range-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 170px;
+    }
+
+    .range-input {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 136px;
+      height: 4px;
+      border-radius: var(--radius-pill);
+      background-color: var(--border-hairline);
+      outline: none;
+      cursor: pointer;
+    }
+
+    .range-input:disabled {
+      cursor: not-allowed;
+    }
+
+    .range-input::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: var(--radius-pill);
+      background-color: var(--accent);
+      border: 2px solid var(--bg-surface);
+      cursor: pointer;
+      transition: transform var(--dur-fast) var(--ease-out);
+    }
+
+    .range-input::-webkit-slider-thumb:hover {
+      transform: scale(1.1);
+    }
+
+    .range-input::-moz-range-thumb {
+      width: 14px;
+      height: 14px;
+      border-radius: var(--radius-pill);
+      background-color: var(--accent);
+      border: 2px solid var(--bg-surface);
+      cursor: pointer;
+    }
+
+    .range-input:focus-visible {
+      outline: 2px solid var(--focus-ring);
+      outline-offset: 6px;
+    }
+
+    .range-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 72px;
+      height: 24px;
+      padding: 0 8px;
+      border-radius: var(--radius-xs);
+      background-color: var(--bg-subtle);
+      border: 1px solid var(--border-hairline);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--ink-primary);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
     /* Keycap */
     kbd {
       display: inline-flex;
@@ -737,8 +863,7 @@
     }
 
     /* Form Controls */
-    .input, .select {
-      height: 34px;
+    .input, .select, .textarea {
       padding: 0 10px;
       background-color: var(--bg-surface);
       border: 1px solid var(--border-hairline);
@@ -748,6 +873,18 @@
       min-width: 0;
       transition: border-color var(--dur-fast) var(--ease-out),
                   background-color var(--dur-fast) var(--ease-out);
+    }
+
+    .input, .select {
+      height: 34px;
+    }
+
+    .textarea {
+      width: 100%;
+      min-height: 76px;
+      padding: 9px 11px;
+      line-height: 1.5;
+      resize: vertical;
     }
 
     .select {
@@ -766,22 +903,25 @@
     }
 
     .input:hover:not(:disabled),
-    .select:hover:not(:disabled) {
+    .select:hover:not(:disabled),
+    .textarea:hover:not(:disabled) {
       border-color: var(--border-strong);
     }
 
     .input:focus-visible,
-    .select:focus-visible {
+    .select:focus-visible,
+    .textarea:focus-visible {
       outline: 2px solid var(--focus-ring);
       outline-offset: 0;
       border-color: var(--accent);
     }
 
-    .input::placeholder {
+    .input::placeholder,
+    .textarea::placeholder {
       color: var(--ink-muted);
     }
 
-    .input:disabled, .select:disabled {
+    .input:disabled, .select:disabled, .textarea:disabled {
       opacity: 0.48;
       cursor: not-allowed;
       background-color: var(--bg-subtle);
@@ -916,11 +1056,67 @@
       to { transform: rotate(360deg); }
     }
 
-    /* Live Typing Sandbox */
+    /* Upgraded Live Typing Sandbox */
     .sandbox {
       display: flex;
       flex-direction: column;
       gap: var(--space-3);
+    }
+
+    .sandbox-stage {
+      position: relative;
+      border-radius: var(--radius-sm);
+    }
+
+    .sandbox-ghost-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-2);
+      min-height: 26px;
+      padding: 4px 10px;
+      background-color: var(--bg-subtle);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-xs);
+      font-size: 12px;
+      color: var(--ink-muted);
+    }
+
+    .ghost-preview-text {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--ink-primary);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+    }
+
+    .ghost-suffix {
+      color: var(--accent);
+      opacity: 0.78;
+      font-weight: 500;
+    }
+
+    .sandbox-badges {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex: 0 0 auto;
+    }
+
+    .micro-tag {
+      display: inline-flex;
+      align-items: center;
+      height: 20px;
+      padding: 0 6px;
+      border-radius: var(--radius-xs);
+      background-color: var(--accent-soft);
+      color: var(--accent);
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 600;
+      white-space: nowrap;
     }
 
     .sandbox-output {
@@ -959,13 +1155,14 @@
 
     .sandbox-result {
       font-family: var(--font-display);
-      font-size: 21px;
+      font-size: 20px;
       font-style: normal;
-      line-height: 1.3;
+      line-height: 1.35;
       color: var(--ink-primary);
       padding-top: var(--space-2);
       border-top: 1px solid var(--border-hairline);
       min-height: 36px;
+      white-space: pre-wrap;
       overflow-wrap: anywhere;
     }
 
@@ -1030,6 +1227,23 @@
       color: var(--warning);
     }
 
+    /* Progress bar (OTA) */
+    .progress-track {
+      width: 100%;
+      height: 4px;
+      border-radius: var(--radius-pill);
+      background-color: var(--bg-subtle);
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: var(--radius-pill);
+      background-color: var(--accent);
+      transition: width 220ms var(--ease-out);
+    }
+
     /* Form Grids */
     .grid-2 {
       display: grid;
@@ -1060,6 +1274,8 @@
     /* Hairline Table */
     .table-wrap {
       overflow-x: auto;
+      max-height: 360px;
+      overflow-y: auto;
     }
 
     table {
@@ -1068,6 +1284,9 @@
     }
 
     th {
+      position: sticky;
+      top: 0;
+      z-index: 2;
       padding: 9px 14px;
       text-align: left;
       font-size: 11px;
@@ -1117,7 +1336,7 @@
       font-size: 13px;
     }
 
-    /* App Tag List */
+    /* App / Learned Word Tag List */
     .app-add-row {
       display: grid;
       grid-template-columns: minmax(0, 1fr) auto;
@@ -1130,6 +1349,8 @@
       flex-wrap: wrap;
       gap: 6px;
       min-height: 30px;
+      max-height: 148px;
+      overflow-y: auto;
     }
 
     .app-chip {
@@ -1176,7 +1397,7 @@
     /* Diagnostic kv list */
     .kv-row {
       display: grid;
-      grid-template-columns: 168px minmax(0, 1fr);
+      grid-template-columns: 186px minmax(0, 1fr);
       gap: var(--space-3);
       align-items: center;
       padding: 10px 16px;
@@ -1198,6 +1419,14 @@
       overflow-wrap: anywhere;
       min-width: 0;
       font-variant-numeric: tabular-nums;
+    }
+
+    .kv-sub {
+      display: block;
+      font-family: var(--font-ui);
+      font-size: 11.5px;
+      color: var(--ink-muted);
+      margin-top: 2px;
     }
 
     /* Inline Confirmation Strip (no window.confirm) */
@@ -1226,8 +1455,32 @@
       gap: var(--space-2);
     }
 
+    .ota-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-3);
+      flex-wrap: wrap;
+      margin-bottom: var(--space-3);
+    }
+
+    .ota-version-line {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .ota-ver-big {
+      font-family: var(--font-display);
+      font-size: 20px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      color: var(--ink-primary);
+    }
+
     .about-line {
-      font-size: 12.5px;
+      font-size: 13px;
       color: var(--ink-muted);
       line-height: 1.55;
     }
@@ -1279,10 +1532,13 @@
       color: var(--danger);
     }
 
-    /* Narrow / Mobile Responsive (<= 680px down to 320px) */
+    /* Narrow / Mobile Responsive (<= 680px down to 520px & 320px) */
     @media (max-width: 680px) {
       .shell {
         grid-template-columns: minmax(0, 1fr);
+        height: auto;
+        min-height: 100vh;
+        overflow: visible;
       }
 
       .sidebar {
@@ -1369,7 +1625,9 @@
         font-size: 11px;
       }
 
-      .main {
+      .content {
+        height: auto;
+        overflow-y: visible;
         padding: var(--space-4) var(--space-4) var(--space-8);
       }
 
@@ -1404,6 +1662,16 @@
       .kv-row {
         grid-template-columns: minmax(0, 1fr);
         gap: 2px;
+      }
+
+      .range-wrap {
+        min-width: 0;
+        width: 100%;
+      }
+
+      .range-input {
+        flex: 1 1 auto;
+        width: auto;
       }
     }
 
@@ -1464,7 +1732,7 @@
           <path d="M19 25 H45 V29.6 L26.9 46.8 H45.5 V52 H18.5 V47.4 L36.6 30.2 H19 Z" fill="#F7F6F3"/>
         </svg>
         <span class="brand-name">zGo</span>
-        <span class="brand-ver" id="brand-ver">v2</span>
+        <span class="brand-ver" id="brand-ver">v0.0.1</span>
       </div>
 
       <div class="mode-switch" role="group" aria-label="Chế độ gõ nhanh">
@@ -1502,18 +1770,18 @@
         </button>
         <button type="button" class="nav-item" id="tab-apps" role="tab" data-tab="apps" aria-selected="false" aria-controls="pane-apps">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-            <rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/>
-            <rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/>
-            <rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/>
-            <rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/>
+            <polyline points="8 7 3 12 8 17"/>
+            <polyline points="16 7 21 12 16 17"/>
+            <line x1="13.5" y1="5" x2="10.5" y2="19"/>
           </svg>
-          <span>Ứng dụng</span>
+          <span>Code &amp; Ứng dụng</span>
         </button>
         <button type="button" class="nav-item" id="tab-check" role="tab" data-tab="check" aria-selected="false" aria-controls="pane-check">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M4 12h4l2.5-6 3 12 2.5-6H20"/>
           </svg>
-          <span>Kiểm tra</span>
+          <span>Cập nhật &amp; Kiểm tra</span>
+          <span class="nav-dot" id="nav-ota-dot" hidden aria-hidden="true"></span>
         </button>
       </nav>
 
@@ -1527,8 +1795,8 @@
       </div>
     </aside>
 
-    <!-- Content Panes -->
-    <main class="main">
+    <!-- Main Scrollable Content Area (auto-hide slim scrollbar) -->
+    <main class="content" id="main-content">
       <!-- Page 1: Gõ chữ -->
       <section class="pane is-active" id="pane-typing" role="tabpanel" aria-labelledby="tab-typing">
         <header class="page-head">
@@ -1658,20 +1926,30 @@
         <div class="section">
           <div class="section-head">
             <h2 class="section-title">Ô gõ thử trực tiếp</h2>
-            <span class="section-meta" id="sandbox-source">preview_typing</span>
+            <div class="sandbox-badges">
+              <span class="micro-tag" id="sandbox-accel-badge" hidden>Gia tốc</span>
+              <span class="section-meta" id="sandbox-source">preview_typing</span>
+            </div>
           </div>
           <div class="card card-pad sandbox">
             <div class="field">
-              <label class="field-label" for="sandbox-input">Nhập chuỗi phím thô (vd: tieengs Vieejt, hoaf)</label>
-              <input id="sandbox-input" class="input input-mono" type="text" autocomplete="off" spellcheck="false" placeholder="tieengs Vieejt khoong khoo...">
+              <label class="field-label" for="sandbox-input">Gõ thử Telex, nhấn <kbd>Tab</kbd> nhận gợi ý, thử <code>- việc 1</code> + <kbd>Enter</kbd>, hoặc giữ <kbd>Backspace</kbd>.</label>
+              <div class="sandbox-stage">
+                <textarea id="sandbox-input" class="textarea input-mono" rows="2" autocomplete="off" spellcheck="false" placeholder="tieengs Vieejt, xin ch, hoặc - việc 1..."></textarea>
+              </div>
+            </div>
+
+            <div class="sandbox-ghost-bar" id="sandbox-ghost-bar" aria-live="polite">
+              <span class="ghost-preview-text" id="sandbox-ghost-text">Gợi ý thông minh sẽ xuất hiện tại đây khi bạn gõ.</span>
+              <span id="sandbox-ghost-hint" hidden><kbd>Tab</kbd> nhận gợi ý</span>
             </div>
 
             <div class="sandbox-presets" aria-label="Ví dụ thử nhanh">
               <button type="button" class="preset-chip" data-preset="tieengs Vieejt">tieengs Vieejt</button>
               <button type="button" class="preset-chip" data-preset="hoaf thuys">hoaf thuys</button>
-              <button type="button" class="preset-chip" data-preset="dduowngf ddi">dduowngf ddi</button>
+              <button type="button" class="preset-chip" data-preset="xin ch">xin ch</button>
+              <button type="button" class="preset-chip" data-preset="- việc 1">- việc 1</button>
               <button type="button" class="preset-chip" data-preset="software">software</button>
-              <button type="button" class="preset-chip" data-preset="nguowif vieejt">nguowif vieejt</button>
             </div>
 
             <div class="sandbox-output" aria-live="polite">
@@ -1690,9 +1968,77 @@
         <header class="page-head">
           <div>
             <h1 class="page-title">Thông minh</h1>
-            <p class="page-desc">Tăng tốc gõ ngắn, ghi nhớ ngữ cảnh theo ứng dụng và chuyển mã văn bản.</p>
+            <p class="page-desc">Trợ lý gợi ý, tự học cục bộ, Enter thông minh, Backspace gia tốc và chuyển mã.</p>
           </div>
         </header>
+
+        <div class="section">
+          <div class="section-head">
+            <h2 class="section-title">Trợ lý gõ thông minh</h2>
+          </div>
+          <div class="card">
+            <div class="row">
+              <div class="row-text">
+                <div class="row-label">Gợi ý trực tiếp <span class="section-meta">Ghost Inline</span></div>
+                <div class="row-desc">Hiện phần hoàn tất mờ ngay tại con trỏ và nhấn <kbd>Tab</kbd> để chèn nhanh.</div>
+              </div>
+              <div class="row-control">
+                <button type="button" class="switch" role="switch" id="sw-ghost" aria-checked="true" aria-label="Gợi ý trực tiếp Ghost Inline">
+                  <span class="switch-thumb"></span>
+                </button>
+              </div>
+            </div>
+
+            <div class="row">
+              <div class="row-text">
+                <div class="row-label">Tự học từ theo thói quen</div>
+                <div class="row-desc">Ghi nhớ từ thường dùng để ưu tiên gợi ý. Lưu cục bộ 100% trên thiết bị.</div>
+              </div>
+              <div class="row-control">
+                <button type="button" class="switch" role="switch" id="sw-auto-learn" aria-checked="true" aria-label="Tự học từ theo thói quen">
+                  <span class="switch-thumb"></span>
+                </button>
+              </div>
+            </div>
+
+            <div class="row">
+              <div class="row-text">
+                <div class="row-label">Enter xuống dòng thông minh</div>
+                <div class="row-desc">Tự nối tiếp danh sách gạch đầu dòng, đánh số, ô tác vụ và giảm cấp khi dòng trống.</div>
+              </div>
+              <div class="row-control">
+                <button type="button" class="switch" role="switch" id="sw-smart-enter" aria-checked="true" aria-label="Enter xuống dòng thông minh">
+                  <span class="switch-thumb"></span>
+                </button>
+              </div>
+            </div>
+
+            <div class="row">
+              <div class="row-text">
+                <div class="row-label">Backspace gia tốc</div>
+                <div class="row-desc">Tự tăng tốc xóa khi giữ phím <kbd>Backspace</kbd> lâu để dọn nhanh đoạn văn dài.</div>
+              </div>
+              <div class="row-control">
+                <button type="button" class="switch" role="switch" id="sw-accel-bs" aria-checked="true" aria-label="Backspace gia tốc">
+                  <span class="switch-thumb"></span>
+                </button>
+              </div>
+            </div>
+
+            <div class="row" id="row-accel-speed">
+              <div class="row-text">
+                <div class="row-label">Mức tốc độ Backspace gia tốc</div>
+                <div class="row-desc">Chậm · Nhẹ · Vừa · Nhanh · Siêu nhanh.</div>
+              </div>
+              <div class="row-control">
+                <div class="range-wrap">
+                  <input id="range-accel-speed" class="range-input" type="range" min="1" max="5" step="1" value="3" aria-label="Tốc độ Backspace gia tốc">
+                  <span class="range-badge" id="accel-speed-label">3 · Vừa</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
 
         <div class="section">
           <div class="section-head">
@@ -1756,6 +2102,32 @@
                 <button type="button" class="switch" role="switch" id="sw-launch-login" aria-checked="false" aria-label="Khởi động cùng hệ thống">
                   <span class="switch-thumb"></span>
                 </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="section">
+          <div class="section-head">
+            <h2 class="section-title">Quản lý từ đã học</h2>
+            <span class="section-meta" id="learned-count">0 từ</span>
+          </div>
+          <div class="card card-pad">
+            <form class="app-add-row" id="learned-form">
+              <label class="sr-only" for="learned-input">Thêm từ cần ghi nhớ</label>
+              <input id="learned-input" class="input" type="text" placeholder="Thêm từ hoặc cụm từ riêng (vd: kiêm nhiệm)" autocomplete="off">
+              <button type="submit" class="btn">Thêm từ</button>
+            </form>
+            <div class="app-list scroll-area" id="learned-list"></div>
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:12px; flex-wrap:wrap;">
+              <span class="row-desc" style="margin:0;">Mọi từ đã học chỉ lưu trong tệp cấu hình cục bộ trên máy.</span>
+              <button type="button" class="btn btn-sm btn-danger" id="btn-clear-learned-ask">Xóa bộ nhớ học</button>
+            </div>
+            <div class="confirm-strip" id="confirm-clear-learned" role="alertdialog" aria-label="Xác nhận xóa bộ nhớ học">
+              <span>Xóa toàn bộ các từ đã học? Không thể hoàn tác sau khi xóa.</span>
+              <div style="display:flex; gap:8px;">
+                <button type="button" class="btn btn-sm" id="btn-clear-learned-cancel">Hủy</button>
+                <button type="button" class="btn btn-sm btn-danger-solid" id="btn-clear-learned-confirm">Xóa toàn bộ</button>
               </div>
             </div>
           </div>
@@ -1856,7 +2228,7 @@
             <h2 class="section-title">Danh sách gõ tắt</h2>
             <input id="macro-search" class="input" type="search" placeholder="Tìm nhanh..." aria-label="Tìm kiếm gõ tắt" style="height:28px; width:180px; font-size:12.5px;">
           </div>
-          <div class="card table-wrap">
+          <div class="card table-wrap scroll-area">
             <table>
               <thead>
                 <tr>
@@ -1873,14 +2245,57 @@
         </div>
       </section>
 
-      <!-- Page 4: Ứng dụng -->
+      <!-- Page 4: Code & Ứng dụng -->
       <section class="pane" id="pane-apps" role="tabpanel" aria-labelledby="tab-apps">
         <header class="page-head">
           <div>
-            <h1 class="page-title">Ứng dụng</h1>
-            <p class="page-desc">Kiểm soát ứng dụng bỏ qua bộ gõ và trình duyệt dùng chiến lược Shift+Left.</p>
+            <h1 class="page-title">Code &amp; Ứng dụng</h1>
+            <p class="page-desc">Tối ưu nhập liệu trong Terminal, IDE, danh sách loại trừ và trình duyệt.</p>
           </div>
         </header>
+
+        <div class="section">
+          <div class="section-head">
+            <h2 class="section-title">Tối ưu Terminal, IDE &amp; CLI</h2>
+            <span class="section-meta" id="code-apps-count">0 ứng dụng</span>
+          </div>
+          <div class="card">
+            <div class="row">
+              <div class="row-text">
+                <div class="row-label">Chế độ Terminal &amp; IDE</div>
+                <div class="row-desc">Giữ ổn định thứ tự phím xóa/chèn trong trình dòng lệnh và trình soạn mã.</div>
+              </div>
+              <div class="row-control">
+                <button type="button" class="switch" role="switch" id="sw-code-mode" aria-checked="true" aria-label="Chế độ Terminal và IDE">
+                  <span class="switch-thumb"></span>
+                </button>
+              </div>
+            </div>
+
+            <div class="row" id="row-terminal-pace">
+              <div class="row-text">
+                <div class="row-label">Nhịp gõ PTY <span class="section-meta">0–15 ms</span></div>
+                <div class="row-desc">Độ trễ nhẹ giữa các phím tổng hợp để tránh nuốt ký tự trong terminal chậm.</div>
+              </div>
+              <div class="row-control">
+                <div class="range-wrap">
+                  <input id="range-terminal-pace" class="range-input" type="range" min="0" max="15" step="1" value="4" aria-label="Nhịp gõ PTY tính bằng mili giây">
+                  <span class="range-badge" id="terminal-pace-label">4 ms</span>
+                </div>
+              </div>
+            </div>
+
+            <div style="padding: var(--space-3) var(--space-4) var(--space-4); border-top: 1px solid var(--border-hairline);">
+              <p class="row-desc" style="margin:0 0 10px;">Danh sách tiến trình áp dụng cấu hình Terminal / IDE:</p>
+              <form class="app-add-row" id="code-apps-form">
+                <label class="sr-only" for="code-apps-input">Tên tiến trình Terminal hoặc IDE</label>
+                <input id="code-apps-input" class="input input-mono" type="text" placeholder="vd: code, wezterm, alacritty, warp" autocomplete="off">
+                <button type="submit" class="btn">Thêm</button>
+              </form>
+              <div class="app-list scroll-area" id="code-apps-list"></div>
+            </div>
+          </div>
+        </div>
 
         <div class="section">
           <div class="section-head">
@@ -1891,10 +2306,10 @@
             <p class="row-desc" style="margin:0 0 12px;">Tạm dừng xử lý tiếng Việt trong trò chơi hoặc ứng dụng điều khiển từ xa để tránh lệch phím.</p>
             <form class="app-add-row" id="excluded-form">
               <label class="sr-only" for="excluded-input">Tên tiến trình loại trừ</label>
-              <input id="excluded-input" class="input input-mono" type="text" placeholder="vd: VALORANT.exe, mstsc.exe" autocomplete="off">
+              <input id="excluded-input" class="input input-mono" type="text" placeholder="vd: game.exe, mstsc.exe" autocomplete="off">
               <button type="submit" class="btn">Thêm</button>
             </form>
-            <div class="app-list" id="excluded-list"></div>
+            <div class="app-list scroll-area" id="excluded-list"></div>
           </div>
         </div>
 
@@ -1904,46 +2319,103 @@
             <span class="section-meta" id="shiftleft-count">0 mục</span>
           </div>
           <div class="card card-pad">
-            <p class="row-desc" style="margin:0 0 12px;">Dùng thao tác chọn lùi ký tự ổn định cho thanh địa chỉ và trình soạn thảo trình duyệt.</p>
+            <p class="row-desc" style="margin:0 0 12px;">Dùng thao tác chọn lùi ký tự ổn định cho thanh địa chỉ và trình soạn thảo trình duyệt web.</p>
             <form class="app-add-row" id="shiftleft-form">
               <label class="sr-only" for="shiftleft-input">Tên trình duyệt hoặc ứng dụng</label>
               <input id="shiftleft-input" class="input input-mono" type="text" placeholder="vd: chrome, msedge, arc" autocomplete="off">
               <button type="submit" class="btn">Thêm</button>
             </form>
-            <div class="app-list" id="shiftleft-list"></div>
+            <div class="app-list scroll-area" id="shiftleft-list"></div>
           </div>
         </div>
       </section>
 
-      <!-- Page 5: Kiểm tra -->
+      <!-- Page 5: Cập nhật & Kiểm tra -->
       <section class="pane" id="pane-check" role="tabpanel" aria-labelledby="tab-check">
         <header class="page-head">
           <div>
-            <h1 class="page-title">Kiểm tra</h1>
-            <p class="page-desc">Thông tin trực tiếp từ tiến trình Host và thao tác bảo trì nhanh.</p>
+            <h1 class="page-title">Cập nhật &amp; Kiểm tra</h1>
+            <p class="page-desc">Cập nhật phiên bản, trạng thái bộ bắt phím và thông tin hệ thống.</p>
           </div>
           <span class="status-chip" id="hook-chip">
             <span class="dot"></span>
-            <span id="hook-chip-text">Chưa kết nối Host</span>
+            <span id="hook-chip-text">Chưa kết nối</span>
           </span>
         </header>
 
+        <!-- OTA Card -->
+        <div class="section">
+          <div class="section-head">
+            <h2 class="section-title">Cập nhật OTA</h2>
+            <span class="section-meta" id="ota-state-code">sẵn sàng</span>
+          </div>
+          <div class="card">
+            <div class="card-pad">
+              <div class="ota-head">
+                <div class="ota-version-line">
+                  <span class="ota-ver-big" id="ota-current-ver">v0.0.1</span>
+                  <span class="section-meta" id="ota-latest-ver" hidden>→ v0.0.1</span>
+                </div>
+                <span class="status-chip" id="ota-chip">
+                  <span class="dot"></span>
+                  <span id="ota-chip-text">Chưa kiểm tra</span>
+                </span>
+              </div>
+
+              <div class="progress-track" id="ota-progress-track" hidden aria-label="Tiến độ cập nhật">
+                <div class="progress-fill" id="ota-progress-fill"></div>
+              </div>
+
+              <p class="row-desc" id="ota-message" style="margin: 8px 0 14px;">Nhấn "Kiểm tra cập nhật" để xem có phiên bản zGo mới hơn hay không.</p>
+
+              <div class="action-bar">
+                <button type="button" class="btn" id="btn-check-update">
+                  <span id="btn-check-update-label">Kiểm tra cập nhật</span>
+                </button>
+                <button type="button" class="btn btn-primary" id="btn-install-update" hidden>
+                  <span id="btn-install-update-label">Tải &amp; Cập nhật</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="row" style="border-top: 1px solid var(--border-hairline);">
+              <div class="row-text">
+                <div class="row-label">Tự kiểm tra cập nhật</div>
+                <div class="row-desc">Âm thầm báo bằng chấm nhỏ khi có bản phát hành mới.</div>
+              </div>
+              <div class="row-control">
+                <button type="button" class="switch" role="switch" id="sw-ota-auto" aria-checked="true" aria-label="Tự kiểm tra cập nhật">
+                  <span class="switch-thumb"></span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- System Status Card -->
         <div class="section">
           <div class="section-head">
             <h2 class="section-title">Trạng thái hệ thống</h2>
           </div>
           <div class="card">
             <div class="kv-row">
-              <span class="kv-key">Engine xử lý</span>
-              <span class="kv-val" id="diag-engine">ngosen-bamboo</span>
+              <span class="kv-key">Lõi xử lý</span>
+              <span class="kv-val">
+                <span id="diag-engine">zGo Core</span>
+                <span class="kv-sub">Lõi xử lý tiếng Việt viết bằng Rust</span>
+              </span>
             </div>
             <div class="kv-row">
               <span class="kv-key">Phiên bản</span>
-              <span class="kv-val" id="diag-version">—</span>
+              <span class="kv-val" id="diag-version">0.0.1</span>
             </div>
             <div class="kv-row">
-              <span class="kv-key">Trạng thái hook</span>
+              <span class="kv-key">Bộ bắt phím</span>
               <span class="kv-val" id="diag-hook">—</span>
+            </div>
+            <div class="kv-row">
+              <span class="kv-key">Hồ sơ ứng dụng</span>
+              <span class="kv-val" id="diag-profile">Thông thường</span>
             </div>
             <div class="kv-row">
               <span class="kv-key">Ứng dụng đang focus</span>
@@ -1960,6 +2432,7 @@
           </div>
         </div>
 
+        <!-- Maintenance Card -->
         <div class="section">
           <div class="section-head">
             <h2 class="section-title">Thao tác bảo trì</h2>
@@ -1967,7 +2440,7 @@
           <div class="card card-pad">
             <div class="action-bar">
               <button type="button" class="btn" id="btn-open-config">Mở thư mục cấu hình</button>
-              <button type="button" class="btn" id="btn-reinstall-hook">Khởi động lại Hook</button>
+              <button type="button" class="btn" id="btn-reinstall-hook">Làm mới bộ bắt phím</button>
               <button type="button" class="btn btn-danger" id="btn-reset-ask">Đặt lại mặc định</button>
               <button type="button" class="btn btn-ghost" id="btn-quit-ask">Thoát zGo</button>
             </div>
@@ -1990,13 +2463,14 @@
           </div>
         </div>
 
+        <!-- About Card -->
         <div class="section">
           <div class="section-head">
-            <h2 class="section-title">Giấy phép &amp; lõi mã nguồn</h2>
+            <h2 class="section-title">Giới thiệu</h2>
           </div>
           <div class="card card-pad about-line">
-            <p style="margin:0 0 8px;"><strong>zGo</strong> là bộ gõ tiếng Việt mã nguồn mở phát hành theo giấy phép <strong>GPL-3.0-or-later</strong>, vận hành hoàn toàn ngoại tuyến và tôn trọng quyền riêng tư bàn phím.</p>
-            <p style="margin:0;">Lõi biến đổi âm tiết sử dụng thư viện <strong>ngosen-bamboo</strong>. Giao diện ngoại tuyến, không thu thập dữ liệu, không quảng cáo và không lệ thuộc dịch vụ mạng.</p>
+            <p style="margin:0 0 6px;"><strong>zGo v0.0.1</strong> — Bộ gõ tiếng Việt tối giản viết bằng Rust, hoạt động ngoại tuyến, không quảng cáo, không thu thập dữ liệu.</p>
+            <p style="margin:0;">Phát hành theo giấy phép <strong>GPL-3.0-or-later</strong>.</p>
           </div>
         </div>
       </section>
@@ -2014,9 +2488,9 @@
       "use strict";
 
       /* =====================================================================
-       * Host IPC bridge (Windows WebView2 -> macOS WKWebView -> standalone QA)
+       * Host IPC bridge (Windows native IPC -> macOS WKWebView -> preview)
        * ===================================================================== */
-      const hasWebView2 = () =>
+      const hasWinBridge = () =>
         typeof window.ipc !== "undefined" &&
         window.ipc !== null &&
         typeof window.ipc.postMessage === "function";
@@ -2028,10 +2502,10 @@
         window.webkit.messageHandlers.zgo &&
         typeof window.webkit.messageHandlers.zgo.postMessage === "function";
 
-      const isStandaloneMock = () => !hasWebView2() && !hasWKWebView();
+      const isStandaloneMock = () => !hasWinBridge() && !hasWKWebView();
 
       function post(payload) {
-        if (hasWebView2()) {
+        if (hasWinBridge()) {
           window.ipc.postMessage(JSON.stringify(payload));
           return;
         }
@@ -2045,8 +2519,38 @@
       window.__zgoPost = post;
 
       /* =====================================================================
+       * Auto-hide scrollbar (transparent at rest, visible 900ms on scroll)
+       * ===================================================================== */
+      function bindAutoHideScrollbar(el) {
+        if (!el) return;
+        let timer = null;
+        el.addEventListener("scroll", () => {
+          el.classList.add("is-scrolling");
+          if (timer) window.clearTimeout(timer);
+          timer = window.setTimeout(() => {
+            el.classList.remove("is-scrolling");
+            timer = null;
+          }, 900);
+        }, { passive: true });
+      }
+
+      /* =====================================================================
        * State
        * ===================================================================== */
+      const ACCEL_LABELS = {
+        1: "1 · Chậm",
+        2: "2 · Nhẹ",
+        3: "3 · Vừa",
+        4: "4 · Nhanh",
+        5: "5 · Siêu nhanh"
+      };
+
+      const APP_PROFILE_LABELS = {
+        normal: "Thông thường",
+        address_bar: "Thanh địa chỉ",
+        code_terminal: "Terminal / IDE"
+      };
+
       const DEFAULT_STATE = {
         vietnamese: true,
         theme: "system",
@@ -2062,14 +2566,36 @@
         teencode: false,
         smart_switch: true,
         launch_at_login: false,
+        code_mode: true,
+        code_terminal_apps: [
+          "code", "cursor", "windowsterminal", "wt", "powershell",
+          "pwsh", "cmd", "iterm2", "terminal", "wezterm", "alacritty", "kitty", "warp", "nvim"
+        ],
+        terminal_pace_ms: 4,
+        ghost_enabled: true,
+        auto_learn_enabled: true,
+        smart_enter_enabled: true,
+        accel_backspace_enabled: true,
+        accel_backspace_speed: 3,
+        ota_auto_check: true,
+        learned_words: [],
+        ota: {
+          state: "idle",
+          current_version: "0.0.1",
+          latest_version: "",
+          update_available: false,
+          message: "",
+          progress_percent: 0
+        },
         macros: [],
         excluded_apps: [],
         shift_left_apps: ["chrome", "msedge", "brave", "firefox", "coccoc"],
         status: {
-          engine: "ngosen-bamboo",
-          version: "",
+          engine: "zGo Core",
+          version: "0.0.1",
           hook_active: false,
           focused_app: "",
+          app_profile: "normal",
           config_path: "",
           platform: ""
         }
@@ -2080,9 +2606,12 @@
       let toastTimer = null;
       let lastUndoAction = null;
       let previewTimer = null;
+      let activeGhost = null;
+      let bsRepeatCount = 0;
+      let bsBadgeTimer = null;
 
       /* =====================================================================
-       * Standalone Telex Mini Fallback (only used when opened outside Host)
+       * Standalone Telex Mini Fallback + Ghost Suggestion Corpus
        * ===================================================================== */
       const VOWEL_TONES = {
         a: ["a", "á", "à", "ả", "ã", "ạ"],
@@ -2103,6 +2632,20 @@
         "software", "hardware", "window", "windows", "screen", "stream",
         "server", "search", "system", "folder", "status", "source", "browser"
       ]);
+
+      const GHOST_PHRASES = [
+        "xin chào bạn",
+        "cảm ơn rất nhiều",
+        "tiếng Việt",
+        "chúc mừng",
+        "trân trọng",
+        "báo cáo công việc",
+        "làm việc hiệu quả",
+        "kế hoạch tuần này",
+        "hôm nay",
+        "tối ưu hiệu năng",
+        "kiểm tra cập nhật"
+      ];
 
       function applyToneToChar(ch, toneIdx) {
         const lower = ch.toLowerCase();
@@ -2165,13 +2708,10 @@
 
         if (tone === 0) return out;
 
-        // Place tone mark cleanly (supports modern hoà/thuý vs old hòa/thúy)
         const chars = Array.from(out);
         const vowelPositions = [];
         for (let i = 0; i < chars.length; i++) {
-          if (VOWEL_TONES[chars[i].toLowerCase()]) {
-            vowelPositions.push(i);
-          }
+          if (VOWEL_TONES[chars[i].toLowerCase()]) vowelPositions.push(i);
         }
         if (vowelPositions.length === 0) return out;
 
@@ -2208,11 +2748,49 @@
         );
       }
 
+      function findGhostSuggestion(text) {
+        if (!state.ghost_enabled || !text) return null;
+        const lines = text.split("\n");
+        const tail = lines[lines.length - 1].trimStart().toLowerCase();
+        if (tail.length < 2) return null;
+
+        const pool = [...(state.learned_words || []), ...GHOST_PHRASES];
+        for (const candidate of pool) {
+          const lo = String(candidate).toLowerCase();
+          if (lo.startsWith(tail) && lo.length > tail.length) {
+            return {
+              prefix: lines[lines.length - 1],
+              suffix: String(candidate).slice(tail.length),
+              full: String(candidate)
+            };
+          }
+        }
+
+        // Also match last word fragment
+        const m = tail.match(/(\S+)$/);
+        if (m && m[1].length >= 2) {
+          const frag = m[1];
+          for (const candidate of pool) {
+            const lo = String(candidate).toLowerCase();
+            if (lo.startsWith(frag) && lo.length > frag.length) {
+              return {
+                prefix: frag,
+                suffix: String(candidate).slice(frag.length),
+                full: String(candidate)
+              };
+            }
+          }
+        }
+        return null;
+      }
+
+      /* =====================================================================
+       * Standalone Mock Handler
+       * ===================================================================== */
       function handleMockCommand(payload) {
         if (!payload || !payload.cmd) return;
         switch (payload.cmd) {
           case "ready":
-            // Stay honest in standalone browser QA: no fake hook status or fake metrics
             render();
             break;
           case "update_config":
@@ -2239,6 +2817,54 @@
               });
             }, 320);
             break;
+          case "check_update":
+            state.ota = {
+              ...state.ota,
+              state: "checking",
+              message: "Đang kiểm tra bản phát hành mới..."
+            };
+            renderOta();
+            window.setTimeout(() => {
+              state.ota = {
+                ...state.ota,
+                state: "up_to_date",
+                current_version: "0.0.1",
+                latest_version: "",
+                update_available: false,
+                progress_percent: 0,
+                message: "Chế độ xem trước: bạn đang ở phiên bản v0.0.1."
+              };
+              renderOta();
+            }, 480);
+            break;
+          case "install_update":
+            state.ota = {
+              ...state.ota,
+              state: "downloading",
+              progress_percent: 45,
+              message: "Đang mô phỏng tải gói cập nhật..."
+            };
+            renderOta();
+            break;
+          case "add_learned_word": {
+            const word = String(payload.word || "").trim();
+            if (word && !state.learned_words.some((w) => w.toLowerCase() === word.toLowerCase())) {
+              state.learned_words = [word, ...state.learned_words];
+              renderLearnedWords();
+            }
+            break;
+          }
+          case "remove_learned_word": {
+            const word = String(payload.word || "");
+            state.learned_words = state.learned_words.filter((w) => w !== word);
+            renderLearnedWords();
+            break;
+          }
+          case "clear_learned_words":
+            state.learned_words = [];
+            renderLearnedWords();
+            showToast("Đã xóa toàn bộ bộ nhớ từ đã học.");
+            break;
           case "reset_defaults": {
             const keptStatus = state.status;
             state = structuredClone(DEFAULT_STATE);
@@ -2251,7 +2877,7 @@
             showToast("Đã gửi yêu cầu mở thư mục cấu hình.");
             break;
           case "reinstall_hook":
-            showToast("Đã gửi yêu cầu khởi động lại Hook.");
+            showToast("Đã gửi yêu cầu làm mới bộ bắt phím.");
             break;
           case "quit_app":
             showToast("Đã gửi lệnh thoát zGo.");
@@ -2270,8 +2896,11 @@
             structuredClone(DEFAULT_STATE.status),
             msg.data.status || {}
           );
+          state.ota = Object.assign(
+            structuredClone(DEFAULT_STATE.ota),
+            msg.data.ota || {}
+          );
           render();
-          // Re-run preview if user has typed something
           const inp = document.getElementById("sandbox-input");
           if (inp && inp.value) updateSandboxDisplay(inp.value, previewFallback(inp.value));
         } else if (msg.type === "preview" && msg.data) {
@@ -2348,11 +2977,7 @@
 
       function applyTheme(mode) {
         const root = document.documentElement;
-        if (mode === "light" || mode === "dark") {
-          root.dataset.theme = mode;
-        } else {
-          root.dataset.theme = "system";
-        }
+        root.dataset.theme = mode === "light" || mode === "dark" ? mode : "system";
         document.querySelectorAll("[data-theme-choice]").forEach((btn) => {
           btn.setAttribute("aria-pressed", String(btn.dataset.themeChoice === mode));
         });
@@ -2439,16 +3064,16 @@
         });
       }
 
-      function renderAppChips(containerId, countId, list, keyName) {
+      function renderChipList(containerId, countId, list, unit, onRemove, emptyText) {
         const container = $(containerId);
-        $(countId).textContent = `${list.length} mục`;
+        $(countId).textContent = `${list.length} ${unit}`;
         container.textContent = "";
 
         if (list.length === 0) {
           const hint = document.createElement("span");
           hint.className = "cell-muted";
           hint.style.fontSize = "12.5px";
-          hint.textContent = "Chưa có ứng dụng nào trong danh sách.";
+          hint.textContent = emptyText;
           container.appendChild(hint);
           return;
         }
@@ -2466,14 +3091,55 @@
           rm.className = "app-chip-x";
           rm.setAttribute("aria-label", `Gỡ ${name}`);
           rm.innerHTML = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg>';
-          rm.addEventListener("click", () => {
-            const next = list.filter((item) => item !== name);
-            patchConfig({ [keyName]: next });
-          });
+          rm.addEventListener("click", () => onRemove(name));
 
           chip.append(label, rm);
           container.appendChild(chip);
         });
+      }
+
+      function renderLearnedWords() {
+        const list = state.learned_words || [];
+        renderChipList(
+          "learned-list",
+          "learned-count",
+          list,
+          "từ",
+          (word) => {
+            state.learned_words = (state.learned_words || []).filter((w) => w !== word);
+            post({ cmd: "remove_learned_word", word });
+            renderLearnedWords();
+          },
+          "Chưa có từ nào được ghi nhớ."
+        );
+        $("btn-clear-learned-ask").disabled = list.length === 0;
+      }
+
+      function updateGhostBar(raw) {
+        const ghostTextEl = $("sandbox-ghost-text");
+        const hintEl = $("sandbox-ghost-hint");
+        if (!state.ghost_enabled) {
+          activeGhost = null;
+          ghostTextEl.textContent = "Ghost Inline đang tắt (bật trong mục Thông minh).";
+          hintEl.hidden = true;
+          return;
+        }
+        const match = findGhostSuggestion(raw);
+        activeGhost = match;
+        if (!match) {
+          ghostTextEl.textContent = raw
+            ? "Chưa có gợi ý khớp cụm vừa gõ."
+            : "Gợi ý thông minh sẽ xuất hiện tại đây khi bạn gõ.";
+          hintEl.hidden = true;
+          return;
+        }
+        ghostTextEl.textContent = "";
+        const pre = document.createTextNode(match.prefix);
+        const suf = document.createElement("span");
+        suf.className = "ghost-suffix";
+        suf.textContent = match.suffix;
+        ghostTextEl.append(pre, suf);
+        hintEl.hidden = false;
       }
 
       function updateSandboxDisplay(raw, result) {
@@ -2487,31 +3153,140 @@
           dash.textContent = "—";
           keysEl.appendChild(dash);
           resEl.textContent = "—";
+          updateGhostBar("");
           return;
         }
 
-        const displayChars = Array.from(raw).slice(0, 36);
+        const displayChars = Array.from(raw).slice(0, 32);
         displayChars.forEach((ch) => {
           const kbd = document.createElement("kbd");
-          kbd.textContent = ch === " " ? "Space" : ch;
+          kbd.textContent = ch === " " ? "Space" : ch === "\n" ? "Enter" : ch;
           keysEl.appendChild(kbd);
         });
-        if (raw.length > 36) {
+        if (raw.length > 32) {
           const more = document.createElement("span");
           more.className = "cell-muted";
           more.style.fontSize = "11px";
-          more.textContent = `+${raw.length - 36}`;
+          more.textContent = `+${raw.length - 32}`;
           keysEl.appendChild(more);
         }
 
         resEl.textContent = result || "—";
+        updateGhostBar(raw);
+      }
+
+      function renderOta() {
+        const ota = state.ota || {};
+        const otaState = ota.state || "idle";
+        const curVer = ota.current_version || (state.status && state.status.version) || "0.0.1";
+
+        $("nav-ota-dot").hidden = !ota.update_available;
+        const OTA_LABELS = {
+          idle: "sẵn sàng",
+          checking: "đang kiểm tra",
+          available: "có bản mới",
+          up_to_date: "mới nhất",
+          downloading: "đang tải",
+          verifying: "đang xác minh",
+          ready_to_restart: "sẵn sàng khởi động lại",
+          error: "lỗi",
+        };
+        $("ota-state-code").textContent = OTA_LABELS[otaState] || otaState;
+        $("ota-current-ver").textContent = `v${curVer}`;
+
+        const latestEl = $("ota-latest-ver");
+        if (ota.latest_version && ota.latest_version !== curVer) {
+          latestEl.textContent = `→ v${ota.latest_version}`;
+          latestEl.hidden = false;
+        } else {
+          latestEl.hidden = true;
+        }
+
+        const chip = $("ota-chip");
+        const chipText = $("ota-chip-text");
+        chip.className = "status-chip";
+
+        const stateLabels = {
+          idle: ["", "Chưa kiểm tra"],
+          checking: ["is-warn", "Đang kiểm tra"],
+          available: ["is-vi", "Có bản mới"],
+          up_to_date: ["is-vi", "Đã mới nhất"],
+          downloading: ["is-warn", "Đang tải về"],
+          verifying: ["is-warn", "Đang xác minh"],
+          ready_to_restart: ["is-vi", "Sẵn sàng khởi động lại"],
+          error: ["is-err", "Lỗi cập nhật"]
+        };
+        const [cls, txt] = stateLabels[otaState] || ["", otaState];
+        if (cls) chip.classList.add(cls);
+        chipText.textContent = txt;
+
+        const progTrack = $("ota-progress-track");
+        const progFill = $("ota-progress-fill");
+        const showProgress =
+          otaState === "downloading" ||
+          otaState === "verifying" ||
+          otaState === "ready_to_restart" ||
+          (Number(ota.progress_percent) > 0 && Number(ota.progress_percent) < 100);
+        progTrack.hidden = !showProgress;
+        const pct = Math.max(0, Math.min(100, Number(ota.progress_percent) || 0));
+        progFill.style.width = `${otaState === "ready_to_restart" ? 100 : pct}%`;
+
+        $("ota-message").textContent =
+          ota.message || 'Nhấn "Kiểm tra cập nhật" để xem có phiên bản zGo mới hơn hay không.';
+
+        const checkBtn = $("btn-check-update");
+        const checkLabel = $("btn-check-update-label");
+        const oldCheckSp = checkBtn.querySelector(".spinner");
+        if (oldCheckSp) oldCheckSp.remove();
+        checkBtn.removeAttribute("data-state");
+        checkBtn.disabled = false;
+
+        if (otaState === "checking") {
+          checkBtn.setAttribute("data-state", "loading");
+          checkBtn.disabled = true;
+          const sp = document.createElement("span");
+          sp.className = "spinner";
+          sp.setAttribute("aria-hidden", "true");
+          checkBtn.prepend(sp);
+          checkLabel.textContent = "Đang kiểm tra...";
+        } else {
+          checkLabel.textContent = "Kiểm tra cập nhật";
+        }
+
+        const installBtn = $("btn-install-update");
+        const installLabel = $("btn-install-update-label");
+        const oldInstSp = installBtn.querySelector(".spinner");
+        if (oldInstSp) oldInstSp.remove();
+        installBtn.removeAttribute("data-state");
+        installBtn.disabled = false;
+
+        if (otaState === "available") {
+          installBtn.hidden = false;
+          installLabel.textContent = "Tải & Cập nhật";
+        } else if (otaState === "downloading" || otaState === "verifying") {
+          installBtn.hidden = false;
+          installBtn.setAttribute("data-state", "loading");
+          installBtn.disabled = true;
+          const sp = document.createElement("span");
+          sp.className = "spinner";
+          sp.setAttribute("aria-hidden", "true");
+          installBtn.prepend(sp);
+          installLabel.textContent = otaState === "verifying" ? "Đang xác minh..." : `Đang tải ${pct}%`;
+        } else if (otaState === "ready_to_restart") {
+          installBtn.hidden = false;
+          installLabel.textContent = "Khởi động lại để cập nhật";
+        } else {
+          installBtn.hidden = true;
+        }
       }
 
       function renderDiagnostics() {
         const st = state.status || {};
-        $("brand-ver").textContent = st.version ? `v${st.version}` : "v2";
-        $("diag-engine").textContent = st.engine || "—";
-        $("diag-version").textContent = st.version || "—";
+        const ver = st.version || "0.0.1";
+        $("brand-ver").textContent = `v${ver}`;
+        $("diag-engine").textContent = st.engine || "zGo Core";
+        $("diag-version").textContent = ver;
+        $("diag-profile").textContent = APP_PROFILE_LABELS[st.app_profile] || "Thông thường";
         $("diag-focused").textContent = st.focused_app || "—";
         $("diag-platform").textContent = st.platform || "—";
         $("diag-config-path").textContent = st.config_path || "—";
@@ -2521,20 +3296,20 @@
         chip.classList.remove("is-vi", "is-err", "is-warn");
 
         if (isStandaloneMock()) {
-          $("diag-hook").textContent = "Chế độ xem trước (không kết nối Host)";
+          $("diag-hook").textContent = "Chế độ xem trước (chưa kết nối ứng dụng nền)";
           chip.classList.add("is-warn");
-          chipText.textContent = "Chưa kết nối Host";
+          chipText.textContent = "Chưa kết nối";
         } else if (st.hook_active) {
           $("diag-hook").textContent = "Đang hoạt động";
           chip.classList.add("is-vi");
-          chipText.textContent = "Hook đang chạy";
+          chipText.textContent = "Bộ bắt phím đang chạy";
         } else {
           $("diag-hook").textContent = "Không hoạt động";
           chip.classList.add("is-err");
-          chipText.textContent = "Hook đã dừng";
+          chipText.textContent = "Bộ bắt phím đã dừng";
         }
 
-        $("sandbox-source").textContent = isStandaloneMock() ? "preview cục bộ" : "preview_typing";
+        $("sandbox-source").textContent = isStandaloneMock() ? "xem trước cục bộ" : "preview_typing";
       }
 
       function render() {
@@ -2563,24 +3338,68 @@
         setSwitch($("sw-auto-restore"), state.auto_restore_english);
         setSwitch($("sw-w-horn"), state.w_to_u_horn);
         setSwitch($("sw-brackets"), state.bracket_keys);
+        setSwitch($("sw-ghost"), state.ghost_enabled);
+        setSwitch($("sw-auto-learn"), state.auto_learn_enabled);
+        setSwitch($("sw-smart-enter"), state.smart_enter_enabled);
+        setSwitch($("sw-accel-bs"), state.accel_backspace_enabled);
         setSwitch($("sw-short-finals"), state.short_finals);
         setSwitch($("sw-short-onsets"), state.short_onsets);
         setSwitch($("sw-teencode"), state.teencode);
         setSwitch($("sw-smart-switch"), state.smart_switch);
         setSwitch($("sw-launch-login"), state.launch_at_login);
+        setSwitch($("sw-code-mode"), state.code_mode);
+        setSwitch($("sw-ota-auto"), state.ota_auto_check);
+
+        // Sliders
+        const speed = Math.max(1, Math.min(5, Number(state.accel_backspace_speed) || 3));
+        $("range-accel-speed").value = String(speed);
+        $("range-accel-speed").disabled = !state.accel_backspace_enabled;
+        $("row-accel-speed").classList.toggle("is-disabled", !state.accel_backspace_enabled);
+        $("accel-speed-label").textContent = ACCEL_LABELS[speed] || `${speed}`;
+
+        const pace = Math.max(0, Math.min(15, Number(state.terminal_pace_ms ?? 4)));
+        $("range-terminal-pace").value = String(pace);
+        $("range-terminal-pace").disabled = !state.code_mode;
+        $("row-terminal-pace").classList.toggle("is-disabled", !state.code_mode);
+        $("terminal-pace-label").textContent = `${pace} ms`;
 
         // Selects
         $("sel-toggle-hotkey").value = state.toggle_hotkey || "ctrl_shift";
         $("sel-rescue-hotkey").value = state.rescue_hotkey || "ctrl_shift_r";
 
         renderMacros();
-        renderAppChips("excluded-list", "excluded-count", state.excluded_apps || [], "excluded_apps");
-        renderAppChips("shiftleft-list", "shiftleft-count", state.shift_left_apps || [], "shift_left_apps");
+        renderLearnedWords();
+        renderChipList(
+          "code-apps-list",
+          "code-apps-count",
+          state.code_terminal_apps || [],
+          "ứng dụng",
+          (name) => patchConfig({ code_terminal_apps: (state.code_terminal_apps || []).filter((x) => x !== name) }),
+          "Chưa có ứng dụng Terminal / IDE nào."
+        );
+        renderChipList(
+          "excluded-list",
+          "excluded-count",
+          state.excluded_apps || [],
+          "mục",
+          (name) => patchConfig({ excluded_apps: (state.excluded_apps || []).filter((x) => x !== name) }),
+          "Chưa có ứng dụng nào trong danh sách."
+        );
+        renderChipList(
+          "shiftleft-list",
+          "shiftleft-count",
+          state.shift_left_apps || [],
+          "mục",
+          (name) => patchConfig({ shift_left_apps: (state.shift_left_apps || []).filter((x) => x !== name) }),
+          "Chưa có ứng dụng nào trong danh sách."
+        );
+        renderOta();
         renderDiagnostics();
+        updateGhostBar($("sandbox-input").value);
       }
 
       /* =====================================================================
-       * Convert clipboard button state machine (loading / success / error)
+       * Convert clipboard button state machine
        * ===================================================================== */
       function setConvertLoading() {
         const btn = $("btn-convert-clip");
@@ -2588,7 +3407,6 @@
         const fb = $("conv-feedback");
         btn.setAttribute("data-state", "loading");
         btn.disabled = true;
-        label.innerHTML = "";
         const sp = document.createElement("span");
         sp.className = "spinner";
         sp.setAttribute("aria-hidden", "true");
@@ -2606,18 +3424,14 @@
         if (oldSpinner) oldSpinner.remove();
         btn.disabled = false;
 
-        const state = level === true
-          ? "success"
-          : level === false
-            ? "error"
-            : level;
+        const st = level === true ? "success" : level === false ? "error" : level;
+        btn.setAttribute("data-state", st);
 
-        btn.setAttribute("data-state", state);
-        if (state === "success") {
+        if (st === "success") {
           label.textContent = "Hoàn tất";
           fb.className = "feedback is-success";
           fb.textContent = message || "Đã chuyển mã trong clipboard.";
-        } else if (state === "warning") {
+        } else if (st === "warning") {
           label.textContent = "Chưa kết nối";
           fb.className = "feedback is-warning";
           fb.textContent = message || "Chế độ xem trước trình duyệt: chưa kết nối clipboard hệ thống.";
@@ -2636,6 +3450,10 @@
       /* =====================================================================
        * Events
        * ===================================================================== */
+      // Auto-hide scrollbars
+      bindAutoHideScrollbar($("main-content"));
+      document.querySelectorAll(".scroll-area").forEach(bindAutoHideScrollbar);
+
       // Navigation tabs
       document.querySelectorAll(".nav-item").forEach((tab) => {
         tab.addEventListener("click", () => {
@@ -2646,6 +3464,7 @@
           document.querySelectorAll(".pane").forEach((p) => {
             p.classList.toggle("is-active", p.id === `pane-${target}`);
           });
+          $("main-content").scrollTop = 0;
         });
       });
 
@@ -2655,16 +3474,12 @@
 
       // Theme switcher
       document.querySelectorAll("[data-theme-choice]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          patchConfig({ theme: btn.dataset.themeChoice });
-        });
+        btn.addEventListener("click", () => patchConfig({ theme: btn.dataset.themeChoice }));
       });
 
       // Input methods
       document.querySelectorAll(".method-card").forEach((card) => {
-        card.addEventListener("click", () => {
-          patchConfig({ input_method: card.dataset.method });
-        });
+        card.addEventListener("click", () => patchConfig({ input_method: card.dataset.method }));
       });
 
       // Tone placement
@@ -2676,26 +3491,45 @@
         ["sw-auto-restore", "auto_restore_english"],
         ["sw-w-horn", "w_to_u_horn"],
         ["sw-brackets", "bracket_keys"],
+        ["sw-ghost", "ghost_enabled"],
+        ["sw-auto-learn", "auto_learn_enabled"],
+        ["sw-smart-enter", "smart_enter_enabled"],
+        ["sw-accel-bs", "accel_backspace_enabled"],
         ["sw-short-finals", "short_finals"],
         ["sw-short-onsets", "short_onsets"],
         ["sw-teencode", "teencode"],
         ["sw-smart-switch", "smart_switch"],
-        ["sw-launch-login", "launch_at_login"]
+        ["sw-launch-login", "launch_at_login"],
+        ["sw-code-mode", "code_mode"],
+        ["sw-ota-auto", "ota_auto_check"]
       ].forEach(([id, key]) => {
-        $(id).addEventListener("click", () => {
-          patchConfig({ [key]: !state[key] });
-        });
+        $(id).addEventListener("click", () => patchConfig({ [key]: !state[key] }));
+      });
+
+      // Sliders
+      $("range-accel-speed").addEventListener("input", (e) => {
+        const val = Number(e.target.value);
+        state.accel_backspace_speed = val;
+        $("accel-speed-label").textContent = ACCEL_LABELS[val] || `${val}`;
+      });
+      $("range-accel-speed").addEventListener("change", (e) => {
+        patchConfig({ accel_backspace_speed: Number(e.target.value) });
+      });
+
+      $("range-terminal-pace").addEventListener("input", (e) => {
+        const val = Number(e.target.value);
+        state.terminal_pace_ms = val;
+        $("terminal-pace-label").textContent = `${val} ms`;
+      });
+      $("range-terminal-pace").addEventListener("change", (e) => {
+        patchConfig({ terminal_pace_ms: Number(e.target.value) });
       });
 
       // Hotkeys
-      $("sel-toggle-hotkey").addEventListener("change", (e) => {
-        patchConfig({ toggle_hotkey: e.target.value });
-      });
-      $("sel-rescue-hotkey").addEventListener("change", (e) => {
-        patchConfig({ rescue_hotkey: e.target.value });
-      });
+      $("sel-toggle-hotkey").addEventListener("change", (e) => patchConfig({ toggle_hotkey: e.target.value }));
+      $("sel-rescue-hotkey").addEventListener("change", (e) => patchConfig({ rescue_hotkey: e.target.value }));
 
-      // Sandbox live preview
+      // Upgraded Live Typing Sandbox (Ghost Tab + Smart Enter + Accelerated Backspace)
       function requestPreview(raw) {
         if (previewTimer) window.clearTimeout(previewTimer);
         if (!raw) {
@@ -2708,17 +3542,156 @@
         }, 45);
       }
 
-      $("sandbox-input").addEventListener("input", (e) => {
-        requestPreview(e.target.value);
+      function showAccelBadge(label) {
+        const badge = $("sandbox-accel-badge");
+        badge.textContent = label;
+        badge.hidden = false;
+        if (bsBadgeTimer) window.clearTimeout(bsBadgeTimer);
+        bsBadgeTimer = window.setTimeout(() => { badge.hidden = true; }, 850);
+      }
+
+      const sandboxInput = $("sandbox-input");
+      sandboxInput.addEventListener("input", (e) => requestPreview(e.target.value));
+      sandboxInput.addEventListener("keyup", (e) => {
+        if (e.key === "Backspace") bsRepeatCount = 0;
+      });
+      sandboxInput.addEventListener("keydown", (e) => {
+        // 1. Accept Ghost Inline suggestion on Tab
+        if (e.key === "Tab" && !e.shiftKey && state.ghost_enabled && activeGhost) {
+          e.preventDefault();
+          const start = sandboxInput.selectionStart;
+          const val = sandboxInput.value;
+          const inserted = activeGhost.suffix;
+          sandboxInput.value = val.slice(0, start) + inserted + val.slice(sandboxInput.selectionEnd);
+          sandboxInput.selectionStart = sandboxInput.selectionEnd = start + inserted.length;
+          requestPreview(sandboxInput.value);
+          return;
+        }
+
+        // 2. Smart Enter (bullet / task / numbered / exit empty prefix)
+        if (e.key === "Enter" && !e.shiftKey && state.smart_enter_enabled) {
+          const start = sandboxInput.selectionStart;
+          const end = sandboxInput.selectionEnd;
+          if (start === end) {
+            const before = sandboxInput.value.slice(0, start);
+            const after = sandboxInput.value.slice(end);
+            const lineStart = before.lastIndexOf("\n") + 1;
+            const currentLine = before.slice(lineStart);
+
+            const taskMatch = currentLine.match(/^(\s*-\s\[[ xX]\]\s)(.*)$/);
+            const bulletMatch = currentLine.match(/^(\s*[-*•]\s)(.*)$/);
+            const numMatch = currentLine.match(/^(\s*)(\d+)(\.\s)(.*)$/);
+
+            if (taskMatch) {
+              e.preventDefault();
+              if (!taskMatch[2].trim()) {
+                sandboxInput.value = before.slice(0, lineStart) + after;
+                sandboxInput.selectionStart = sandboxInput.selectionEnd = lineStart;
+              } else {
+                const next = "\n" + taskMatch[1].replace(/\[[xX]\]/, "[ ]");
+                sandboxInput.value = before + next + after;
+                sandboxInput.selectionStart = sandboxInput.selectionEnd = start + next.length;
+              }
+              requestPreview(sandboxInput.value);
+              return;
+            }
+            if (bulletMatch) {
+              e.preventDefault();
+              if (!bulletMatch[2].trim()) {
+                sandboxInput.value = before.slice(0, lineStart) + after;
+                sandboxInput.selectionStart = sandboxInput.selectionEnd = lineStart;
+              } else {
+                const next = "\n" + bulletMatch[1];
+                sandboxInput.value = before + next + after;
+                sandboxInput.selectionStart = sandboxInput.selectionEnd = start + next.length;
+              }
+              requestPreview(sandboxInput.value);
+              return;
+            }
+            if (numMatch) {
+              e.preventDefault();
+              if (!numMatch[4].trim()) {
+                sandboxInput.value = before.slice(0, lineStart) + after;
+                sandboxInput.selectionStart = sandboxInput.selectionEnd = lineStart;
+              } else {
+                const next = `\n${numMatch[1]}${Number(numMatch[2]) + 1}${numMatch[3]}`;
+                sandboxInput.value = before + next + after;
+                sandboxInput.selectionStart = sandboxInput.selectionEnd = start + next.length;
+              }
+              requestPreview(sandboxInput.value);
+              return;
+            }
+          }
+        }
+
+        // 3. Accelerated Backspace on hold (repeat)
+        if (e.key === "Backspace" && e.repeat && state.accel_backspace_enabled) {
+          const speed = Math.max(1, Math.min(5, Number(state.accel_backspace_speed) || 3));
+          const start = sandboxInput.selectionStart;
+          const end = sandboxInput.selectionEnd;
+          if (start === end && start > 0 && speed > 1) {
+            bsRepeatCount += 1;
+            let charsToDelete = 1;
+            if (speed === 2 && bsRepeatCount > 4) charsToDelete = 2;
+            else if (speed === 3) charsToDelete = bsRepeatCount > 8 ? 4 : bsRepeatCount > 3 ? 2 : 1;
+            else if (speed === 4) charsToDelete = bsRepeatCount > 7 ? 6 : bsRepeatCount > 2 ? 3 : 1;
+            else if (speed === 5 && bsRepeatCount > 3) {
+              const prevChunk = sandboxInput.value.slice(0, start).match(/(\S+\s*|\s+)$/);
+              charsToDelete = prevChunk ? prevChunk[0].length : 4;
+            }
+            if (charsToDelete > 1) {
+              e.preventDefault();
+              const cut = Math.max(0, start - charsToDelete);
+              sandboxInput.value = sandboxInput.value.slice(0, cut) + sandboxInput.value.slice(end);
+              sandboxInput.selectionStart = sandboxInput.selectionEnd = cut;
+              showAccelBadge(`Gia tốc -${charsToDelete}`);
+              requestPreview(sandboxInput.value);
+            }
+          }
+        }
       });
 
       document.querySelectorAll(".preset-chip").forEach((chip) => {
         chip.addEventListener("click", () => {
           const val = chip.dataset.preset || "";
-          $("sandbox-input").value = val;
-          $("sandbox-input").focus();
+          sandboxInput.value = val;
+          sandboxInput.focus();
           requestPreview(val);
         });
+      });
+
+      // Learned words management
+      $("learned-form").addEventListener("submit", (e) => {
+        e.preventDefault();
+        const input = $("learned-input");
+        const word = input.value.trim();
+        if (!word) return;
+        const list = state.learned_words || [];
+        if (list.some((w) => w.toLowerCase() === word.toLowerCase())) {
+          showToast(`"${word}" đã có trong bộ nhớ học.`, { error: true });
+          return;
+        }
+        input.value = "";
+        state.learned_words = [word, ...list];
+        post({ cmd: "add_learned_word", word });
+        renderLearnedWords();
+        showToast(`Đã ghi nhớ "${word}".`);
+      });
+
+      $("btn-clear-learned-ask").addEventListener("click", () => {
+        $("btn-clear-learned-ask").hidden = true;
+        $("confirm-clear-learned").classList.add("is-open");
+      });
+      $("btn-clear-learned-cancel").addEventListener("click", () => {
+        $("confirm-clear-learned").classList.remove("is-open");
+        $("btn-clear-learned-ask").hidden = false;
+      });
+      $("btn-clear-learned-confirm").addEventListener("click", () => {
+        $("confirm-clear-learned").classList.remove("is-open");
+        $("btn-clear-learned-ask").hidden = false;
+        state.learned_words = [];
+        post({ cmd: "clear_learned_words" });
+        renderLearnedWords();
       });
 
       // Strip diacritics switch (local to convert action)
@@ -2738,13 +3711,7 @@
           return;
         }
         setConvertLoading();
-        post({
-          cmd: "convert_clipboard",
-          from,
-          to,
-          case_mode,
-          strip_diacritics
-        });
+        post({ cmd: "convert_clipboard", from, to, case_mode, strip_diacritics });
       });
 
       // Macros search & add
@@ -2811,8 +3778,20 @@
         });
       }
 
+      wireAppForm("code-apps-form", "code-apps-input", "code_terminal_apps");
       wireAppForm("excluded-form", "excluded-input", "excluded_apps");
       wireAppForm("shiftleft-form", "shiftleft-input", "shift_left_apps");
+
+      // OTA Actions
+      $("btn-check-update").addEventListener("click", () => {
+        state.ota = { ...(state.ota || {}), state: "checking", message: "Đang kiểm tra cập nhật..." };
+        renderOta();
+        post({ cmd: "check_update" });
+      });
+
+      $("btn-install-update").addEventListener("click", () => {
+        post({ cmd: "install_update" });
+      });
 
       // Maintenance buttons (inline confirmation strip)
       $("btn-open-config").addEventListener("click", () => post({ cmd: "open_config_folder" }));
