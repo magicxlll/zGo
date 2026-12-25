@@ -47,6 +47,19 @@ fn are_often_swapped(a: u8, b: u8, at_start: bool) -> bool {
             || at_start && (a, b) == (b'r', b't'))
 }
 
+/// Key that takes the tone off a word.
+fn tone_removal_key(method: InputMethod) -> char {
+    match method {
+        InputMethod::Telex | InputMethod::SimpleTelex | InputMethod::TelexW => 'z',
+        InputMethod::Vni | InputMethod::Viqr => '0',
+    }
+}
+
+/// Whether `word` is built like one Vietnamese syllable, its tone possibly missing (`viêt`).
+fn is_marked_syllable(word: &str) -> bool {
+    word.chars().all(char::is_alphabetic) && has_vn_rime(word)
+}
+
 /// Binary search for a whole line of `text`, whose lines are in byte order.
 fn sorted_lines_contain(text: &str, line: &str) -> bool {
     let bytes = text.as_bytes();
@@ -576,6 +589,8 @@ pub struct TypingSession {
     force_counts: BTreeMap<String, u8>,
     /// Vietnamese form that Space has just turned back into raw keys; Backspace brings it back.
     undone_by_space: Option<String>,
+    /// True right after Backspace deleted the separator behind the last committed word.
+    separator_deleted: bool,
 }
 
 impl TypingSession {
@@ -610,6 +625,7 @@ impl TypingSession {
             forced_word: None,
             force_counts: BTreeMap::new(),
             undone_by_space: None,
+            separator_deleted: false,
         }
     }
 
@@ -922,6 +938,7 @@ impl TypingSession {
         self.tone_retry = None;
         self.forced_word = None;
         self.undone_by_space = None;
+        self.separator_deleted = false;
     }
 
     /// Returns the currently displayed active preedit text tracked by this session.
@@ -944,6 +961,7 @@ impl TypingSession {
             self.backspace_accel.reset();
         }
         let undone_by_space = self.undone_by_space.take();
+        let separator_deleted = std::mem::take(&mut self.separator_deleted);
 
         if !self.config.enabled {
             self.record_disabled_key(key);
@@ -966,7 +984,10 @@ impl TypingSession {
                 return SessionAction::PassThrough;
             }
             SessionKey::Space => self.process_space(),
-            SessionKey::Char(c) => self.process_char(c),
+            SessionKey::Char(c) => separator_deleted
+                .then(|| self.reopen_with(c))
+                .flatten()
+                .unwrap_or_else(|| self.process_char(c)),
             SessionKey::Backspace => undone_by_space
                 .and_then(|vn| self.bring_back(vn))
                 .unwrap_or_else(|| self.process_backspace()),
@@ -1077,6 +1098,16 @@ impl TypingSession {
             full.strip_suffix(&suffix).unwrap_or(&full).to_string()
         };
 
+        // An English word asked for on purpose: compose it without the English check (`tét`).
+        let rescued_core = if rescued_core == target_raw && target_displayed == target_raw {
+            vn_config.restore_non_vn = false;
+            Some(preview_with_config(&vn_config, &target_raw))
+                .filter(|vn| !vn.is_ascii() && is_valid_vn_syllable(vn))
+                .unwrap_or(rescued_core)
+        } else {
+            rescued_core
+        };
+
         let old_text = format!("{target_displayed}{suffix}");
         let new_text = format!("{rescued_core}{suffix}");
         if old_text == new_text {
@@ -1086,6 +1117,7 @@ impl TypingSession {
         let (backspaces, text) = minimal_char_diff(&old_text, &new_text);
 
         if was_active {
+            self.forced_word = Some((target_raw.to_ascii_lowercase(), rescued_core.to_lowercase()));
             self.displayed = rescued_core.clone();
             self.last_committed_raw = target_raw;
             self.last_committed_displayed = rescued_core;
@@ -1326,19 +1358,66 @@ impl TypingSession {
         }
         self.compose(&raw);
         self.forced_word = Some((raw.to_ascii_lowercase(), vn.to_lowercase()));
+        Some(self.make_active(raw, vn, &on_screen))
+    }
+
+    /// Goes on with the last word after its separator was deleted, when `c` still fits into the same
+    /// syllable (`việt` + `s` -> `viết`). Other keys start a new word, so words can be joined.
+    fn reopen_with(&mut self, c: char) -> Option<SessionAction> {
+        let word = self.last_committed_displayed.clone();
+        if word.is_empty()
+            || !c.is_ascii_alphanumeric()
+            || !self.raw_keys.is_empty()
+            || !self.last_committed_suffix.is_empty()
+            || self.policy.strip_accents
+            || (word.is_ascii() && is_listed_word(&word))
+        {
+            return None;
+        }
+        let on_screen = self.encode_for_screen(&word);
+        if !self.current_line.ends_with(&on_screen) {
+            return None;
+        }
+        let raw = self.last_committed_raw.clone();
+        if self.compose(&raw) != word {
+            // The word did not come straight from its keys (`nawgn`): go on from its text.
+            self.typing.rebuild(&word);
+        }
+        let reopened = self.typing.preedit() == word;
+        self.typing.key(Key::Char(c));
+        let shown = self.typing.preedit().to_string();
+        let fits = if shown == format!("{word}{c}") {
+            is_valid_vn_syllable(&shown)
+        } else {
+            is_marked_syllable(&shown)
+        };
+        if !reopened || !fits {
+            self.typing.reset();
+            return None;
+        }
+        let raw = self.typing.raw_text();
+        Some(self.make_active(raw, shown, &on_screen))
+    }
+
+    /// Makes `shown`, already composed by the engine from `raw`, the active word in place of
+    /// `on_screen`.
+    fn make_active(&mut self, raw: String, shown: String, on_screen: &str) -> SessionAction {
         self.raw_keys = raw;
+        self.last_committed_raw.clear();
         self.last_committed_displayed.clear();
         self.last_committed_suffix.clear();
         self.last_en_restored = None;
+        self.tone_retry = None;
         self.en_word_closed = false;
+        self.toggled_raw = false;
 
-        let target = self.encode_for_screen(&vn);
-        let (backspaces, text) = minimal_char_diff(&on_screen, &target);
+        let target = self.encode_for_screen(&shown);
+        let (backspaces, text) = minimal_char_diff(on_screen, &target);
         if self.needs_encoding() {
             self.displayed_encoded = target;
         }
-        self.displayed = vn;
-        Some(SessionAction::Replace { backspaces, text })
+        self.displayed = shown;
+        SessionAction::Replace { backspaces, text }
     }
 
     /// Replays `raw` as the active word of the engine and returns what it shows.
@@ -1350,9 +1429,17 @@ impl TypingSession {
         self.typing.preedit()
     }
 
-    /// Final form of the word typed as `raw`, which the engine finished as `word`.
-    fn finished_word(&mut self, raw: &str, word: &str) -> String {
+    /// Final form of the word typed as `raw` and last shown as `shown`, which the engine finished
+    /// as `word`.
+    fn finished_word(&mut self, raw: &str, shown: &str, word: &str) -> String {
+        // The tone was removed on purpose (`vieetjz`): a missing tone is not a sign of English.
+        let tone_removed = word == raw
+            && raw.ends_with(tone_removal_key(self.config.input_method))
+            && shown.chars().count() < raw.len()
+            && is_marked_syllable(shown)
+            && !is_listed_word(raw);
         self.custom_vn_word(raw)
+            .or_else(|| tone_removed.then(|| shown.to_string()))
             .or_else(|| self.fix_swapped_keys(raw, word))
             .unwrap_or_else(|| word.to_string())
     }
@@ -1467,7 +1554,7 @@ impl TypingSession {
                     self.raw_keys.clone()
                 };
                 // Check learned overrides / free-tone before letting engine restore to raw ASCII.
-                let effective_word = self.finished_word(&raw_word, word);
+                let effective_word = self.finished_word(&raw_word, &self.displayed.clone(), word);
                 if effective_word.eq_ignore_ascii_case(&raw_word)
                     && raw_word.chars().count() >= 2
                     && raw_word
@@ -1504,7 +1591,7 @@ impl TypingSession {
             if !self.raw_keys.is_empty() {
                 let raw_word = std::mem::take(&mut self.raw_keys);
                 let prev_disp = std::mem::take(&mut self.displayed);
-                let effective_word = self.finished_word(&raw_word, &prev_disp);
+                let effective_word = self.finished_word(&raw_word, &prev_disp, &prev_disp);
                 let action = if effective_word != prev_disp {
                     let (backspaces, suffix) = minimal_char_diff_str(&prev_disp, &effective_word);
                     let mut text = String::with_capacity(suffix.len() + c.len_utf8());
@@ -1561,7 +1648,7 @@ impl TypingSession {
             } else {
                 self.raw_keys.clone()
             };
-            let effective_word = self.finished_word(&raw_word, word);
+            let effective_word = self.finished_word(&raw_word, &self.displayed.clone(), word);
             let mut target = effective_word.clone();
             if let Some(ch) = sep {
                 target.push(ch);
@@ -1710,6 +1797,7 @@ impl TypingSession {
                 self.last_committed_suffix.pop();
                 if self.last_committed_suffix.is_empty() {
                     self.en_word_closed = false;
+                    self.separator_deleted = true;
                 }
             } else if !self.last_committed_raw.is_empty() {
                 self.last_committed_raw.pop();
@@ -1778,7 +1866,7 @@ impl TypingSession {
         self.last_en_restored = None;
 
         if !commit.is_empty() {
-            let effective = self.finished_word(&prev_raw, &commit);
+            let effective = self.finished_word(&prev_raw, &prev_displayed, &commit);
             self.last_committed_raw = if prev_raw.is_empty() {
                 effective.clone()
             } else {

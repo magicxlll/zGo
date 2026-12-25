@@ -1500,3 +1500,80 @@ fn toggle_gives_back_the_keys_of_a_fixed_word() {
     apply_action(&mut screen, SessionKey::Boundary, action);
     assert_eq!(screen, "nawgn ");
 }
+
+fn assert_typed(method: InputMethod, cases: &[(&str, &str)]) {
+    let cfg = config_with_method(method);
+    for (typed, expected) in cases {
+        let mut session = TypingSession::new(&cfg);
+        assert_eq!(type_str(&mut session, typed), *expected, "{typed:?}");
+    }
+}
+
+#[test]
+fn a_mark_typed_after_deleting_the_separator_changes_the_word() {
+    assert_typed(
+        InputMethod::Telex,
+        &[
+            ("vieetj \x08s ", "viết "),
+            ("vieetj.\x08s", "viết"),
+            ("Vieetj \x08s", "Viết"),
+            ("vieetj \x08z ", "viêt "),
+            ("khong \x08o ", "không "),
+            ("nawgn \x08s ", "nắng "),
+            ("vieetj x\x08\x08s ", "viết "),
+            ("ca \x08os ", "cáo "),
+            ("vieej \x08t ", "việt "),
+        ],
+    );
+    assert_typed(InputMethod::Vni, &[("vie6t5 \x081 ", "viết ")]);
+}
+
+#[test]
+fn other_keys_after_deleting_the_separator_are_only_appended() {
+    assert_typed(
+        InputMethod::Telex,
+        &[
+            ("vieetj \x08nam ", "việtnam "),
+            ("vieetj  \x08s ", "việt s "),
+            ("the \x08s ", "thes "),
+            ("test \x08s ", "tests "),
+            ("vieetj \x08\x08s", "việs"),
+        ],
+    );
+}
+
+#[test]
+fn removing_the_tone_keeps_the_word_when_it_ends() {
+    assert_typed(
+        InputMethod::Telex,
+        &[
+            ("vieetjz ", "viêt "),
+            ("vieetjz.", "viêt."),
+            ("vieetjz\n", "viêt\n"),
+            ("vietjz ", "viet "),
+            ("Vieetjz ", "Viêt "),
+            ("vieetz ", "vieetz "),
+            ("jazz quiz waltz ", "jazz quiz waltz "),
+        ],
+    );
+    assert_typed(InputMethod::Vni, &[("vie6t50 ", "viêt ")]);
+}
+
+#[test]
+fn rescue_turns_an_english_word_into_vietnamese() {
+    let cfg = config_with_method(InputMethod::Telex);
+    for (typed, then, expected) in [("test ", "", "tét "), ("test", " ", "tét ")] {
+        let mut session = TypingSession::new(&cfg);
+        let mut screen = type_str(&mut session, typed);
+        assert_eq!(screen, typed);
+        let action = session.rescue_last_word();
+        apply_action(&mut screen, SessionKey::Boundary, action);
+        if !then.is_empty() {
+            press(&mut session, &mut screen, SessionKey::Space);
+        }
+        assert_eq!(screen, expected);
+    }
+    let mut session = TypingSession::new(&cfg);
+    type_str(&mut session, "windows ");
+    assert_eq!(session.rescue_last_word(), SessionAction::PassThrough);
+}

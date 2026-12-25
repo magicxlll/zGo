@@ -308,3 +308,12 @@ Spec, checklist và nhật ký: `docs/upgrade-v0.0.7/` (`SPEC.md`, `TASKS.md`, `
 - **Không phải lỗi zGo:** TextEdit bật tự sửa chính tả đổi `tmux` thành `tux`, `nhà` thành `nhá` (đã hỏi thẳng `NSSpellChecker`). Kiểm bằng cửa sổ tắt tự sửa.
 - **Đã cân nhắc bỏ:** bộ sửa có sẵn trong `ngosen-bamboo` (`set_store`/`Fixing`) cần thêm bảng ngôn ngữ và luồng `take_change`.
 - **`v0.0.12`:** Git trên Windows đổi danh sách từ sang CRLF, làm phép tìm nhị phân không nhận ra tên riêng (CI Windows bắt được). Phép tìm bỏ qua `\r`, và `.gitattributes` giữ LF cho `assets/dictionaries`.
+
+---
+
+## 20. Sửa tiếp chữ vừa gõ, bỏ dấu bằng `z`, ép từ tiếng Anh (`v0.0.13`, `2026-12-26`)
+
+Người dùng gõ thật 407 phím với `tools/key-trace` và báo ba lỗi:
+- **`vieetj␣⌫s` ra `việts`:** xóa dấu cách hoặc dấu câu xong, phím tiếp theo nếu vẫn hợp với âm tiết thì sửa luôn vào từ (`viết`, `ca␣⌫os` ra `cáo`). Phím khác chỉ nối thêm (`việt␣⌫nam` ra `việtnam`), từ tiếng Anh trong danh sách không bị mở lại.
+- **`vieetjz` ra `viêt` rồi bung thành `vieetjz`:** `viêt` thiếu dấu nên bị coi là không phải tiếng Việt. Phím bỏ dấu (`z`, VNI `0`) ở cuối từ nay được hiểu là cố ý.
+- **`test` không thành `tét`:** giữ mặc định tiếng Anh. Gõ `tets` ra `tét`, hoặc nhấn phím Cứu chữ sau `test`.

@@ -98,8 +98,8 @@ pub fn is_valid_vn_syllable(word: &str) -> bool {
     })
 }
 
-/// Returns `true` if `word` ends in a Vietnamese rime after at most three consonants, whatever the
-/// spelling rules say about that pair: `ká` and `zớ` pass, `kubernêts` does not.
+/// Returns `true` if `word` is at most three consonants and a Vietnamese rime, or the beginning of
+/// one, whatever the spelling rules say: `ká`, `zớ`, and `việ` pass, `kubernêts` does not.
 pub fn has_vn_rime(word: &str) -> bool {
     let toneless: String = word
         .chars()
@@ -110,7 +110,10 @@ pub fn has_vn_rime(word: &str) -> bool {
     let Some(start) = toneless.find(is_vowel) else {
         return false;
     };
-    toneless[..start].chars().count() <= 3 && RIMES.contains(&&toneless[start..])
+    toneless[..start].chars().count() <= 3
+        && RIMES
+            .iter()
+            .any(|rime| rime.starts_with(&toneless[start..]))
 }
 
 #[cfg(test)]
@@ -119,7 +122,7 @@ mod tests {
 
     #[test]
     fn loose_rime_check() {
-        for w in ["ká", "KÁ", "zớ", "fỏ", "năng"] {
+        for w in ["ká", "KÁ", "zớ", "fỏ", "năng", "việ"] {
             assert!(has_vn_rime(w), "{w}");
         }
         for w in ["kubernêts", "năgn", "ng", ""] {
