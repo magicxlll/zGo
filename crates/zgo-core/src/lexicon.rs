@@ -6,7 +6,7 @@ use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
-use crate::config::AppConfig;
+use crate::config::{AppConfig, MacroEntry};
 use crate::error::CoreError;
 
 const ENGLISH_COMMON: &str = include_str!("../../../assets/dictionaries/english-common.txt");
@@ -83,6 +83,14 @@ const VI_COMMON_PHRASES: &[&str] = &[
     "Cảm ơn",
     "Đồng ý",
     "Tiếp theo",
+    "Đọc memory dự án để hiểu rõ ngữ cảnh",
+    "Gọi sub-agents ra để cùng thực hiện giải quyết task này",
+    "Kiểm tra giao diện trực quan trên cả Dark, Light và Mobile",
+    "Xác minh lại bằng build release và kiểm thử tự động",
+    "Viết unit test bao phủ các trường hợp biên",
+    "Tạo kế hoạch chi tiết trước khi chỉnh sửa mã nguồn",
+    "Rà soát lại diff trước khi commit và push lên Git",
+    "Tối ưu hiệu năng, giảm độ trễ và dọn mã thừa",
     "dự án",
     "tính năng",
     "giao diện",
@@ -412,6 +420,13 @@ const CURATED_BIGRAMS: &[(&str, &[&str])] = &[
     ("rust", &["fmt", "test", "clippy"]),
     ("xin", &["chào"]),
     ("cam", &["ơn"]),
+    ("goi", &["sub-agents"]),
+    ("mo", &["trình duyệt", "tab", "tệp"]),
+    ("chup", &["màn hình"]),
+    ("dich", &["nhanh", "văn bản", "sang"]),
+    ("tim", &["kiếm", "tệp", "trong"]),
+    ("ket", &["quả", "nối"]),
+    ("kiem", &["tra", "định", "chứng", "thử"]),
 ];
 
 /// Inline ghost-text autocomplete suggestion relative to the current line before the caret.
@@ -454,6 +469,48 @@ pub struct HabitStore {
     pub last_updated_ms: u64,
     #[serde(skip)]
     path: Option<PathBuf>,
+}
+
+/// Shrinks an active ghost suggestion in place when the user types ahead matching letters
+/// (accent/case-tolerant via [`fold_vi`]), matching zDr's zero-flicker inline completion.
+pub fn shrink_suggestion(current: &GhostSuggestion, typed_delta: &str) -> Option<GhostSuggestion> {
+    if typed_delta.is_empty() || typed_delta.contains('\n') {
+        return None;
+    }
+    let delta_chars = typed_delta.chars().count();
+    let suffix_chars = current.suffix.chars().count();
+    if delta_chars >= suffix_chars {
+        return None;
+    }
+    let delta_fold = fold_vi(typed_delta);
+    let suffix_fold = fold_vi(&current.suffix);
+    if !suffix_fold.starts_with(&delta_fold) {
+        return None;
+    }
+    let shrunk_suffix: String = current.suffix.chars().skip(delta_chars).collect();
+    if shrunk_suffix.is_empty() {
+        return None;
+    }
+    let matched_prefix: String = current.suffix.chars().take(delta_chars).collect();
+    if current.replace_len > 0 {
+        Some(GhostSuggestion {
+            suffix: shrunk_suffix,
+            replace_len: current.replace_len.saturating_add(delta_chars),
+            replacement: current.replacement.clone(),
+        })
+    } else if typed_delta.to_lowercase() != matched_prefix.to_lowercase() {
+        Some(GhostSuggestion {
+            suffix: shrunk_suffix,
+            replace_len: delta_chars,
+            replacement: current.suffix.clone(),
+        })
+    } else {
+        Some(GhostSuggestion {
+            replacement: shrunk_suffix.clone(),
+            suffix: shrunk_suffix,
+            replace_len: 0,
+        })
+    }
 }
 
 /// Folds Vietnamese diacritics and letter case into plain ASCII-comparable lowercase characters.
@@ -983,6 +1040,64 @@ impl HabitStore {
             }
         }
         out
+    }
+
+    /// Learns a single word and optional preceding bigram immediately as the user types.
+    pub fn learn_word_pair(&mut self, prev: Option<&str>, word: &str, now_ms: u64) {
+        let w = clean_token(word);
+        let char_len = w.chars().count();
+        if !(2..=40).contains(&char_len) || is_all_digits(w) || is_sensitive_text(w) {
+            return;
+        }
+        if char_len >= 3 {
+            self.upsert_word(w);
+        }
+        if let Some(p_raw) = prev {
+            let p = clean_token(p_raw);
+            let p_len = p.chars().count();
+            if (2..=40).contains(&p_len) && !is_all_digits(p) && !is_sensitive_text(p) {
+                self.upsert_bigram(p, w, now_ms);
+            }
+        }
+        self.last_updated_ms = now_ms;
+        self.prune(now_ms);
+    }
+
+    /// Predicts an inline ghost completion checking enabled macro triggers first (Tier-0),
+    /// then falling through to [`Self::predict`].
+    pub fn predict_with_macros(
+        &self,
+        line_before_cursor: &str,
+        macros: &[MacroEntry],
+        now_ms: u64,
+    ) -> Option<GhostSuggestion> {
+        if !macros.is_empty() {
+            let last_tok = line_before_cursor
+                .rsplit(char::is_whitespace)
+                .next()
+                .unwrap_or("");
+            if !last_tok.is_empty()
+                && last_tok.chars().count() <= 32
+                && let Some(hit) = macros
+                    .iter()
+                    .find(|m| m.enabled && !m.trigger.is_empty() && m.trigger == last_tok)
+                && !hit.replacement.is_empty()
+            {
+                let one_line = hit.replacement.replace(['\r', '\n'], " ");
+                let preview: String = if one_line.chars().count() > 64 {
+                    let s: String = one_line.chars().take(61).collect();
+                    format!(" → {s}...")
+                } else {
+                    format!(" → {one_line}")
+                };
+                return Some(GhostSuggestion {
+                    suffix: preview,
+                    replace_len: last_tok.chars().count(),
+                    replacement: hit.replacement.clone(),
+                });
+            }
+        }
+        self.predict(line_before_cursor, now_ms)
     }
 
     /// Predicts an inline ghost completion for `line_before_cursor`.

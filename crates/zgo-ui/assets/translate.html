@@ -1,0 +1,1012 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>zGo — Dịch văn bản</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg-canvas: #F7F6F3;
+      --bg-surface: #FFFFFF;
+      --bg-subtle: #EFEDE8;
+      --ink-primary: #161614;
+      --ink-muted: #5F5E58;
+      --border-hairline: #E4E2DA;
+      --border-strong: #CECBC0;
+      --accent: #1B6B5A;
+      --accent-hover: #155648;
+      --accent-soft: #E5F2EE;
+      --accent-ink: #FFFFFF;
+      --danger: #B8322E;
+      --danger-soft: #FBECEB;
+      --warning: #8F5B00;
+      --warning-soft: #FBF3DC;
+      --focus-ring: #1B6B5A;
+
+      --font-display: 'Iowan Old Style', 'Palatino Linotype', 'Georgia', serif;
+      --font-ui: 'Segoe UI Variable Text', 'SF Pro Text', 'Helvetica Neue', system-ui, sans-serif;
+      --font-mono: 'Cascadia Mono', 'SF Mono', 'JetBrains Mono', ui-monospace, monospace;
+      --radius-sm: 8px;
+      --radius-md: 12px;
+      --radius-pill: 999px;
+      --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        color-scheme: dark;
+        --bg-canvas: #121210;
+        --bg-surface: #1A1A17;
+        --bg-subtle: #23231F;
+        --ink-primary: #F2F1EC;
+        --ink-muted: #A3A198;
+        --border-hairline: #2E2E29;
+        --border-strong: #42423B;
+        --accent: #45B59B;
+        --accent-hover: #58C6AC;
+        --accent-soft: #17302A;
+        --accent-ink: #0D1412;
+        --danger: #E86A66;
+        --danger-soft: #351B1A;
+        --warning: #E5B454;
+        --warning-soft: #332711;
+        --focus-ring: #58C6AC;
+      }
+    }
+
+    :root[data-theme="dark"] {
+      color-scheme: dark;
+      --bg-canvas: #121210;
+      --bg-surface: #1A1A17;
+      --bg-subtle: #23231F;
+      --ink-primary: #F2F1EC;
+      --ink-muted: #A3A198;
+      --border-hairline: #2E2E29;
+      --border-strong: #42423B;
+      --accent: #45B59B;
+      --accent-hover: #58C6AC;
+      --accent-soft: #17302A;
+      --accent-ink: #0D1412;
+      --danger: #E86A66;
+      --danger-soft: #351B1A;
+      --warning: #E5B454;
+      --warning-soft: #332711;
+      --focus-ring: #58C6AC;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: var(--bg-canvas);
+      color: var(--ink-primary);
+      font-family: var(--font-ui);
+      font-size: 13.5px;
+      line-height: 1.45;
+      overflow-x: clip;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+    [hidden] { display: none !important; }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: .001ms !important;
+        transition-duration: .001ms !important;
+      }
+    }
+
+    .app-shell {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      min-height: 400px;
+      padding: 12px 16px 10px;
+      gap: 10px;
+    }
+
+    /* Editorial Top Bar */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex: 0 0 auto;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .brand-mark {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      background: var(--accent);
+      color: var(--accent-ink);
+      display: grid;
+      place-items: center;
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-size: 15px;
+      line-height: 1;
+    }
+    .brand-title {
+      font-family: var(--font-display);
+      font-size: 19px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      font-style: normal;
+      margin: 0;
+      white-space: nowrap;
+    }
+    .brand-tag {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: var(--bg-subtle);
+      color: var(--ink-muted);
+      border: 1px solid var(--border-hairline);
+    }
+
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: nowrap;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      height: 30px;
+      padding: 0 10px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-surface);
+      color: var(--ink-primary);
+      font: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out), color 140ms var(--ease-out);
+    }
+    .btn:hover:not(:disabled) {
+      background: var(--bg-subtle);
+      border-color: var(--border-strong);
+    }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-ink);
+    }
+    .btn-primary:hover:not(:disabled) {
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
+    }
+    .btn-ghost {
+      background: transparent;
+      border-color: transparent;
+      color: var(--ink-muted);
+      height: 28px;
+      padding: 0 8px;
+    }
+    .btn-ghost:hover:not(:disabled) {
+      background: var(--bg-subtle);
+      color: var(--ink-primary);
+      border-color: transparent;
+    }
+    .btn-icon {
+      width: 28px;
+      height: 28px;
+      padding: 0;
+    }
+    .btn.is-active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .clip-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 30px;
+      padding: 0 10px;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-surface);
+      color: var(--ink-muted);
+      font: inherit;
+      font-size: 11.5px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 140ms var(--ease-out);
+    }
+    .clip-pill .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--border-strong);
+    }
+    .clip-pill[aria-pressed="true"] {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+    .clip-pill[aria-pressed="true"] .dot {
+      background: var(--accent);
+    }
+
+    /* Language Rail (Google Translate clarity in Warm Paper & Matte Ink) */
+    .lang-rail {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+      align-items: center;
+      gap: 8px;
+      padding: 6px 8px;
+      border-radius: var(--radius-md);
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      flex: 0 0 auto;
+    }
+    .lang-side {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      min-width: 0;
+      overflow: hidden;
+    }
+    .lang-pill {
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--ink-muted);
+      font: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      padding: 4px 8px;
+      border-radius: 6px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 120ms var(--ease-out), color 120ms var(--ease-out);
+    }
+    .lang-pill:hover { background: var(--bg-subtle); color: var(--ink-primary); }
+    .lang-pill[aria-pressed="true"] {
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .lang-select {
+      height: 28px;
+      padding: 0 6px;
+      border-radius: 6px;
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-subtle);
+      color: var(--ink-primary);
+      font: inherit;
+      font-size: 12px;
+      min-width: 96px;
+      max-width: 148px;
+    }
+    .swap-btn {
+      width: 32px;
+      height: 32px;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-subtle);
+      color: var(--ink-primary);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      transition: transform 180ms var(--ease-out), border-color 140ms var(--ease-out), color 140ms var(--ease-out);
+    }
+    .swap-btn:hover:not(:disabled) {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    .swap-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    /* Main Split Folio */
+    .folio {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      border-radius: var(--radius-md);
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      overflow: hidden;
+    }
+    .pane {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+    }
+    .pane-src {
+      border-right: 1px solid var(--border-hairline);
+      background: var(--bg-surface);
+    }
+    .pane-tgt {
+      background: var(--bg-canvas);
+    }
+    .pane-body {
+      flex: 1 1 auto;
+      min-height: 0;
+      padding: 16px 18px 10px;
+      display: flex;
+      flex-direction: column;
+    }
+    .src-textarea {
+      flex: 1 1 auto;
+      width: 100%;
+      border: 0;
+      resize: none;
+      background: transparent;
+      color: var(--ink-primary);
+      font-family: var(--font-ui);
+      font-size: 17px;
+      line-height: 1.55;
+      letter-spacing: -0.01em;
+      outline: none;
+      padding: 0;
+    }
+    .src-textarea::placeholder {
+      color: var(--ink-muted);
+      opacity: 0.72;
+    }
+    .tgt-output {
+      flex: 1 1 auto;
+      overflow-y: auto;
+      font-size: 17px;
+      line-height: 1.55;
+      letter-spacing: -0.01em;
+      color: var(--ink-primary);
+      white-space: pre-wrap;
+      overflow-wrap: break-word;
+    }
+    .tgt-output.is-placeholder {
+      color: var(--ink-muted);
+      opacity: 0.72;
+    }
+    .tgt-output.is-error {
+      color: var(--danger);
+      font-size: 14px;
+    }
+
+    /* Inline Grammar Strip */
+    .grammar-strip {
+      margin: 0 14px 8px;
+      padding: 8px 10px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-subtle);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 108px;
+      overflow-y: auto;
+    }
+    .grammar-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 11.5px;
+      color: var(--ink-muted);
+    }
+    .grammar-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+    .grammar-chip {
+      border: 1px solid var(--border-strong);
+      background: var(--bg-surface);
+      color: var(--ink-primary);
+      font: inherit;
+      font-size: 11.5px;
+      padding: 2px 7px;
+      border-radius: 5px;
+      cursor: pointer;
+    }
+    .grammar-chip:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    /* Pane Footers */
+    .pane-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 12px;
+      border-top: 1px solid var(--border-hairline);
+      min-height: 44px;
+      flex: 0 0 auto;
+    }
+    .foot-group {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      min-width: 0;
+    }
+    .meta-num {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-muted);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .engine-seg {
+      display: inline-flex;
+      padding: 2px;
+      border-radius: 6px;
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-subtle);
+    }
+    .engine-seg button {
+      border: 0;
+      background: transparent;
+      color: var(--ink-muted);
+      font: inherit;
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+    .engine-seg button[aria-pressed="true"] {
+      background: var(--bg-surface);
+      color: var(--accent);
+    }
+
+    /* History Strip */
+    .bottom-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex: 0 0 auto;
+      min-height: 28px;
+    }
+    .history-chips {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      overflow-x: auto;
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+    .hist-chip {
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-surface);
+      color: var(--ink-muted);
+      font: inherit;
+      font-size: 11.5px;
+      padding: 3px 9px;
+      border-radius: var(--radius-pill);
+      cursor: pointer;
+      white-space: nowrap;
+      max-width: 190px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .hist-chip:hover {
+      border-color: var(--accent);
+      color: var(--ink-primary);
+    }
+    .tone-sel {
+      height: 26px;
+      padding: 0 6px;
+      border-radius: 6px;
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-surface);
+      color: var(--ink-muted);
+      font: inherit;
+      font-size: 11.5px;
+    }
+
+    .toast {
+      position: fixed;
+      bottom: 14px;
+      left: 50%;
+      transform: translateX(-50%) translateY(8px);
+      padding: 6px 12px;
+      border-radius: var(--radius-pill);
+      background: var(--ink-primary);
+      color: var(--bg-canvas);
+      font-size: 12px;
+      font-weight: 500;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out);
+      z-index: 40;
+    }
+    .toast.is-open {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* Auto-hide scrollbar */
+    .scroll-area { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+    .scroll-area:hover, .scroll-area.is-scrolling { scrollbar-color: var(--border-strong) transparent; }
+    .scroll-area::-webkit-scrollbar { width: 6px; height: 6px; }
+    .scroll-area::-webkit-scrollbar-thumb { background: transparent; border-radius: 99px; }
+    .scroll-area:hover::-webkit-scrollbar-thumb, .scroll-area.is-scrolling::-webkit-scrollbar-thumb { background: var(--border-strong); }
+
+    @media (max-width: 680px) {
+      .folio { grid-template-columns: 1fr; }
+      .pane-src { border-right: 0; border-bottom: 1px solid var(--border-hairline); }
+      .lang-pill { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">z</div>
+        <h1 class="brand-title">zGo Dịch</h1>
+        <span class="brand-tag" id="tr-hotkey-badge">Ctrl+Shift+Q</span>
+      </div>
+      <div class="top-actions">
+        <button type="button" class="clip-pill" id="btn-auto-clip" aria-pressed="false" title="Tự động dịch khi sao chép văn bản mới">
+          <span class="dot" aria-hidden="true"></span>
+          <span>Tự nhận Clipboard</span>
+        </button>
+        <button type="button" class="btn" id="btn-ocr" title="Chụp màn hình OCR &amp; dịch">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2 5V3a1 1 0 0 1 1-1h2M11 2h2a1 1 0 0 1 1 1v2M14 11v2a1 1 0 0 1-1 1h-2M5 14H3a1 1 0 0 1-1-1v-2"/><rect x="5" y="5" width="6" height="6" rx="1"/></svg>
+          <span>OCR</span>
+        </button>
+        <button type="button" class="btn" id="btn-open-search" title="Mở Tìm kiếm tệp (Alt+Shift+Space)">Tìm kiếm</button>
+        <button type="button" class="btn" id="btn-open-settings" title="Mở Thiết lập chuyên sâu">Cài đặt</button>
+        <button type="button" class="btn btn-icon" id="btn-theme" title="Chuyển chế độ Sáng / Tối / Hệ thống" aria-label="Đổi giao diện">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="3.5"/><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <nav class="lang-rail" aria-label="Chọn ngôn ngữ dịch">
+      <div class="lang-side">
+        <button type="button" class="lang-pill" data-src="auto" aria-pressed="true">Tự nhận</button>
+        <button type="button" class="lang-pill" data-src="en" aria-pressed="false">Anh</button>
+        <button type="button" class="lang-pill" data-src="vi" aria-pressed="false">Việt</button>
+        <button type="button" class="lang-pill" data-src="zh" aria-pressed="false">Trung</button>
+        <button type="button" class="lang-pill" data-src="ja" aria-pressed="false">Nhật</button>
+        <select class="lang-select" id="sel-src" aria-label="Ngôn ngữ nguồn"></select>
+      </div>
+      <button type="button" class="swap-btn" id="btn-swap" title="Đảo ngôn ngữ" aria-label="Đảo ngôn ngữ">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 5.5h11l-3-3M14 10.5H3l3 3"/></svg>
+      </button>
+      <div class="lang-side" style="justify-content:flex-end;">
+        <button type="button" class="lang-pill" data-tgt="vi" aria-pressed="true">Việt</button>
+        <button type="button" class="lang-pill" data-tgt="en" aria-pressed="false">Anh</button>
+        <button type="button" class="lang-pill" data-tgt="zh" aria-pressed="false">Trung</button>
+        <button type="button" class="lang-pill" data-tgt="ja" aria-pressed="false">Nhật</button>
+        <button type="button" class="lang-pill" data-tgt="ko" aria-pressed="false">Hàn</button>
+        <select class="lang-select" id="sel-tgt" aria-label="Ngôn ngữ đích"></select>
+      </div>
+    </nav>
+
+    <main class="folio">
+      <!-- Source Pane -->
+      <section class="pane pane-src" aria-label="Văn bản nguồn">
+        <div class="pane-body">
+          <textarea id="tr-input" class="src-textarea scroll-area" placeholder="Nhập hoặc dán văn bản cần dịch..." spellcheck="false"></textarea>
+        </div>
+        <div class="grammar-strip scroll-area" id="grammar-strip" hidden>
+          <div class="grammar-head">
+            <span id="grammar-summary">—</span>
+            <button type="button" class="btn" id="btn-grammar-apply" style="height:22px;padding:0 8px;font-size:11px;">Sửa tất cả</button>
+          </div>
+          <div class="grammar-chips" id="grammar-chips"></div>
+        </div>
+        <div class="pane-foot">
+          <div class="foot-group">
+            <button type="button" class="btn" id="btn-paste" title="Dán từ Clipboard">Dán</button>
+            <button type="button" class="btn btn-ghost" id="btn-clear" title="Xóa văn bản">Xóa</button>
+            <button type="button" class="btn btn-ghost" id="btn-speak-src" title="Đọc văn bản nguồn">Đọc</button>
+            <button type="button" class="btn" id="btn-grammar" title="Kiểm tra chính tả &amp; ngữ pháp tiếng Anh">Ngữ pháp</button>
+            <div class="engine-seg" role="group" aria-label="Chế độ ngữ pháp">
+              <button type="button" id="gm-basic" aria-pressed="true" title="Nhanh, ngoại tuyến">Cơ bản</button>
+              <button type="button" id="gm-harper" aria-pressed="false" title="Bộ kiểm tra nâng cao Harper">Harper</button>
+            </div>
+          </div>
+          <span class="meta-num" id="char-count">0 / 5000</span>
+        </div>
+      </section>
+
+      <!-- Target Pane -->
+      <section class="pane pane-tgt" aria-label="Bản dịch">
+        <div class="pane-body">
+          <div id="tr-output" class="tgt-output is-placeholder scroll-area" aria-live="polite">Bản dịch sẽ xuất hiện tại đây...</div>
+        </div>
+        <div class="pane-foot">
+          <div class="foot-group">
+            <button type="button" class="btn btn-primary" id="btn-run">Dịch</button>
+            <button type="button" class="btn" id="btn-copy">Sao chép</button>
+            <button type="button" class="btn btn-ghost" id="btn-speak-tgt">Đọc</button>
+            <button type="button" class="btn btn-ghost" id="btn-reverse" title="Đưa bản dịch sang ô nguồn để dịch ngược">Dịch ngược</button>
+          </div>
+          <span class="meta-num" id="tr-meta">—</span>
+        </div>
+      </section>
+    </main>
+
+    <footer class="bottom-strip">
+      <div class="history-chips scroll-area" id="history-chips" aria-label="Lịch sử dịch gần đây"></div>
+      <div style="display:flex;align-items:center;gap:6px;flex:0 0 auto;">
+        <select class="tone-sel" id="sel-tone" aria-label="Văn phong">
+          <option value="natural">Tự nhiên</option>
+          <option value="technical">Kỹ thuật</option>
+          <option value="formal">Trang trọng</option>
+          <option value="concise">Ngắn gọn</option>
+        </select>
+        <span class="meta-num" id="tr-status">Sẵn sàng</span>
+      </div>
+    </footer>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    (function () {
+      const LANGS = [
+        ["auto", "Tự nhận diện"], ["vi", "Tiếng Việt"], ["en", "Tiếng Anh"],
+        ["zh", "Trung (Giản thể)"], ["cht", "Trung (Phồn thể)"], ["ja", "Tiếng Nhật"],
+        ["ko", "Tiếng Hàn"], ["fr", "Tiếng Pháp"], ["de", "Tiếng Đức"],
+        ["es", "Tây Ban Nha"], ["ru", "Tiếng Nga"], ["th", "Tiếng Thái"],
+        ["pt", "Bồ Đào Nha"], ["it", "Tiếng Ý"], ["ar", "Ả Rập"], ["nl", "Hà Lan"]
+      ];
+
+      let state = {
+        theme: "system",
+        grammar_engine: "basic",
+        translate: {
+          source_lang: "auto",
+          target_lang: "vi",
+          tone: "natural",
+          auto_clipboard: false,
+          hotkey_quick_panel: "ctrl_shift_q",
+          history: []
+        }
+      };
+      let lastTranslation = "";
+      let lastGrammar = null;
+      let autoTimer = 0;
+      let toastTimer = 0;
+
+      const $ = (id) => document.getElementById(id);
+
+      function post(msg) {
+        if (window.ipc && typeof window.ipc.postMessage === "function") {
+          window.ipc.postMessage(JSON.stringify(msg));
+        } else if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.zgo && typeof window.webkit.messageHandlers.zgo.postMessage === "function") {
+          window.webkit.messageHandlers.zgo.postMessage(msg);
+        }
+      }
+      window.__zgoPost = post;
+
+      function showToast(text) {
+        const el = $("toast");
+        el.textContent = text;
+        el.classList.add("is-open");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.classList.remove("is-open"), 1800);
+      }
+
+      function applyTheme(mode) {
+        if (mode === "light" || mode === "dark") {
+          document.documentElement.dataset.theme = mode;
+        } else {
+          document.documentElement.removeAttribute("data-theme");
+        }
+      }
+
+      function initSelects() {
+        const src = $("sel-src"), tgt = $("sel-tgt");
+        if (src.options.length > 0) return;
+        LANGS.forEach(([code, label]) => {
+          const o1 = document.createElement("option");
+          o1.value = code; o1.textContent = label;
+          src.appendChild(o1);
+          if (code !== "auto") {
+            const o2 = document.createElement("option");
+            o2.value = code; o2.textContent = label;
+            tgt.appendChild(o2);
+          }
+        });
+      }
+
+      function fmtHotkey(slug) {
+        if (!slug || slug === "none") return "Tắt";
+        return slug.split("_").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join("+");
+      }
+
+      function render() {
+        initSelects();
+        applyTheme(state.theme || "system");
+        const tr = state.translate || {};
+        const src = tr.source_lang || "auto";
+        const tgt = tr.target_lang || "vi";
+        $("sel-src").value = src;
+        $("sel-tgt").value = tgt;
+        $("sel-tone").value = tr.tone || "natural";
+        $("btn-auto-clip").setAttribute("aria-pressed", String(Boolean(tr.auto_clipboard)));
+        $("btn-swap").disabled = src === "auto";
+        $("tr-hotkey-badge").textContent = fmtHotkey(tr.hotkey_quick_panel || "ctrl_shift_q");
+
+        document.querySelectorAll("[data-src]").forEach((b) => {
+          b.setAttribute("aria-pressed", String(b.dataset.src === src));
+        });
+        document.querySelectorAll("[data-tgt]").forEach((b) => {
+          b.setAttribute("aria-pressed", String(b.dataset.tgt === tgt));
+        });
+
+        const gm = state.grammar_engine || "basic";
+        $("gm-basic").setAttribute("aria-pressed", String(gm === "basic"));
+        $("gm-harper").setAttribute("aria-pressed", String(gm === "harper"));
+
+        const histEl = $("history-chips");
+        histEl.textContent = "";
+        (tr.history || []).slice(0, 6).forEach((item) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "hist-chip";
+          btn.textContent = item.original_text || "";
+          btn.title = `${item.original_text} → ${item.translated_text}`;
+          btn.addEventListener("click", () => {
+            $("tr-input").value = item.original_text || "";
+            lastTranslation = item.translated_text || "";
+            $("tr-output").textContent = lastTranslation;
+            $("tr-output").className = "tgt-output scroll-area";
+            updateCharCount();
+          });
+          histEl.appendChild(btn);
+        });
+      }
+
+      function updateCharCount() {
+        const len = $("tr-input").value.length;
+        $("char-count").textContent = `${len} / 5000`;
+      }
+
+      function triggerTranslate() {
+        const text = $("tr-input").value.trim();
+        if (!text) {
+          lastTranslation = "";
+          $("tr-output").textContent = "Bản dịch sẽ xuất hiện tại đây...";
+          $("tr-output").className = "tgt-output is-placeholder scroll-area";
+          $("tr-meta").textContent = "—";
+          $("tr-status").textContent = "Sẵn sàng";
+          return;
+        }
+        const tr = state.translate || {};
+        $("tr-status").textContent = "Đang dịch...";
+        $("btn-run").disabled = true;
+        post({
+          cmd: "translate_text",
+          text,
+          source_lang: tr.source_lang || "auto",
+          target_lang: tr.target_lang || "vi",
+          show_overlay: false
+        });
+      }
+
+      function scheduleTranslate() {
+        updateCharCount();
+        clearTimeout(autoTimer);
+        if (!$("tr-input").value.trim()) {
+          $("grammar-strip").hidden = true;
+          triggerTranslate();
+          return;
+        }
+        autoTimer = setTimeout(triggerTranslate, 550);
+      }
+
+      function handleGrammar(report) {
+        lastGrammar = report;
+        const strip = $("grammar-strip");
+        const sum = $("grammar-summary");
+        const chips = $("grammar-chips");
+        const applyBtn = $("btn-grammar-apply");
+        const issues = (report && report.issues) || [];
+        strip.hidden = false;
+        chips.textContent = "";
+        if (issues.length === 0) {
+          sum.textContent = `Không có lỗi (${state.grammar_engine === "harper" ? "Harper" : "Cơ bản"}).`;
+          applyBtn.hidden = true;
+          return;
+        }
+        sum.textContent = `${issues.length} gợi ý (${state.grammar_engine === "harper" ? "Harper" : "Cơ bản"}):`;
+        applyBtn.hidden = false;
+        issues.slice(0, 14).forEach((issue) => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "grammar-chip";
+          b.title = issue.message || "";
+          b.textContent = `${issue.original} → ${issue.suggestion || "(bỏ)"}`;
+          b.addEventListener("click", () => {
+            const inp = $("tr-input");
+            inp.value = inp.value.replace(issue.original, issue.suggestion);
+            post({ cmd: "check_english_grammar", text: inp.value, engine: state.grammar_engine });
+            scheduleTranslate();
+          });
+          chips.appendChild(b);
+        });
+      }
+
+      window.__zgoReceive = function (msg) {
+        if (!msg || !msg.type) return;
+        if (msg.type === "snapshot" && msg.data) {
+          state = Object.assign({}, state, msg.data, {
+            translate: Object.assign({}, state.translate, msg.data.translate || {})
+          });
+          render();
+        } else if (msg.type === "translate_result" && msg.data) {
+          $("btn-run").disabled = false;
+          if (!msg.data.ok) {
+            $("tr-output").textContent = msg.data.message || "Không thể dịch.";
+            $("tr-output").className = "tgt-output is-error scroll-area";
+            $("tr-meta").textContent = "Lỗi";
+            $("tr-status").textContent = "Thất bại";
+            return;
+          }
+          lastTranslation = msg.data.translated_text || "";
+          $("tr-output").textContent = lastTranslation;
+          $("tr-output").className = "tgt-output scroll-area";
+          const prov = msg.data.provider_label || "Dịch nhanh";
+          const lat = typeof msg.data.latency_ms === "number" ? `${msg.data.latency_ms} ms` : "";
+          $("tr-meta").textContent = [prov, lat, msg.data.from_cache ? "bộ đệm" : ""].filter(Boolean).join(" · ");
+          $("tr-status").textContent = "Đã dịch";
+        } else if (msg.type === "grammar_result" && msg.data) {
+          handleGrammar(msg.data);
+        } else if (msg.type === "clipboard_text" && msg.data) {
+          const text = msg.data.text || "";
+          if (text) {
+            $("tr-input").value = text;
+            $("tr-input").focus();
+            scheduleTranslate();
+            showToast("Đã dán từ Clipboard.");
+          } else {
+            showToast("Clipboard đang trống.");
+          }
+        } else if (msg.type === "prefill_translate" && msg.data) {
+          const text = msg.data.text || "";
+          $("tr-input").value = text;
+          updateCharCount();
+          if (text.trim()) triggerTranslate();
+          $("tr-input").focus();
+        }
+      };
+
+      // Wire events
+      const patchTr = (patch) => {
+        state.translate = Object.assign({}, state.translate, patch);
+        render();
+        post({ cmd: "update_translate_config", patch });
+        if ("source_lang" in patch || "target_lang" in patch || "tone" in patch) {
+          if ($("tr-input").value.trim()) triggerTranslate();
+        }
+      };
+
+      $("sel-src").addEventListener("change", (e) => patchTr({ source_lang: e.target.value }));
+      $("sel-tgt").addEventListener("change", (e) => patchTr({ target_lang: e.target.value }));
+      $("sel-tone").addEventListener("change", (e) => patchTr({ tone: e.target.value }));
+      document.querySelectorAll("[data-src]").forEach((b) => b.addEventListener("click", () => patchTr({ source_lang: b.dataset.src })));
+      document.querySelectorAll("[data-tgt]").forEach((b) => b.addEventListener("click", () => patchTr({ target_lang: b.dataset.tgt })));
+
+      $("btn-swap").addEventListener("click", () => {
+        const src = state.translate.source_lang || "auto";
+        const tgt = state.translate.target_lang || "vi";
+        if (src === "auto") return;
+        const prevOut = lastTranslation;
+        patchTr({ source_lang: tgt, target_lang: src });
+        if (prevOut) {
+          $("tr-input").value = prevOut;
+          updateCharCount();
+          triggerTranslate();
+        }
+      });
+
+      $("btn-auto-clip").addEventListener("click", () => {
+        patchTr({ auto_clipboard: !state.translate.auto_clipboard });
+      });
+      $("btn-ocr").addEventListener("click", () => post({ cmd: "capture_ocr_translate" }));
+      $("btn-open-search").addEventListener("click", () => post({ cmd: "open_search" }));
+      $("btn-open-settings").addEventListener("click", () => post({ cmd: "open_advanced" }));
+      $("btn-theme").addEventListener("click", () => {
+        const order = ["system", "light", "dark"];
+        const next = order[(order.indexOf(state.theme || "system") + 1) % order.length];
+        state.theme = next;
+        applyTheme(next);
+        post({ cmd: "update_config", patch: { theme: next } });
+      });
+
+      $("tr-input").addEventListener("input", scheduleTranslate);
+      $("tr-input").addEventListener("keydown", (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+          e.preventDefault();
+          clearTimeout(autoTimer);
+          triggerTranslate();
+        }
+      });
+      $("btn-run").addEventListener("click", () => { clearTimeout(autoTimer); triggerTranslate(); });
+      $("btn-paste").addEventListener("click", () => {
+        post({ cmd: "paste_into_translate" });
+      });
+      $("btn-clear").addEventListener("click", () => {
+        $("tr-input").value = "";
+        $("grammar-strip").hidden = true;
+        scheduleTranslate();
+        $("tr-input").focus();
+      });
+      $("btn-copy").addEventListener("click", () => {
+        if (!lastTranslation) return;
+        post({ cmd: "copy_text", text: lastTranslation });
+        if (navigator.clipboard) navigator.clipboard.writeText(lastTranslation).catch(() => {});
+        const btn = $("btn-copy");
+        btn.textContent = "Đã chép";
+        btn.classList.add("is-active");
+        setTimeout(() => { btn.textContent = "Sao chép"; btn.classList.remove("is-active"); }, 1400);
+        showToast("Đã sao chép bản dịch.");
+      });
+      $("btn-speak-src").addEventListener("click", () => {
+        const t = $("tr-input").value.trim();
+        if (t) post({ cmd: "speak_text", text: t, lang: state.translate.source_lang || "en" });
+      });
+      $("btn-speak-tgt").addEventListener("click", () => {
+        if (lastTranslation) post({ cmd: "speak_text", text: lastTranslation, lang: state.translate.target_lang || "vi" });
+      });
+      $("btn-reverse").addEventListener("click", () => {
+        if (!lastTranslation) return;
+        const src = state.translate.source_lang || "auto";
+        const tgt = state.translate.target_lang || "vi";
+        $("tr-input").value = lastTranslation;
+        updateCharCount();
+        if (src !== "auto") patchTr({ source_lang: tgt, target_lang: src });
+        else triggerTranslate();
+      });
+
+      $("btn-grammar").addEventListener("click", () => {
+        const text = $("tr-input").value.trim();
+        if (!text) return;
+        post({ cmd: "check_english_grammar", text, engine: state.grammar_engine || "basic" });
+      });
+      $("btn-grammar-apply").addEventListener("click", () => {
+        if (lastGrammar && lastGrammar.corrected_text) {
+          $("tr-input").value = lastGrammar.corrected_text;
+          post({ cmd: "check_english_grammar", text: lastGrammar.corrected_text, engine: state.grammar_engine || "basic" });
+          scheduleTranslate();
+          showToast("Đã áp dụng sửa ngữ pháp.");
+        }
+      });
+      $("gm-basic").addEventListener("click", () => {
+        state.grammar_engine = "basic";
+        render();
+        post({ cmd: "update_config", patch: { grammar_engine: "basic" } });
+      });
+      $("gm-harper").addEventListener("click", () => {
+        state.grammar_engine = "harper";
+        render();
+        post({ cmd: "update_config", patch: { grammar_engine: "harper" } });
+      });
+
+      render();
+      post({ cmd: "ready" });
+      setTimeout(() => $("tr-input").focus(), 60);
+    })();
+  </script>
+</body>
+</html>

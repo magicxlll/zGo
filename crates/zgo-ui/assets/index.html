@@ -1132,14 +1132,16 @@
     }
     .u456-gh {
       opacity: 0;
-      filter: blur(3px);
-      transition: opacity .3s cubic-bezier(.2,.8,.2,1), filter .3s cubic-bezier(.2,.8,.2,1);
+      transition: opacity 95ms cubic-bezier(.22,1,.36,1);
     }
     .u456.is-ghost .u456-gh {
+      opacity: 0.56;
+    }
+    .u456.is-take .u456-gh {
       opacity: 1;
-      filter: none;
     }
     .u456-gt {
+      color: var(--ink-muted);
       background: linear-gradient(90deg, var(--ink-primary) 0 44%, var(--ink-muted) 56% 100%);
       background-size: 240% 100%;
       background-position: 100% 0;
@@ -1149,35 +1151,32 @@
     }
     .u456.is-take .u456-gt {
       background-position: 0 0;
-      transition: background-position .42s cubic-bezier(.45,0,.25,1);
+      transition: background-position 180ms cubic-bezier(.45,0,.25,1);
     }
     .u456-kb {
       display: inline-block;
-      height: 19px;
-      font-family: inherit;
-      margin-left: 7px;
-      padding: 0 5px;
-      border-radius: 5px;
+      height: 17px;
+      font-family: var(--font-mono);
+      margin-left: 6px;
+      padding: 0 4px;
+      border-radius: 4px;
       vertical-align: 1px;
-      font-size: 10.5px;
+      font-size: 9.5px;
       font-weight: 600;
-      line-height: 18px;
+      line-height: 15px;
       letter-spacing: .01em;
       color: var(--ink-muted);
       background: var(--bg-subtle);
       border: 1px solid var(--border-strong);
-      transform: translateY(2px) scale(.6);
       opacity: 0;
-      transition: transform .5s cubic-bezier(.34,1.7,.5,1) .14s, opacity .2s cubic-bezier(.2,.8,.2,1) .14s;
+      transition: opacity 110ms cubic-bezier(.22,1,.36,1);
     }
     .u456.is-ghost .u456-kb {
-      transform: none;
-      opacity: 1;
+      opacity: 0.85;
     }
     .u456.is-take .u456-kb {
-      transform: translateY(1.5px) scale(.9);
       opacity: 0;
-      transition: transform .1s cubic-bezier(.2,.8,.2,1), opacity .2s cubic-bezier(.2,.8,.2,1) .12s;
+      transition: opacity 90ms cubic-bezier(.22,1,.36,1);
     }
     .u456-sr {
       position: absolute;
@@ -2376,6 +2375,36 @@
 
             <div class="row">
               <div class="row-text">
+                <div class="row-label">Bộ kiểm tra ngữ pháp tiếng Anh</div>
+                <div class="row-desc">Chọn <strong>Cơ bản</strong> (nhanh, siêu nhẹ) hoặc <strong>Harper</strong> (phân tích ngữ pháp chuyên sâu ngoại tuyến).</div>
+              </div>
+              <div class="row-control">
+                <select class="select" id="sel-grammar-engine" aria-label="Bộ kiểm tra ngữ pháp tiếng Anh">
+                  <option value="basic">Cơ bản (Nhanh)</option>
+                  <option value="harper">Harper (Nâng cao)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="row">
+              <div class="row-text">
+                <div class="row-label">Tìm kiếm tệp &amp; nội dung tức thì</div>
+                <div class="row-desc">Quét tên tệp và nội dung tài liệu (PDF, Office, mã nguồn) cục bộ bằng phím tắt toàn cục.</div>
+              </div>
+              <div class="row-control" style="display:flex;gap:6px;align-items:center;">
+                <select class="select" id="sel-search-hotkey" aria-label="Phím tắt Tìm kiếm tức thì">
+                  <option value="alt_shift_space">Alt + Shift + Space</option>
+                  <option value="ctrl_shift_f">Ctrl + Shift + F</option>
+                  <option value="ctrl_alt_space">Ctrl + Alt + Space</option>
+                  <option value="alt_space">Alt + Space</option>
+                  <option value="none">Tắt</option>
+                </select>
+                <button type="button" class="btn btn-sm" id="btn-launch-search">Mở</button>
+              </div>
+            </div>
+
+            <div class="row">
+              <div class="row-text">
                 <div class="row-label">Enter xuống dòng thông minh</div>
                 <div class="row-desc">Tự nối tiếp danh sách gạch đầu dòng, đánh số, ô tác vụ và giảm cấp khi dòng trống.</div>
               </div>
@@ -2958,6 +2987,7 @@
             </div>
             <div class="tr-actions">
               <button type="button" class="btn btn-primary" id="btn-tr-run">Dịch ngay</button>
+              <button type="button" class="btn" id="btn-tr-popout">Mở cửa sổ riêng</button>
               <button type="button" class="btn" id="btn-tr-ocr">OCR màn hình</button>
               <button type="button" class="btn" id="btn-tr-clip">Dịch Clipboard</button>
               <button type="button" class="btn" id="btn-tr-speak">Đọc kết quả</button>
@@ -3962,7 +3992,7 @@
             u456State.ghost = "";
             u456Paint();
           }
-        }, u456Rm ? 0 : 320);
+        }, u456Rm ? 0 : 120);
       }
 
       function u456Show(match) {
@@ -3998,7 +4028,7 @@
           u456State.taking = false;
           if (live) live.textContent = "Đã nhận gợi ý";
           requestPreview(full);
-        }, u456Rm ? 0 : 460);
+        }, u456Rm ? 0 : 180);
         return true;
       }
 
@@ -4029,7 +4059,7 @@
           if (!cur || cur.selectionStart !== cur.value.length) return;
           const m = findGhostSuggestion(cur.value);
           if (m && m.suffix) u456Show(m);
-        }, u456Rm ? 0 : 420);
+        }, u456Rm ? 0 : 65);
       }
 
       function updateSandboxDisplay(raw, result) {
@@ -4260,6 +4290,8 @@
         // Selects
         $("sel-toggle-hotkey").value = state.toggle_hotkey || "ctrl_shift";
         $("sel-rescue-hotkey").value = state.rescue_hotkey || "ctrl_shift_r";
+        if ($("sel-grammar-engine")) $("sel-grammar-engine").value = state.grammar_engine || "basic";
+        if ($("sel-search-hotkey")) $("sel-search-hotkey").value = state.search_hotkey || "alt_shift_space";
 
         renderMacros();
         renderLearnedWords();
@@ -4816,6 +4848,12 @@
       // Hotkeys
       $("sel-toggle-hotkey").addEventListener("change", (e) => patchConfig({ toggle_hotkey: e.target.value }));
       $("sel-rescue-hotkey").addEventListener("change", (e) => patchConfig({ rescue_hotkey: e.target.value }));
+      if ($("sel-grammar-engine")) $("sel-grammar-engine").addEventListener("change", (e) => patchConfig({ grammar_engine: e.target.value }));
+      if ($("sel-search-hotkey")) $("sel-search-hotkey").addEventListener("change", (e) => {
+        patchConfig({ search_hotkey: e.target.value });
+        post({ cmd: "search_update_config", patch: { hotkey: e.target.value } });
+      });
+      if ($("btn-launch-search")) $("btn-launch-search").addEventListener("click", () => post({ cmd: "open_search" }));
 
       // Upgraded Live Typing Sandbox (Ghost Tab + Smart Enter + Accelerated Backspace)
       function requestPreview(raw) {
@@ -5219,6 +5257,7 @@
       if ($("sel-tr-hk-sel")) $("sel-tr-hk-sel").addEventListener("change", (e) => patchTranslate({ hotkey_selection: e.target.value }));
       if ($("sel-tr-hk-ocr")) $("sel-tr-hk-ocr").addEventListener("change", (e) => patchTranslate({ hotkey_ocr: e.target.value }));
       if ($("sel-tr-hk-panel")) $("sel-tr-hk-panel").addEventListener("change", (e) => patchTranslate({ hotkey_quick_panel: e.target.value }));
+      if ($("btn-tr-popout")) $("btn-tr-popout").addEventListener("click", () => post({ cmd: "open_translate" }));
       $("btn-tr-ocr").addEventListener("click", () => post({ cmd: "capture_ocr_translate" }));
       $("btn-tr-clip").addEventListener("click", () => post({ cmd: "translate_clipboard" }));
       $("btn-tr-speak").addEventListener("click", () => {

@@ -415,6 +415,7 @@ fn run_windows() {
     let habits = HabitStore::load();
     let translate_config = zgo_translate::TranslateConfig::load();
     let secret_vault = secrets::SecretVault::load();
+    let search_engine = Arc::new(std::sync::Mutex::new(zgo_search::SearchEngine::load()));
 
     let (sender_tx, sender_rx) = mpsc::sync_channel::<SendJob>(256);
     let (save_tx, save_rx) = mpsc::sync_channel::<AppConfig>(32);
@@ -427,6 +428,7 @@ fn run_windows() {
         habits,
         translate_config,
         secret_vault,
+        search_engine,
         sender_tx,
         save_tx,
         habits_tx,
@@ -494,13 +496,16 @@ fn run_windows() {
             while let Ok(first) = habits_rx.recv() {
                 let mut dirty = false;
                 let mut lines = Vec::new();
+                let mut pairs = Vec::new();
                 match first {
                     HabitMsg::LearnLine(line) => lines.push(line),
+                    HabitMsg::LearnWordPair { prev, word } => pairs.push((prev, word)),
                     HabitMsg::Save => dirty = true,
                 }
                 while let Ok(next) = habits_rx.try_recv() {
                     match next {
                         HabitMsg::LearnLine(line) => lines.push(line),
+                        HabitMsg::LearnWordPair { prev, word } => pairs.push((prev, word)),
                         HabitMsg::Save => dirty = true,
                     }
                 }
@@ -511,6 +516,10 @@ fn run_windows() {
                 if let Ok(mut store) = habits_shared.habits.lock() {
                     for line in &lines {
                         store.learn_text(line, now_ms);
+                        dirty = true;
+                    }
+                    for (prev, word) in &pairs {
+                        store.learn_word_pair(prev.as_deref(), word, now_ms);
                         dirty = true;
                     }
                     if dirty {
@@ -564,6 +573,17 @@ fn run_windows() {
                     }
                 });
         }
+
+        // Delayed background search index refresh so startup stays instant and stutter-free.
+        let search_shared = Arc::clone(&shared);
+        let _ = thread::Builder::new()
+            .name("zgo-search-delay".to_string())
+            .spawn(move || {
+                thread::sleep(Duration::from_secs(3));
+                if !search_shared.app_quitting.load(Ordering::Acquire) {
+                    webview::spawn_search_reindex(search_shared);
+                }
+            });
 
         webview::run_main_loop(Arc::clone(&shared), &mut event_loop, proxy, initial_window);
     }

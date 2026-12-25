@@ -41,8 +41,8 @@ use crate::{
     autostart, clipboard, diag, ghost_overlay, hook,
     state::{
         IDI_TRAY_E, IDI_TRAY_V, SharedApp, TRAY_CLASS_NAME, WM_APP_CHECK_UPDATE,
-        WM_APP_CONVERT_CLIPBOARD, WM_APP_OCR_TRANSLATE, WM_APP_OPEN_ADVANCED, WM_APP_OPEN_SETTINGS,
-        WM_APP_OPEN_TRANSLATE, WM_APP_PING, WM_APP_QUIT, WM_APP_REFRESH_TRAY,
+        WM_APP_CONVERT_CLIPBOARD, WM_APP_OCR_TRANSLATE, WM_APP_OPEN_ADVANCED, WM_APP_OPEN_SEARCH,
+        WM_APP_OPEN_SETTINGS, WM_APP_OPEN_TRANSLATE, WM_APP_PING, WM_APP_QUIT, WM_APP_REFRESH_TRAY,
         WM_APP_SYNC_CLIPBOARD_LISTENER, WM_APP_TRANSLATE_SELECTION, WM_APP_TRAY_CALLBACK,
         WM_THREAD_QUIT, WM_THREAD_REINSTALL_HOOK, WebviewEvent, WindowMode, ZGO_PING_ACK,
         input_method_label, to_wide_null,
@@ -64,6 +64,8 @@ const IDM_CONVERT_CLIPBOARD: usize = 1020;
 const IDM_TRANSLATE_SELECTION: usize = 1026;
 const IDM_TRANSLATE_OCR: usize = 1027;
 const IDM_TOGGLE_AUTO_CLIPBOARD: usize = 1028;
+const IDM_OPEN_TRANSLATE: usize = 1029;
+const IDM_OPEN_SEARCH: usize = 1030;
 const IDM_OPEN_COMPACT: usize = 1021;
 const IDM_OPEN_ADVANCED: usize = 1022;
 const IDM_REINSTALL_HOOK: usize = 1023;
@@ -263,6 +265,12 @@ fn show_context_menu(hwnd: HWND, shared: &Arc<SharedApp>) {
         "Tự động dịch Clipboard",
         check_flag(auto_clip),
     );
+    append(IDM_OPEN_TRANSLATE, "Bảng dịch văn bản...", MF_STRING);
+    append(
+        IDM_OPEN_SEARCH,
+        "Tìm kiếm tệp & nội dung (Alt+Shift+Space)...",
+        MF_STRING,
+    );
     sep();
     append(
         IDM_CONVERT_CLIPBOARD,
@@ -383,6 +391,12 @@ fn handle_menu_command(hwnd: HWND, shared: &Arc<SharedApp>, id: usize) {
         }
         IDM_OPEN_ADVANCED => {
             shared.send_webview_event(WebviewEvent::Open(WindowMode::Advanced));
+        }
+        IDM_OPEN_TRANSLATE => {
+            shared.send_webview_event(WebviewEvent::OpenTranslate);
+        }
+        IDM_OPEN_SEARCH => {
+            shared.send_webview_event(WebviewEvent::OpenSearch);
         }
         IDM_REINSTALL_HOOK => {
             shared.post_hook_thread(WM_THREAD_REINSTALL_HOOK);
@@ -524,6 +538,10 @@ extern "system" fn tray_wnd_proc(
                 shared.send_webview_event(WebviewEvent::OpenTranslate);
                 Some(windows::Win32::Foundation::LRESULT(0))
             }
+            WM_APP_OPEN_SEARCH => {
+                shared.send_webview_event(WebviewEvent::OpenSearch);
+                Some(windows::Win32::Foundation::LRESULT(0))
+            }
             WM_APP_SYNC_CLIPBOARD_LISTENER => {
                 let enable = shared
                     .translate_config
@@ -576,6 +594,7 @@ impl Drop for TrayHost {
     fn drop(&mut self) {
         sync_clipboard_listener(self.hwnd, false);
         remove_tray_icon(self.hwnd);
+        clipboard::set_owner_hwnd(0);
         self.shared.tray_hwnd.store(0, Ordering::Release);
         unsafe {
             let _ = DestroyWindow(self.hwnd);
@@ -654,6 +673,7 @@ pub fn create_tray_host(shared: Arc<SharedApp>) -> Option<TrayHost> {
         Err(err) => diag::log(&format!("RegisterRawInputDevices(mouse) failed: {err}")),
     }
 
+    clipboard::set_owner_hwnd(hwnd.0 as isize);
     shared.tray_hwnd.store(hwnd.0 as isize, Ordering::Release);
     diag::log(&format!("tray window created hwnd=0x{:x}", hwnd.0 as usize));
 

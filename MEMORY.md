@@ -149,3 +149,38 @@
   - `cargo test --workspace`: **49/49 PASS** (`zgo-core` 22, `zgo-ffi` 7, `zgo-translate` 15, `zgo-ui` 5)
   - `cargo xwin clippy` x64 & arm64 `-- -D warnings`: **PASS (0 warnings)**
   - `./scripts/build-windows.sh` + PE audit: `zgo-x64.exe` **5.92 MB** (`Subsystem=2`, `vcruntime140=False`), `zgo-arm64.exe` **5.34 MB** (`Subsystem=2`, `vcruntime140=False`), đủ `AutoZGo.lsp` (3.9 KB), `zgo-diagnose.ps1`, `zgo-diagnose.cmd`.
+
+---
+
+## 9. Ghost Inline v2, `harper-core`, `zgo-search` (`anything` port) & Giao diện Canvas kép (`2026-12-25`)
+
+1. **Ghost Inline v2 (`crates/zgo-core/src/lexicon.rs`, `crates/zgo-windows/src/ghost_overlay.rs`, `hook.rs`, `focus.rs`, `index.html`):**
+   - Tăng tốc hiển thị mượt mà: `GHOST_PAUSE_MS = 65ms`, fade-in 4 bước (`TIMER_GHOST_FADE = 2`, 16ms/bước, alpha `[58, 120, 174, 212]`), font `Segoe UI Variable Text` + `CLEARTYPE_QUALITY`, màu chữ mờ dịu hơn.
+   - Bổ sung `shrink_suggestion` (so khớp bỏ dấu/hoa-thường), `learn_word_pair` thời gian thực khi nhấn `Space`, học dòng hiện tại khi click chuột / đổi cửa sổ, và `predict_with_macros` (ưu tiên xem trước macro Tier-0).
+2. **`harper-core 3.2` tùy chọn ngữ pháp nâng cao (`crates/zgo-core`):**
+   - Thêm `harper-core = "3.2"` (`default-features = false, features = ["concurrent"]`, feature `harper` bật mặc định; có thể build bản gọn ~6 MB bằng `--no-default-features`).
+   - Lazy-init trong `thread_local!` nên chế độ **Cơ bản** không tốn RAM/thời gian khởi động; chọn qua `GrammarEngineMode::Basic | Harper`.
+3. **Tìm kiếm tệp & nội dung tức thì `crates/zgo-search` (port `prash-p/anything` v0.12.0 MIT):**
+   - Báo cáo REA: `report_4_anything_rea_and_rust_port.md`.
+   - Thuần Rust (chỉ `serde`, `serde_json`, `flate2` `rust_backend`, **0 C deps**): `FileTable`, trích xuất ZIP/DOCX/XLSX/PPTX/ODF/EPUB/PDF/RTF/HTML/text, `UsageTracker` half-life 30 ngày, gợi ý sửa lỗi gõ, quét nền trễ 3s sau khởi động. Phím tắt mặc định `Alt+Shift+Space` (tùy chỉnh trong thiết lập).
+4. **Canvas Design UI độc lập (`docs/design/CANVAS_TRANSLATE_SEARCH.md`):**
+   - `crates/zgo-ui/assets/translate.html` (`820×520`): Dịch song song 2 khung kiểu folio, chọn nhanh ngôn ngữ, đảo chiều, Dán/Sao chép, Tự nhận Clipboard, TTS, OCR, dịch ngược, chọn giọng văn, lịch sử và thanh kiểm tra ngữ pháp **Cơ bản / Harper**.
+   - `crates/zgo-ui/assets/search.html` (`780×540`): Debounce `40ms`, lọc 11 nhóm tệp, chia đôi kết quả/xem trước 58/42, tô sáng `<mark>`, phím tắt `↑`/`↓`/`Enter`/`Ctrl+Enter`/`Esc`, **Mở tệp / Mở thư mục / Chép đường dẫn / Dịch đoạn trích**.
+   - `compact.html` cập nhật hàng tiện ích 3 cột **Dịch / OCR / Tìm tệp** (vẫn giữ `380×500` không cuộn).
+
+---
+
+## 10. Sửa lỗi Cửa sổ zGo Trắng & AutoCAD `phan hoàng vi?t` (`2026-12-25`)
+
+1. **Sửa lỗi cửa sổ `zGo` trắng trơn trên Windows 11 (`crates/zgo-windows/src/webview.rs`):**
+   - **Nguyên nhân:** Đặt `with_visible(false)` đồng thời trên cả `tao::Window` và child `WRY_WEBVIEW` khiến Edge WebView2 trì hoãn compositor (kẹt khung trắng `#FFFFFF`) và `reveal_host` chưa gọi đồng bộ `WM_SIZE`/bounds sau `ShowWindow`, cũng như chưa retry `load_html` nếu `RevealFallback` bắn trước `PageLoaded`.
+   - **Khắc phục:** Giữ `WRY_WEBVIEW` `with_visible(true)` bên trong parent HWND đang ẩn để Chromium render ngay trước khi hiện; bổ sung `sync_webview_bounds(hwnd)` (`GetClientRect` + `SendMessageW(WM_SIZE)` + `InvalidateRect` + `UpdateWindow`); theo dõi `page_loaded`/`ipc_ready`/`reload_attempted` và tự `load_html` lại 1 lần nếu fallback 900ms bắn sớm; ghi log rõ trạng thái nạp trang.
+2. **Sửa lỗi `phan hoàng vi?t` trong AutoCAD Enhanced Attribute Editor (`clipboard.rs`, `tray.rs`, `sender.rs`, `focus.rs`):**
+   - **Nguyên nhân:** `à` (`U+00E0`) nằm trong Windows-1252 nên sống sót, còn `ệ` (`U+1EC7`) biến thành `?` khi rơi về `KEYEVENTF_UNICODE`. Đồng thời `clipboard::open()` gọi `OpenClipboard(HWND(null))` rồi `EmptyClipboard()` — theo tài liệu MSDN có thể làm `SetClipboardData` thất bại khi owner là `NULL`, khiến `sender.rs` âm thầm fallback về `KEYEVENTF_UNICODE`.
+   - **Khắc phục:** Gắn `tray_hwnd` thật làm chủ sở hữu clipboard (`clipboard::set_owner_hwnd`), tăng retry lên `10×15ms`; bổ sung hardware scan code (`MapVirtualKeyW`) cho `vk_input`; thêm `try_wm_paste_focused_edit()` dán `CF_UNICODETEXT` đồng bộ qua `SendMessageTimeoutW(WM_PASTE)` cho control Unicode `Edit`/`RichEdit20W`/`RichEdit50W` (như *Enhanced Attribute Editor*), fallback `Ctrl+V` nghỉ `28ms` cho canvas/MTEXT, kéo dài timeout hoàn trả clipboard lên `260ms`, và ghi log khi phát hiện AutoCAD/lỗi ghi clipboard.
+
+- **Kiểm chứng mới nhất:**
+  - `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`: **PASS (0 warnings)**
+  - `cargo xwin clippy` (`x86_64-pc-windows-msvc` & `aarch64-pc-windows-msvc`) `-- -D warnings`: **PASS (0 warnings)**
+  - `cargo test --workspace`: **55/55 PASS** (`zgo-core` 23, `zgo-ffi` 7, `zgo-search` 4, `zgo-translate` 15, `zgo-ui` 6)
+  - `./scripts/build-windows.sh` + PE audit: `zgo-x64.exe` **17.02 MB** (`17,848,832` B, `Subsystem=2`, `vcruntime140=False`), `zgo-arm64.exe` **14.87 MB** (`15,597,056` B, `Subsystem=2`, `vcruntime140=False`). (`harper-core 3.2` chiếm ~11 MB cho mô hình ngữ pháp offline; lazy-init 0ms khi dùng chế độ Cơ bản.)

@@ -142,6 +142,15 @@ fn handle_foreground_change(hwnd: HWND) {
             shared
                 .terminal_pace_ms
                 .store(state.config.terminal_pace_ms, Ordering::Release);
+            if profile == AppProfile::CadClipboard
+                || state.active_app.name.contains("acad")
+                || state.active_app.name.contains("cad")
+            {
+                crate::diag::log(&format!(
+                    "focus changed app={} profile={profile:?} excluded={excluded}",
+                    state.active_app.name
+                ));
+            }
             new_profile = Some(profile);
         }
     }
@@ -150,6 +159,12 @@ fn handle_foreground_change(hwnd: HWND) {
         shared.clear_active_ghost();
         ghost_overlay::hide();
         if let Ok(mut session) = shared.session.lock() {
+            if shared.auto_learn_enabled.load(Ordering::Relaxed) {
+                let line = session.current_line().trim().to_string();
+                if line.chars().count() >= 6 {
+                    shared.queue_learn_line(line);
+                }
+            }
             session.reset();
             if let Some(en) = new_enabled {
                 session.set_enabled(en);

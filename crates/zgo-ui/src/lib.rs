@@ -12,6 +12,12 @@ pub const COMPACT_HTML: &str = include_str!("../assets/compact.html");
 /// Full offline advanced settings interface HTML (`860x600`, inline CSS + JS + SVG).
 pub const SETTINGS_HTML: &str = include_str!("../assets/index.html");
 
+/// Standalone Google-Translate-style dual-pane translation interface HTML (`820x520`).
+pub const TRANSLATE_HTML: &str = include_str!("../assets/translate.html");
+
+/// Standalone instant file & content search interface HTML (`780x540`).
+pub const SEARCH_HTML: &str = include_str!("../assets/search.html");
+
 /// Official vector brand glyph (`#1B6B5A` lacquer jade + `#F7F6F3` roman `z` & acute mark).
 pub const APP_ICON_SVG: &str = include_str!("../../../assets/icons/zgo-logo.svg");
 
@@ -109,6 +115,28 @@ pub enum UiCommand {
     ClearVnOverrides,
     /// Exports the companion AutoCAD LISP script (`AutoZGo.lsp`) to `%APPDATA%\zGo\`.
     ExportAutocadLisp,
+    /// Opens the standalone dual-pane translation window.
+    OpenTranslate,
+    /// Opens the standalone translation window pre-filled with `text`.
+    OpenTranslateWithText { text: String },
+    /// Opens the standalone instant file & content search window.
+    OpenSearch,
+    /// Copies arbitrary UTF-8 text to the OS clipboard without triggering auto-translate.
+    CopyText { text: String },
+    /// Reads current clipboard text into the translation source editor.
+    PasteIntoTranslate,
+    /// Runs an instant search query against the local file/content index.
+    SearchQuery {
+        query: String,
+        mode: String,
+        category: String,
+    },
+    /// Opens a file (or reveals its containing folder) from search results.
+    SearchOpenFile { path: String, reveal_folder: bool },
+    /// Triggers a background rebuild of the local search index.
+    SearchReindex,
+    /// Updates search index configuration (roots, content indexing, hotkey).
+    SearchUpdateConfig { patch: Value },
     /// Applies a partial patch onto the translation engine configuration.
     UpdateTranslateConfig { patch: Value },
     /// Saves an API key for a translation provider in OS secure storage (write-only).
@@ -202,6 +230,14 @@ fn default_cad_apps() -> Vec<String> {
         "zwcad.exe".to_string(),
         "gstarcad.exe".to_string(),
     ]
+}
+
+fn default_grammar_engine() -> String {
+    "basic".to_string()
+}
+
+fn default_search_hotkey() -> String {
+    "alt_shift_space".to_string()
 }
 
 /// Non-secret metadata for a single translation provider shown in UI.
@@ -432,6 +468,10 @@ pub struct UiSnapshot {
     pub vn_word_overrides: std::collections::BTreeMap<String, String>,
     #[serde(default = "default_true")]
     pub english_autocorrect: bool,
+    #[serde(default = "default_grammar_engine")]
+    pub grammar_engine: String,
+    #[serde(default = "default_search_hotkey")]
+    pub search_hotkey: String,
     #[serde(default = "default_browser_apps")]
     pub browser_apps: Vec<String>,
     #[serde(default = "default_true")]
@@ -480,6 +520,8 @@ impl Default for UiSnapshot {
             learned_words: Vec::new(),
             vn_word_overrides: std::collections::BTreeMap::new(),
             english_autocorrect: true,
+            grammar_engine: default_grammar_engine(),
+            search_hotkey: default_search_hotkey(),
             browser_apps: default_browser_apps(),
             cad_auto_clipboard: true,
             cad_smart_mode: true,
@@ -696,6 +738,46 @@ mod tests {
                 UiCommand::ExportAutocadLisp,
                 json!({ "cmd": "export_autocad_lisp" }),
             ),
+            (UiCommand::OpenTranslate, json!({ "cmd": "open_translate" })),
+            (
+                UiCommand::OpenTranslateWithText {
+                    text: "Hello".to_string(),
+                },
+                json!({ "cmd": "open_translate_with_text", "text": "Hello" }),
+            ),
+            (UiCommand::OpenSearch, json!({ "cmd": "open_search" })),
+            (
+                UiCommand::CopyText {
+                    text: "Xin chào".to_string(),
+                },
+                json!({ "cmd": "copy_text", "text": "Xin chào" }),
+            ),
+            (
+                UiCommand::PasteIntoTranslate,
+                json!({ "cmd": "paste_into_translate" }),
+            ),
+            (
+                UiCommand::SearchQuery {
+                    query: "report".to_string(),
+                    mode: "all".to_string(),
+                    category: "pdf".to_string(),
+                },
+                json!({ "cmd": "search_query", "query": "report", "mode": "all", "category": "pdf" }),
+            ),
+            (
+                UiCommand::SearchOpenFile {
+                    path: "a.pdf".to_string(),
+                    reveal_folder: true,
+                },
+                json!({ "cmd": "search_open_file", "path": "a.pdf", "reveal_folder": true }),
+            ),
+            (UiCommand::SearchReindex, json!({ "cmd": "search_reindex" })),
+            (
+                UiCommand::SearchUpdateConfig {
+                    patch: json!({ "index_contents": false }),
+                },
+                json!({ "cmd": "search_update_config", "patch": { "index_contents": false } }),
+            ),
             (
                 UiCommand::UpdateTranslateConfig {
                     patch: json!({ "auto_clipboard": true }),
@@ -854,6 +936,43 @@ mod tests {
             assert!(
                 SETTINGS_HTML.contains(needle),
                 "SETTINGS_HTML is missing required feature: {needle}"
+            );
+        }
+    }
+
+    #[test]
+    fn translate_and_search_html_satisfy_invariants() {
+        assert_common_design_invariants("TRANSLATE_HTML", TRANSLATE_HTML);
+        for needle in [
+            "zGo Dịch",
+            "translate_text",
+            "paste_into_translate",
+            "copy_text",
+            "check_english_grammar",
+            "capture_ocr_translate",
+            "open_search",
+            "btn-swap",
+            "gm-harper",
+        ] {
+            assert!(
+                TRANSLATE_HTML.contains(needle),
+                "TRANSLATE_HTML missing: {needle}"
+            );
+        }
+
+        assert_common_design_invariants("SEARCH_HTML", SEARCH_HTML);
+        for needle in [
+            "search_query",
+            "search_open_file",
+            "search_reindex",
+            "search_update_config",
+            "open_translate_with_text",
+            "did_you_mean",
+            "alt_shift_space",
+        ] {
+            assert!(
+                SEARCH_HTML.contains(needle),
+                "SEARCH_HTML missing: {needle}"
             );
         }
     }

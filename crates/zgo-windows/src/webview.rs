@@ -19,17 +19,20 @@ use tao::{
 };
 use windows::{
     Win32::{
-        Foundation::{BOOL, HWND, POINT, RECT},
+        Foundation::{BOOL, HWND, LPARAM, POINT, RECT, WPARAM},
         Graphics::{
             Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute},
-            Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint},
+            Gdi::{
+                GetMonitorInfoW, InvalidateRect, MONITOR_DEFAULTTOPRIMARY, MONITORINFO,
+                MonitorFromPoint, UpdateWindow,
+            },
         },
         UI::{
             Shell::ShellExecuteW,
             WindowsAndMessaging::{
-                BringWindowToTop, GetWindowRect, MB_ICONWARNING, MB_OK, MessageBoxW, SW_RESTORE,
-                SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow,
-                SetWindowPos, ShowWindow,
+                BringWindowToTop, GetClientRect, GetWindowRect, MB_ICONWARNING, MB_OK, MessageBoxW,
+                SIZE_RESTORED, SW_RESTORE, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER,
+                SendMessageW, SetForegroundWindow, SetWindowPos, ShowWindow, WM_SIZE,
             },
         },
     },
@@ -115,7 +118,44 @@ struct SettingsHost {
     webview: WebView,
     mode: WindowMode,
     shown: bool,
+    page_loaded: bool,
+    ipc_ready: bool,
+    reload_attempted: bool,
     fallback_dir: Option<PathBuf>,
+}
+
+fn html_for_mode(mode: WindowMode) -> &'static str {
+    match mode {
+        WindowMode::Compact => zgo_ui::COMPACT_HTML,
+        WindowMode::Advanced => zgo_ui::SETTINGS_HTML,
+        WindowMode::Translate => zgo_ui::TRANSLATE_HTML,
+        WindowMode::Search => zgo_ui::SEARCH_HTML,
+    }
+}
+
+/// Forces `wry`'s parent subclass `WM_SIZE` handler to sync the WebView2 controller bounds to
+/// the exact physical client rect of the host window (prevents blank/offset white surfaces).
+fn sync_webview_bounds(hwnd: HWND) {
+    let mut rect = RECT::default();
+    if unsafe { GetClientRect(hwnd, &mut rect) }.is_err() {
+        return;
+    }
+    let width = (rect.right - rect.left).max(0) as usize;
+    let height = (rect.bottom - rect.top).max(0) as usize;
+    if width == 0 || height == 0 {
+        return;
+    }
+    let packed = ((height & 0xFFFF) << 16) | (width & 0xFFFF);
+    unsafe {
+        let _ = SendMessageW(
+            hwnd,
+            WM_SIZE,
+            WPARAM(SIZE_RESTORED as usize),
+            LPARAM(packed as isize),
+        );
+        let _ = InvalidateRect(hwnd, None, false);
+        let _ = UpdateWindow(hwnd);
+    }
 }
 
 impl Drop for SettingsHost {
@@ -130,17 +170,22 @@ fn reveal_host(host: &mut SettingsHost, shared: &Arc<SharedApp>, force_focus: bo
     let was_shown = host.shown;
     host.shown = true;
     shared.settings_open.store(true, Ordering::Release);
-    let _ = host.webview.set_visible(true);
     host.window.set_visible(true);
     unsafe {
         let _ = ShowWindow(
             host.hwnd,
             if was_shown { SW_RESTORE } else { SW_SHOWNORMAL },
         );
+    }
+    sync_webview_bounds(host.hwnd);
+    let _ = host.webview.set_visible(true);
+    unsafe {
         if force_focus || !was_shown {
             let _ = BringWindowToTop(host.hwnd);
             let _ = SetForegroundWindow(host.hwnd);
         }
+        let _ = InvalidateRect(host.hwnd, None, false);
+        let _ = UpdateWindow(host.hwnd);
     }
     if force_focus || !was_shown {
         host.window.set_focus();
@@ -148,8 +193,8 @@ fn reveal_host(host: &mut SettingsHost, shared: &Arc<SharedApp>, force_focus: bo
     push_json(&host.webview, &shared.build_snapshot_json());
     if !was_shown {
         diag::log(&format!(
-            "settings window shown mode={:?} hwnd=0x{:x}",
-            host.mode, host.hwnd.0 as usize
+            "settings window shown mode={:?} hwnd=0x{:x} page_loaded={} ipc_ready={}",
+            host.mode, host.hwnd.0 as usize, host.page_loaded, host.ipc_ready
         ));
     }
 }
@@ -211,11 +256,13 @@ fn build_webview_with_dir(
     };
     let ipc_proxy = proxy.clone();
     let page_proxy = proxy.clone();
+    // Keep the child WebView2 marked visible while the parent HWND is hidden so Chromium starts
+    // compositing immediately instead of stalling on a white frame after reveal.
     let webview = WebViewBuilder::new_with_web_context(&mut web_context)
         .with_html(initial_html)
         .with_theme(resolve_wry_theme(theme))
         .with_background_color(bg_color)
-        .with_visible(false)
+        .with_visible(true)
         .with_browser_accelerator_keys(cfg!(debug_assertions))
         .with_devtools(cfg!(debug_assertions))
         .with_on_page_load_handler(move |ev, _url| {
@@ -321,6 +368,20 @@ fn apply_window_mode(
             window.set_inner_size(LogicalSize::new(860.0, 600.0));
             let _ = webview.load_html(zgo_ui::SETTINGS_HTML);
         }
+        WindowMode::Translate => {
+            window.set_title("zGo — Dịch văn bản");
+            window.set_resizable(true);
+            window.set_min_inner_size(Some(LogicalSize::new(560.0, 400.0)));
+            window.set_inner_size(LogicalSize::new(820.0, 520.0));
+            let _ = webview.load_html(zgo_ui::TRANSLATE_HTML);
+        }
+        WindowMode::Search => {
+            window.set_title("zGo — Tìm kiếm tức thì");
+            window.set_resizable(true);
+            window.set_min_inner_size(Some(LogicalSize::new(580.0, 400.0)));
+            window.set_inner_size(LogicalSize::new(780.0, 540.0));
+            let _ = webview.load_html(zgo_ui::SEARCH_HTML);
+        }
     }
     let theme = shared
         .engine
@@ -351,6 +412,18 @@ fn handle_ipc_command(
     match cmd {
         "ready" => {
             push_json(webview, &shared.build_snapshot_json());
+            let mode = shared.window_mode.load(Ordering::Acquire);
+            if mode == WindowMode::Search as u8 {
+                let indexing = shared.search_indexing.load(Ordering::Acquire);
+                if let Ok(se) = shared.search_engine.lock() {
+                    let st = serde_json::json!({
+                        "type": "search_status",
+                        "data": se.status(indexing),
+                    })
+                    .to_string();
+                    push_json(webview, &st);
+                }
+            }
         }
         "ui_error" => {
             let raw_err = value
@@ -362,6 +435,152 @@ fn handle_ipc_command(
         }
         "open_advanced" => {
             return IpcOutcome::SwitchMode(WindowMode::Advanced);
+        }
+        "open_translate" => {
+            return IpcOutcome::SwitchMode(WindowMode::Translate);
+        }
+        "open_translate_with_text" => {
+            let text = value
+                .get("text")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            shared.send_webview_event(WebviewEvent::OpenTranslateWithText(text));
+        }
+        "open_search" => {
+            return IpcOutcome::SwitchMode(WindowMode::Search);
+        }
+        "copy_text" => {
+            let text = value.get("text").and_then(|v| v.as_str()).unwrap_or("");
+            if !text.is_empty() {
+                let now_ms = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis() as u64)
+                    .unwrap_or(0);
+                shared
+                    .clipboard_ignore_until_ms
+                    .store(now_ms + 900, Ordering::Release);
+                let _ = clipboard::write_unicode(text);
+            }
+        }
+        "paste_into_translate" => {
+            let text = clipboard::read_unicode().unwrap_or_default();
+            let json = serde_json::json!({
+                "type": "clipboard_text",
+                "data": { "text": text },
+            })
+            .to_string();
+            push_json(webview, &json);
+        }
+        "search_query" => {
+            let query = value
+                .get("query")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let mode_str = value.get("mode").and_then(|v| v.as_str()).unwrap_or("all");
+            let mode = match mode_str {
+                "names" => zgo_search::SearchMode::Names,
+                "contents" => zgo_search::SearchMode::Contents,
+                _ => zgo_search::SearchMode::All,
+            };
+            let category = value
+                .get("category")
+                .and_then(|v| v.as_str())
+                .unwrap_or("all")
+                .to_string();
+            let req = zgo_search::SearchRequest {
+                query,
+                mode,
+                category,
+                limit: 80,
+            };
+            if let Ok(mut se) = shared.search_engine.lock() {
+                let resp = se.search(&req);
+                let json = serde_json::json!({
+                    "type": "search_results",
+                    "data": resp,
+                })
+                .to_string();
+                push_json(webview, &json);
+            }
+        }
+        "search_open_file" => {
+            let path = value.get("path").and_then(|v| v.as_str()).unwrap_or("");
+            let reveal = value
+                .get("reveal_folder")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            if !path.is_empty() {
+                if let Ok(mut se) = shared.search_engine.lock() {
+                    se.record_open(path);
+                }
+                if reveal {
+                    let arg = to_wide_null(&format!("/select,\"{path}\""));
+                    unsafe {
+                        let _ = ShellExecuteW(
+                            None,
+                            w!("open"),
+                            w!("explorer.exe"),
+                            PCWSTR(arg.as_ptr()),
+                            None,
+                            SW_SHOWNORMAL,
+                        );
+                    }
+                } else {
+                    let target = to_wide_null(path);
+                    unsafe {
+                        let _ = ShellExecuteW(
+                            None,
+                            w!("open"),
+                            PCWSTR(target.as_ptr()),
+                            None,
+                            None,
+                            SW_SHOWNORMAL,
+                        );
+                    }
+                }
+            }
+        }
+        "search_reindex" => {
+            spawn_search_reindex(Arc::clone(shared));
+        }
+        "search_update_config" => {
+            if let Some(patch) = value.get("patch") {
+                let mut need_reindex = false;
+                let mut new_hk: Option<String> = None;
+                let status_json = if let Ok(mut se) = shared.search_engine.lock() {
+                    let prev_roots = se.config.roots.clone();
+                    let prev_ic = se.config.index_contents;
+                    let _ = se.config.apply_patch(patch);
+                    let _ = se.config.save();
+                    need_reindex =
+                        se.config.roots != prev_roots || se.config.index_contents != prev_ic;
+                    new_hk = Some(se.config.hotkey.clone());
+                    serde_json::json!({
+                        "type": "search_status",
+                        "data": se.status(shared.search_indexing.load(Ordering::Acquire)),
+                    })
+                    .to_string()
+                } else {
+                    String::new()
+                };
+                if let Some(hk) = new_hk {
+                    shared
+                        .search_hotkey_packed
+                        .store(crate::state::encode_search_hotkey(&hk), Ordering::Release);
+                    if let Ok(mut st) = shared.engine.lock() {
+                        st.config.search_hotkey = hk;
+                        shared.save_config_async(st.config.clone());
+                    }
+                }
+                if !status_json.is_empty() {
+                    push_json(webview, &status_json);
+                }
+                if need_reindex {
+                    spawn_search_reindex(Arc::clone(shared));
+                }
+            }
         }
         "update_config" => {
             let Some(raw_patch) = value.get("patch") else {
@@ -509,7 +728,16 @@ fn handle_ipc_command(
         }
         "check_english_grammar" => {
             let text = value.get("text").and_then(|v| v.as_str()).unwrap_or("");
-            let report = zgo_core::check_english_text(text);
+            let mode = match value.get("engine").and_then(|v| v.as_str()) {
+                Some("harper") => zgo_core::GrammarEngineMode::Harper,
+                Some("basic") => zgo_core::GrammarEngineMode::Basic,
+                _ => shared
+                    .engine
+                    .lock()
+                    .map(|s| s.config.grammar_engine)
+                    .unwrap_or(zgo_core::GrammarEngineMode::Basic),
+            };
+            let report = zgo_core::check_english_text_with_mode(text, mode);
             let json = serde_json::json!({
                 "type": "grammar_result",
                 "data": report,
@@ -781,6 +1009,20 @@ fn create_settings_host(
             true,
             zgo_ui::SETTINGS_HTML,
         ),
+        WindowMode::Translate => (
+            "zGo — Dịch văn bản",
+            LogicalSize::new(820.0, 520.0),
+            LogicalSize::new(560.0, 400.0),
+            true,
+            zgo_ui::TRANSLATE_HTML,
+        ),
+        WindowMode::Search => (
+            "zGo — Tìm kiếm tức thì",
+            LogicalSize::new(780.0, 540.0),
+            LogicalSize::new(580.0, 400.0),
+            true,
+            zgo_ui::SEARCH_HTML,
+        ),
     };
 
     let window = match WindowBuilder::new()
@@ -877,6 +1119,9 @@ fn create_settings_host(
         webview,
         mode: initial_mode,
         shown: false,
+        page_loaded: false,
+        ipc_ready: false,
+        reload_attempted: false,
         fallback_dir: fallback_dir_to_cleanup,
     })
 }
@@ -945,51 +1190,130 @@ pub fn run_main_loop(
                 }
                 WebviewEvent::OpenTranslate => {
                     if let Some(ref mut h) = host {
-                        if h.mode != WindowMode::Advanced {
+                        if h.mode != WindowMode::Translate {
                             apply_window_mode(
                                 &shared_loop,
                                 &h.window,
                                 &h.webview,
                                 h.hwnd,
-                                WindowMode::Advanced,
+                                WindowMode::Translate,
                             );
-                            h.mode = WindowMode::Advanced;
+                            h.mode = WindowMode::Translate;
                             center_on_primary_monitor(h.hwnd);
                         }
                         reveal_host(h, &shared_loop, true);
-                        let _ = h.webview.evaluate_script(
-                            "window.__zgoSelectTab && window.__zgoSelectTab('translate'); setTimeout(function(){var el=document.getElementById('tr-input'); if(el) el.focus();}, 90);",
-                        );
                     } else {
                         let created = catch_unwind(AssertUnwindSafe(|| {
                             create_settings_host(
                                 &shared_loop,
                                 target,
                                 &proxy_loop,
-                                WindowMode::Advanced,
+                                WindowMode::Translate,
                             )
                         }));
                         if let Ok(Some(h)) = created {
-                            let _ = h.webview.evaluate_script(
-                                "setTimeout(function(){ window.__zgoSelectTab && window.__zgoSelectTab('translate'); var el=document.getElementById('tr-input'); if(el) el.focus(); }, 220);",
+                            host = Some(h);
+                        }
+                    }
+                }
+                WebviewEvent::OpenTranslateWithText(text) => {
+                    let payload = serde_json::json!({
+                        "type": "prefill_translate",
+                        "data": { "text": text },
+                    })
+                    .to_string();
+                    if let Some(ref mut h) = host {
+                        if h.mode != WindowMode::Translate {
+                            apply_window_mode(
+                                &shared_loop,
+                                &h.window,
+                                &h.webview,
+                                h.hwnd,
+                                WindowMode::Translate,
                             );
+                            h.mode = WindowMode::Translate;
+                            center_on_primary_monitor(h.hwnd);
+                        }
+                        reveal_host(h, &shared_loop, true);
+                        let script = format!(
+                            "setTimeout(function(){{ window.__zgoReceive && window.__zgoReceive({payload}); }}, 180);"
+                        );
+                        let _ = h.webview.evaluate_script(&script);
+                    } else {
+                        let created = catch_unwind(AssertUnwindSafe(|| {
+                            create_settings_host(
+                                &shared_loop,
+                                target,
+                                &proxy_loop,
+                                WindowMode::Translate,
+                            )
+                        }));
+                        if let Ok(Some(h)) = created {
+                            let script = format!(
+                                "setTimeout(function(){{ window.__zgoReceive && window.__zgoReceive({payload}); }}, 320);"
+                            );
+                            let _ = h.webview.evaluate_script(&script);
+                            host = Some(h);
+                        }
+                    }
+                }
+                WebviewEvent::OpenSearch => {
+                    if let Some(ref mut h) = host {
+                        if h.mode != WindowMode::Search {
+                            apply_window_mode(
+                                &shared_loop,
+                                &h.window,
+                                &h.webview,
+                                h.hwnd,
+                                WindowMode::Search,
+                            );
+                            h.mode = WindowMode::Search;
+                            center_on_primary_monitor(h.hwnd);
+                        }
+                        reveal_host(h, &shared_loop, true);
+                    } else {
+                        let created = catch_unwind(AssertUnwindSafe(|| {
+                            create_settings_host(
+                                &shared_loop,
+                                target,
+                                &proxy_loop,
+                                WindowMode::Search,
+                            )
+                        }));
+                        if let Ok(Some(h)) = created {
                             host = Some(h);
                         }
                     }
                 }
                 WebviewEvent::PageLoaded => {
-                    if let Some(ref mut h) = host
-                        && !h.shown
-                    {
-                        diag::log("webview page load finished; revealing window");
-                        reveal_host(h, &shared_loop, false);
+                    if let Some(ref mut h) = host {
+                        h.page_loaded = true;
+                        if !h.shown {
+                            diag::log("webview page load finished; revealing window");
+                            reveal_host(h, &shared_loop, false);
+                        } else {
+                            sync_webview_bounds(h.hwnd);
+                            push_json(&h.webview, &shared_loop.build_snapshot_json());
+                        }
                     }
                 }
                 WebviewEvent::RevealFallback => {
                     if let Some(ref mut h) = host
                         && !h.shown
                     {
-                        diag::log("reveal fallback timer fired; revealing window");
+                        if !h.page_loaded && !h.ipc_ready && !h.reload_attempted {
+                            h.reload_attempted = true;
+                            diag::log(&format!(
+                                "reveal fallback fired before load (mode={:?}); retrying load_html",
+                                h.mode
+                            ));
+                            let _ = h.webview.load_html(html_for_mode(h.mode));
+                        } else {
+                            diag::log(&format!(
+                                "reveal fallback timer fired; revealing window (page_loaded={} ipc_ready={})",
+                                h.page_loaded, h.ipc_ready
+                            ));
+                        }
                         reveal_host(h, &shared_loop, false);
                     }
                 }
@@ -1006,6 +1330,9 @@ pub fn run_main_loop(
                             .ok()
                             .and_then(|v| v.get("cmd").and_then(|c| c.as_str()).map(|s| s == "ready"))
                             .unwrap_or(false);
+                        if is_ready {
+                            h.ipc_ready = true;
+                        }
                         match handle_ipc_command(&shared_loop, &h.webview, h.hwnd, &raw) {
                             IpcOutcome::Continue => {
                                 if is_ready && !h.shown {
@@ -1014,9 +1341,13 @@ pub fn run_main_loop(
                                 }
                             }
                             IpcOutcome::SwitchMode(mode) => {
+                                h.page_loaded = false;
+                                h.ipc_ready = false;
+                                h.reload_attempted = false;
                                 apply_window_mode(&shared_loop, &h.window, &h.webview, h.hwnd, mode);
                                 h.mode = mode;
                                 center_on_primary_monitor(h.hwnd);
+                                sync_webview_bounds(h.hwnd);
                                 push_json(&h.webview, &shared_loop.build_snapshot_json());
                             }
                             IpcOutcome::CloseWindow => {
@@ -1044,4 +1375,51 @@ pub fn run_main_loop(
     shared.settings_open.store(false, Ordering::Release);
     drop(proxy);
     diag::log("main loop exited cleanly");
+}
+
+pub fn spawn_search_reindex(shared: Arc<SharedApp>) {
+    if shared
+        .search_indexing
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return;
+    }
+    let notify_status = |s: &SharedApp, indexing: bool| {
+        if s.settings_open.load(Ordering::Acquire)
+            && s.window_mode.load(Ordering::Acquire) == WindowMode::Search as u8
+            && let Ok(se) = s.search_engine.lock()
+        {
+            let json = serde_json::json!({
+                "type": "search_status",
+                "data": se.status(indexing),
+            })
+            .to_string();
+            s.send_webview_event(WebviewEvent::PushJson(json));
+        }
+    };
+    notify_status(&shared, true);
+    let _ = thread::Builder::new()
+        .name("zgo-search-idx".to_string())
+        .spawn(move || {
+            let (cfg, usage_path) = match shared.search_engine.lock() {
+                Ok(se) => (se.config.clone(), zgo_search::UsageTracker::default_path()),
+                Err(_) => {
+                    shared.search_indexing.store(false, Ordering::Release);
+                    return;
+                }
+            };
+            let mut temp = zgo_search::SearchEngine::with_config(cfg);
+            let (total, contents, ms) = temp.rebuild_index();
+            let _ = usage_path;
+            if let Ok(mut se) = shared.search_engine.lock() {
+                se.table = temp.table;
+                se.last_scan_ms = ms;
+            }
+            diag::log(&format!(
+                "search index built: entries={total} contents={contents} elapsed_ms={ms}"
+            ));
+            shared.search_indexing.store(false, Ordering::Release);
+            notify_status(&shared, false);
+        });
 }

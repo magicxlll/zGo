@@ -12,12 +12,12 @@ use windows::{
         Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::Gdi::{
             BeginPaint, CLIP_DEFAULT_PRECIS, ClientToScreen, CreateFontW, CreatePen,
-            CreateRoundRectRgn, CreateSolidBrush, DEFAULT_CHARSET, DEFAULT_PITCH, DEFAULT_QUALITY,
-            DRAW_TEXT_FORMAT, DT_CENTER, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER,
-            DeleteObject, DrawTextW, EndPaint, FW_MEDIUM, FW_NORMAL, FillRect, GetMonitorInfoW,
-            GetTextExtentPoint32W, HDC, InvalidateRect, MONITOR_DEFAULTTONEAREST, MONITORINFO,
-            MonitorFromPoint, OUT_DEFAULT_PRECIS, PAINTSTRUCT, PS_SOLID, RoundRect, SelectObject,
-            SetBkMode, SetTextColor, SetWindowRgn, TRANSPARENT,
+            CreateRoundRectRgn, CreateSolidBrush, DEFAULT_CHARSET, DEFAULT_PITCH, DRAW_TEXT_FORMAT,
+            DT_CENTER, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DeleteObject, DrawTextW,
+            EndPaint, FW_MEDIUM, FW_NORMAL, FillRect, GetMonitorInfoW, GetTextExtentPoint32W, HDC,
+            InvalidateRect, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
+            OUT_DEFAULT_PRECIS, PAINTSTRUCT, PS_SOLID, RoundRect, SelectObject, SetBkMode,
+            SetTextColor, SetWindowRgn, TRANSPARENT,
         },
         System::LibraryLoader::GetModuleHandleW,
         UI::{
@@ -42,7 +42,10 @@ const GHOST_CLASS_NAME: &str = "zGo_GhostOverlay";
 const WM_APP_GHOST_WAKE: u32 = WM_APP + 40;
 const WM_APP_GHOST_QUIT: u32 = WM_APP + 41;
 const TIMER_GHOST_DEBOUNCE: usize = 1;
-const GHOST_PAUSE_MS: u32 = 420;
+const TIMER_GHOST_FADE: usize = 2;
+const GHOST_PAUSE_MS: u32 = 65;
+const GHOST_FADE_TICK_MS: u32 = 16;
+const GHOST_FADE_STEPS: [u8; 4] = [58, 120, 174, 212];
 
 #[derive(Debug, Clone)]
 pub enum GhostMsg {
@@ -55,6 +58,7 @@ struct GhostRenderState {
     dark: bool,
     dpi: u32,
     visible: bool,
+    fade_step: u8,
     pending: Option<(String, bool)>,
     rx: Option<Receiver<GhostMsg>>,
 }
@@ -69,6 +73,7 @@ thread_local! {
             dark: false,
             dpi: 96,
             visible: false,
+            fade_step: 0,
             pending: None,
             rx: None,
         })
@@ -182,7 +187,8 @@ fn query_caret_rect() -> Option<(RECT, u32)> {
 }
 
 fn create_ui_font(height_px: i32, weight: i32) -> windows::Win32::Graphics::Gdi::HFONT {
-    let face = to_wide_null("Segoe UI");
+    // Use Segoe UI Variable Text with ClearType quality (5) for crisp translucent text.
+    let face = to_wide_null("Segoe UI Variable Text");
     unsafe {
         CreateFontW(
             -height_px,
@@ -196,7 +202,7 @@ fn create_ui_font(height_px: i32, weight: i32) -> windows::Win32::Graphics::Gdi:
             DEFAULT_CHARSET.0 as u32,
             OUT_DEFAULT_PRECIS.0 as u32,
             CLIP_DEFAULT_PRECIS.0 as u32,
-            DEFAULT_QUALITY.0 as u32,
+            5, // CLEARTYPE_QUALITY
             (DEFAULT_PITCH.0) as u32,
             PCWSTR(face.as_ptr()),
         )
@@ -250,12 +256,12 @@ fn measure_overlay_size(hwnd: HWND, text: &str, dpi: u32) -> (i32, i32) {
         let _ = windows::Win32::Graphics::Gdi::ReleaseDC(hwnd, hdc);
     }
 
-    let pad_x = scale_px(8, dpi);
-    let gap = scale_px(6, dpi);
-    let pill_pad_x = scale_px(5, dpi);
+    let pad_x = scale_px(6, dpi);
+    let gap = scale_px(5, dpi);
+    let pill_pad_x = scale_px(4, dpi);
     let w = (pad_x * 2 + main_sz.cx + gap + pill_sz.cx + pill_pad_x * 2)
-        .clamp(scale_px(56, dpi), scale_px(360, dpi));
-    let h = main_sz.cy.max(scale_px(16, dpi)) + scale_px(8, dpi);
+        .clamp(scale_px(52, dpi), scale_px(380, dpi));
+    let h = main_sz.cy.max(scale_px(15, dpi)) + scale_px(6, dpi);
     (w, h)
 }
 
@@ -277,9 +283,12 @@ fn clamp_to_monitor(x: i32, y: i32, w: i32, h: i32) -> (i32, i32) {
 
 fn hide_overlay_window(hwnd: HWND) {
     RENDER_STATE.with(|cell| {
-        cell.borrow_mut().visible = false;
+        let mut st = cell.borrow_mut();
+        st.visible = false;
+        st.fade_step = 0;
     });
     unsafe {
+        let _ = windows::Win32::UI::WindowsAndMessaging::KillTimer(hwnd, TIMER_GHOST_FADE);
         let _ = ShowWindow(hwnd, SW_HIDE);
     }
 }
@@ -292,20 +301,34 @@ fn show_overlay_window(hwnd: HWND, text: String, dark: bool) {
 
     let (w, h) = measure_overlay_size(hwnd, &text, dpi);
     let caret_h = (caret.bottom - caret.top).max(scale_px(14, dpi));
-    let raw_x = caret.right + scale_px(6, dpi);
+    let raw_x = caret.right + scale_px(2, dpi);
     let raw_y = caret.top + (caret_h - h) / 2;
     let (x, y) = clamp_to_monitor(raw_x, raw_y, w, h);
 
-    RENDER_STATE.with(|cell| {
+    let was_visible = RENDER_STATE.with(|cell| {
         let mut st = cell.borrow_mut();
+        let prev = st.visible;
         st.text = text;
         st.dark = dark;
         st.dpi = dpi;
         st.visible = true;
+        if !prev {
+            st.fade_step = 0;
+        }
+        prev
     });
 
-    let radius = scale_px(10, dpi);
+    let radius = scale_px(8, dpi);
     unsafe {
+        if !was_visible {
+            let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), GHOST_FADE_STEPS[0], LWA_ALPHA);
+            let _ = windows::Win32::UI::WindowsAndMessaging::SetTimer(
+                hwnd,
+                TIMER_GHOST_FADE,
+                GHOST_FADE_TICK_MS,
+                None,
+            );
+        }
         let rgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, radius, radius);
         let _ = SetWindowRgn(hwnd, rgn, false);
         let _ = SetWindowPos(
@@ -348,20 +371,20 @@ fn paint_overlay(hwnd: HWND) {
 
     let (bg_col, border_col, text_col, pill_bg_col, pill_border_col, pill_text_col) = if dark {
         (
-            rgb(0x1A, 0x1A, 0x17),
-            rgb(0x2E, 0x2E, 0x29),
-            rgb(0xE8, 0xE6, 0xDF),
-            rgb(0x2A, 0x2A, 0x25),
-            rgb(0x3A, 0x3A, 0x33),
-            rgb(0xA8, 0xA4, 0x9B),
+            rgb(0x18, 0x18, 0x15),
+            rgb(0x32, 0x32, 0x2C),
+            rgb(0x9C, 0x99, 0x90),
+            rgb(0x23, 0x23, 0x1F),
+            rgb(0x3E, 0x3E, 0x37),
+            rgb(0x8C, 0x8A, 0x81),
         )
     } else {
         (
-            rgb(0xFF, 0xFF, 0xFF),
-            rgb(0xE4, 0xE2, 0xDA),
-            rgb(0x4A, 0x49, 0x45),
-            rgb(0xF2, 0xF0, 0xEA),
-            rgb(0xDF, 0xDC, 0xD3),
+            rgb(0xFC, 0xFB, 0xF8),
+            rgb(0xE0, 0xDE, 0xD5),
+            rgb(0x78, 0x76, 0x6F),
+            rgb(0xEF, 0xED, 0xE8),
+            rgb(0xD6, 0xD3, 0xC8),
             rgb(0x6E, 0x6C, 0x65),
         )
     };
@@ -530,6 +553,38 @@ extern "system" fn ghost_wnd_proc(
                 if let Some((text, dark)) = pending {
                     show_overlay_window(hwnd, text, dark);
                 }
+            } else if w_param.0 == TIMER_GHOST_FADE {
+                let next_alpha = RENDER_STATE.with(|cell| {
+                    let mut st = cell.borrow_mut();
+                    if !st.visible {
+                        return None;
+                    }
+                    let next = (st.fade_step as usize) + 1;
+                    if next < GHOST_FADE_STEPS.len() {
+                        st.fade_step = next as u8;
+                        Some((GHOST_FADE_STEPS[next], next + 1 == GHOST_FADE_STEPS.len()))
+                    } else {
+                        None
+                    }
+                });
+                if let Some((alpha, done)) = next_alpha {
+                    unsafe {
+                        let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), alpha, LWA_ALPHA);
+                        if done {
+                            let _ = windows::Win32::UI::WindowsAndMessaging::KillTimer(
+                                hwnd,
+                                TIMER_GHOST_FADE,
+                            );
+                        }
+                    }
+                } else {
+                    unsafe {
+                        let _ = windows::Win32::UI::WindowsAndMessaging::KillTimer(
+                            hwnd,
+                            TIMER_GHOST_FADE,
+                        );
+                    }
+                }
             }
             Some(LRESULT(0))
         }
@@ -601,7 +656,7 @@ pub fn run_ghost_loop(rx: Receiver<GhostMsg>) {
     };
 
     unsafe {
-        let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 238, LWA_ALPHA);
+        let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), GHOST_FADE_STEPS[0], LWA_ALPHA);
     }
 
     RENDER_STATE.with(|cell| {

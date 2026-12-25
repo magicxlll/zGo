@@ -16,9 +16,10 @@ use windows::{
     core::PCWSTR,
 };
 use zgo_core::{
-    AppConfig, AppProfile, GhostSuggestion, HabitStore, InputMethod, ThemeMode, ToggleHotkey,
-    TypingSession,
+    AppConfig, AppProfile, GhostSuggestion, GrammarEngineMode, HabitStore, InputMethod, ThemeMode,
+    ToggleHotkey, TypingSession,
 };
+use zgo_search::SearchEngine;
 use zgo_translate::{TranslateConfig, TranslateEngine};
 use zgo_ui::{
     HostStatus, MacroEntry as UiMacroEntry, OtaSnapshot, ThemeMode as UiThemeMode,
@@ -51,6 +52,7 @@ pub const WM_APP_TRANSLATE_SELECTION: u32 = WM_APP + 9;
 pub const WM_APP_OCR_TRANSLATE: u32 = WM_APP + 10;
 pub const WM_APP_SYNC_CLIPBOARD_LISTENER: u32 = WM_APP + 11;
 pub const WM_APP_OPEN_TRANSLATE: u32 = WM_APP + 12;
+pub const WM_APP_OPEN_SEARCH: u32 = WM_APP + 13;
 
 /// Distinct non-zero reply returned by `WM_APP_PING` so newer builds can identify
 /// and take over from older or wedged instances that return `0` via `DefWindowProcW`.
@@ -64,6 +66,8 @@ pub const WM_THREAD_QUIT: u32 = WM_USER + 2;
 pub enum WindowMode {
     Compact = 0,
     Advanced = 1,
+    Translate = 2,
+    Search = 3,
 }
 
 #[derive(Debug, Clone)]
@@ -87,6 +91,7 @@ pub enum SendJob {
 #[derive(Debug, Clone)]
 pub enum HabitMsg {
     LearnLine(String),
+    LearnWordPair { prev: Option<String>, word: String },
     Save,
 }
 
@@ -108,6 +113,8 @@ pub struct EngineState {
 pub enum WebviewEvent {
     Open(WindowMode),
     OpenTranslate,
+    OpenTranslateWithText(String),
+    OpenSearch,
     PageLoaded,
     RevealFallback,
     PushJson(String),
@@ -132,6 +139,8 @@ pub struct SharedApp {
     pub translate_engine: Mutex<TranslateEngine>,
     /// DPAPI-encrypted local API key vault.
     pub secrets: Mutex<SecretVault>,
+    /// Local instant file & document-content search engine.
+    pub search_engine: Arc<Mutex<SearchEngine>>,
     /// Suppresses auto-clipboard triggers while zGo itself writes clipboard.
     pub clipboard_ignore_until_ms: Arc<AtomicU64>,
 
@@ -162,6 +171,8 @@ pub struct SharedApp {
     pub tr_hotkey_selection: AtomicU32,
     pub tr_hotkey_ocr: AtomicU32,
     pub tr_hotkey_panel: AtomicU32,
+    pub search_hotkey_packed: AtomicU32,
+    pub search_indexing: AtomicBool,
 
     pub ota_busy: AtomicBool,
     pub app_quitting: AtomicBool,
@@ -183,6 +194,7 @@ impl SharedApp {
         habits: HabitStore,
         translate_config: TranslateConfig,
         secrets: SecretVault,
+        search_engine: Arc<Mutex<SearchEngine>>,
         sender_tx: SyncSender<SendJob>,
         config_save_tx: SyncSender<AppConfig>,
         habits_save_tx: SyncSender<HabitMsg>,
@@ -194,6 +206,7 @@ impl SharedApp {
         let tr_hk_sel = encode_translate_hotkey(&translate_config.hotkey_selection);
         let tr_hk_ocr = encode_translate_hotkey(&translate_config.hotkey_ocr);
         let tr_hk_panel = encode_translate_hotkey(&translate_config.hotkey_quick_panel);
+        let search_hk = encode_search_hotkey(&config.search_hotkey);
         let ota_initial = OtaSnapshot {
             current_version: env!("CARGO_PKG_VERSION").to_string(),
             ..OtaSnapshot::default()
@@ -212,6 +225,7 @@ impl SharedApp {
             translate_config: Mutex::new(translate_config),
             translate_engine: Mutex::new(TranslateEngine::new()),
             secrets: Mutex::new(secrets),
+            search_engine,
             clipboard_ignore_until_ms,
             sender_tx,
             config_save_tx,
@@ -237,6 +251,8 @@ impl SharedApp {
             tr_hotkey_selection: AtomicU32::new(tr_hk_sel),
             tr_hotkey_ocr: AtomicU32::new(tr_hk_ocr),
             tr_hotkey_panel: AtomicU32::new(tr_hk_panel),
+            search_hotkey_packed: AtomicU32::new(search_hk),
+            search_indexing: AtomicBool::new(false),
             ota_busy: AtomicBool::new(false),
             app_quitting: AtomicBool::new(false),
             hook_active: AtomicBool::new(false),
@@ -272,6 +288,10 @@ impl SharedApp {
             .store(config.cad_smart_mode, Ordering::Release);
         self.english_autocorrect
             .store(config.english_autocorrect, Ordering::Release);
+        self.search_hotkey_packed.store(
+            encode_search_hotkey(&config.search_hotkey),
+            Ordering::Release,
+        );
         self.terminal_pace_ms
             .store(config.terminal_pace_ms, Ordering::Release);
         self.ghost_enabled
@@ -384,6 +404,14 @@ impl SharedApp {
     pub fn queue_learn_line(&self, line: String) {
         if !line.trim().is_empty() {
             let _ = self.habits_save_tx.try_send(HabitMsg::LearnLine(line));
+        }
+    }
+
+    pub fn queue_learn_word_pair(&self, prev: Option<String>, word: String) {
+        if !word.trim().is_empty() {
+            let _ = self
+                .habits_save_tx
+                .try_send(HabitMsg::LearnWordPair { prev, word });
         }
     }
 
@@ -553,6 +581,12 @@ impl SharedApp {
             learned_words,
             vn_word_overrides: config.vn_word_overrides,
             english_autocorrect: config.english_autocorrect,
+            grammar_engine: match config.grammar_engine {
+                GrammarEngineMode::Basic => "basic",
+                GrammarEngineMode::Harper => "harper",
+            }
+            .to_string(),
+            search_hotkey: config.search_hotkey,
             browser_apps: config.browser_apps,
             cad_auto_clipboard: config.cad_auto_clipboard,
             cad_smart_mode: config.cad_smart_mode,
@@ -674,6 +708,17 @@ pub fn encode_translate_hotkey(slug: &str) -> u32 {
         "alt_d" => (0b100u32 << 16) | (b'D' as u32),
         "alt_o" => (0b100u32 << 16) | (b'O' as u32),
         "alt_q" => (0b100u32 << 16) | (b'Q' as u32),
+        _ => 0,
+    }
+}
+
+/// Encodes a search hotkey preset slug into a packed `u32` (`(mods << 16) | vk`).
+pub fn encode_search_hotkey(slug: &str) -> u32 {
+    match slug.trim().to_ascii_lowercase().as_str() {
+        "alt_shift_space" => (0b110u32 << 16) | 0x20, // VK_SPACE
+        "ctrl_alt_space" => (0b101u32 << 16) | 0x20,
+        "alt_space" => (0b100u32 << 16) | 0x20,
+        "ctrl_shift_f" => (0b011u32 << 16) | (b'F' as u32),
         _ => 0,
     }
 }

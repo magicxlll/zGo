@@ -1,0 +1,829 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>zGo — Tìm kiếm tức thì</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg-canvas: #F7F6F3;
+      --bg-surface: #FFFFFF;
+      --bg-subtle: #EFEDE8;
+      --ink-primary: #161614;
+      --ink-muted: #5F5E58;
+      --border-hairline: #E4E2DA;
+      --border-strong: #CECBC0;
+      --accent: #1B6B5A;
+      --accent-hover: #155648;
+      --accent-soft: #E5F2EE;
+      --accent-ink: #FFFFFF;
+      --danger: #B8322E;
+      --danger-soft: #FBECEB;
+      --warning: #8F5B00;
+      --warning-soft: #FBF3DC;
+      --focus-ring: #1B6B5A;
+
+      --font-display: 'Iowan Old Style', 'Palatino Linotype', 'Georgia', serif;
+      --font-ui: 'Segoe UI Variable Text', 'SF Pro Text', 'Helvetica Neue', system-ui, sans-serif;
+      --font-mono: 'Cascadia Mono', 'SF Mono', 'JetBrains Mono', ui-monospace, monospace;
+      --radius-sm: 8px;
+      --radius-md: 12px;
+      --radius-pill: 999px;
+      --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        color-scheme: dark;
+        --bg-canvas: #121210;
+        --bg-surface: #1A1A17;
+        --bg-subtle: #23231F;
+        --ink-primary: #F2F1EC;
+        --ink-muted: #A3A198;
+        --border-hairline: #2E2E29;
+        --border-strong: #42423B;
+        --accent: #45B59B;
+        --accent-hover: #58C6AC;
+        --accent-soft: #17302A;
+        --accent-ink: #0D1412;
+        --danger: #E86A66;
+        --danger-soft: #351B1A;
+        --warning: #E5B454;
+        --warning-soft: #332711;
+        --focus-ring: #58C6AC;
+      }
+    }
+
+    :root[data-theme="dark"] {
+      color-scheme: dark;
+      --bg-canvas: #121210;
+      --bg-surface: #1A1A17;
+      --bg-subtle: #23231F;
+      --ink-primary: #F2F1EC;
+      --ink-muted: #A3A198;
+      --border-hairline: #2E2E29;
+      --border-strong: #42423B;
+      --accent: #45B59B;
+      --accent-hover: #58C6AC;
+      --accent-soft: #17302A;
+      --accent-ink: #0D1412;
+      --danger: #E86A66;
+      --danger-soft: #351B1A;
+      --warning: #E5B454;
+      --warning-soft: #332711;
+      --focus-ring: #58C6AC;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: var(--bg-canvas);
+      color: var(--ink-primary);
+      font-family: var(--font-ui);
+      font-size: 13.5px;
+      line-height: 1.45;
+      overflow-x: clip;
+      -webkit-font-smoothing: antialiased;
+    }
+    :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+    [hidden] { display: none !important; }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
+    }
+
+    .shell {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      min-height: 400px;
+      padding: 12px 14px 10px;
+      gap: 9px;
+    }
+
+    /* Hero Precision Search Lens */
+    .lens-bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 12px;
+      border-radius: var(--radius-md);
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      flex: 0 0 auto;
+      transition: border-color 140ms var(--ease-out), box-shadow 140ms var(--ease-out);
+    }
+    .lens-bar:focus-within {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-soft);
+    }
+    .lens-input {
+      flex: 1 1 auto;
+      min-width: 0;
+      border: 0;
+      background: transparent;
+      color: var(--ink-primary);
+      font-family: var(--font-ui);
+      font-size: 16px;
+      font-weight: 500;
+      outline: none;
+    }
+    .lens-input::placeholder { color: var(--ink-muted); font-weight: 400; }
+
+    .seg {
+      display: inline-flex;
+      padding: 2px;
+      border-radius: 7px;
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-subtle);
+      flex: 0 0 auto;
+    }
+    .seg button {
+      border: 0;
+      background: transparent;
+      color: var(--ink-muted);
+      font: inherit;
+      font-size: 11.5px;
+      font-weight: 500;
+      padding: 3px 8px;
+      border-radius: 5px;
+      cursor: pointer;
+    }
+    .seg button[aria-pressed="true"] {
+      background: var(--bg-surface);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .stat-num {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-muted);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    /* Filter Chips & Fuzzy Banner */
+    .filter-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      overflow-x: auto;
+      flex: 0 0 auto;
+      padding-bottom: 1px;
+    }
+    .cat-chip {
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-surface);
+      color: var(--ink-muted);
+      font: inherit;
+      font-size: 11.5px;
+      font-weight: 500;
+      padding: 3px 9px;
+      border-radius: var(--radius-pill);
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .cat-chip:hover { border-color: var(--border-strong); color: var(--ink-primary); }
+    .cat-chip[aria-pressed="true"] {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .typo-bar {
+      padding: 5px 10px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--warning);
+      background: var(--warning-soft);
+      color: var(--warning);
+      font-size: 12px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex: 0 0 auto;
+    }
+    .typo-bar button {
+      border: 0;
+      background: transparent;
+      color: var(--warning);
+      font: inherit;
+      font-weight: 700;
+      text-decoration: underline;
+      cursor: pointer;
+    }
+
+    /* Split 58/42 Results + Preview Body */
+    .body-split {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 58% 42%;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-surface);
+      overflow: hidden;
+    }
+    .results-col {
+      overflow-y: auto;
+      border-right: 1px solid var(--border-hairline);
+      padding: 4px;
+    }
+    .result-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 9px;
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid transparent;
+      border-radius: var(--radius-sm);
+      background: transparent;
+      color: inherit;
+      text-align: left;
+      cursor: pointer;
+    }
+    .result-row:hover { background: var(--bg-subtle); }
+    .result-row.is-selected {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+    }
+    .row-icon {
+      width: 28px;
+      height: 28px;
+      border-radius: 6px;
+      background: var(--bg-subtle);
+      color: var(--ink-muted);
+      display: grid;
+      place-items: center;
+      flex: 0 0 28px;
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      font-weight: 700;
+      margin-top: 1px;
+    }
+    .result-row.is-selected .row-icon {
+      background: var(--accent);
+      color: var(--accent-ink);
+    }
+    .row-main {
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+    .row-name {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .row-path {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .row-meta {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 3px;
+      flex: 0 0 auto;
+    }
+    .match-badge {
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      font-weight: 600;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: var(--bg-subtle);
+      color: var(--ink-muted);
+    }
+    .match-badge.is-content {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+    mark.hl {
+      background: var(--accent-soft);
+      color: var(--accent);
+      padding: 0 2px;
+      border-radius: 3px;
+      font-weight: 600;
+    }
+
+    .empty-state {
+      padding: 36px 20px;
+      text-align: center;
+      color: var(--ink-muted);
+      font-size: 13px;
+    }
+
+    /* Preview Pane */
+    .preview-col {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      background: var(--bg-canvas);
+      padding: 14px;
+      gap: 10px;
+    }
+    .prev-title {
+      font-family: var(--font-display);
+      font-size: 17px;
+      font-weight: 600;
+      margin: 0;
+      overflow-wrap: break-word;
+    }
+    .prev-path {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-muted);
+      word-break: break-all;
+    }
+    .prev-snippet {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      font-size: 12.5px;
+      line-height: 1.55;
+      color: var(--ink-primary);
+      white-space: pre-wrap;
+      overflow-wrap: break-word;
+    }
+    .prev-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      flex: 0 0 auto;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      height: 29px;
+      padding: 0 10px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-surface);
+      color: var(--ink-primary);
+      font: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .btn:hover:not(:disabled) { background: var(--bg-subtle); border-color: var(--border-strong); }
+    .btn-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+    .btn-primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    /* Drawer for Folders & Index Settings */
+    .settings-drawer {
+      padding: 10px 12px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-surface);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      flex: 0 0 auto;
+    }
+    .roots-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+    .root-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-hairline);
+      font-family: var(--font-mono);
+      font-size: 11px;
+    }
+    .root-chip button {
+      border: 0;
+      background: transparent;
+      color: var(--ink-muted);
+      cursor: pointer;
+      padding: 0 2px;
+      font-size: 13px;
+    }
+
+    .footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex: 0 0 auto;
+    }
+    .kbd-hint {
+      font-size: 11px;
+      color: var(--ink-muted);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    kbd {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      padding: 1px 4px;
+      border-radius: 4px;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-hairline);
+      border-bottom: 2px solid var(--border-strong);
+      color: var(--ink-primary);
+    }
+
+    .scroll-area { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+    .scroll-area:hover, .scroll-area.is-scrolling { scrollbar-color: var(--border-strong) transparent; }
+    .scroll-area::-webkit-scrollbar { width: 6px; height: 6px; }
+    .scroll-area::-webkit-scrollbar-thumb { background: transparent; border-radius: 99px; }
+    .scroll-area:hover::-webkit-scrollbar-thumb, .scroll-area.is-scrolling::-webkit-scrollbar-thumb { background: var(--border-strong); }
+
+    @media (max-width: 640px) {
+      .body-split { grid-template-columns: 1fr; }
+      .preview-col { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <div class="lens-bar">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" style="color:var(--accent);flex:0 0 16px;" aria-hidden="true"><circle cx="7" cy="7" r="4.8"/><path d="M10.7 10.7 14 14"/></svg>
+      <input id="q-input" class="lens-input" type="text" placeholder="Tìm tên tệp hoặc nội dung (vd: bao cao ext:pdf -draft)..." autocomplete="off" spellcheck="false">
+      <div class="seg" role="group" aria-label="Chế độ tìm kiếm">
+        <button type="button" data-mode="all" aria-pressed="true">Tất cả</button>
+        <button type="button" data-mode="names" aria-pressed="false">Tên tệp</button>
+        <button type="button" data-mode="contents" aria-pressed="false">Nội dung</button>
+      </div>
+      <span class="stat-num" id="q-stats">0 mục</span>
+    </div>
+
+    <div class="filter-row scroll-area" role="group" aria-label="Lọc loại tệp">
+      <button type="button" class="cat-chip" data-cat="all" aria-pressed="true">Tất cả</button>
+      <button type="button" class="cat-chip" data-cat="folder" aria-pressed="false">Thư mục</button>
+      <button type="button" class="cat-chip" data-cat="document" aria-pressed="false">Tài liệu</button>
+      <button type="button" class="cat-chip" data-cat="pdf" aria-pressed="false">PDF</button>
+      <button type="button" class="cat-chip" data-cat="spreadsheet" aria-pressed="false">Bảng tính</button>
+      <button type="button" class="cat-chip" data-cat="code" aria-pressed="false">Mã nguồn</button>
+      <button type="button" class="cat-chip" data-cat="text" aria-pressed="false">Văn bản</button>
+      <button type="button" class="cat-chip" data-cat="image" aria-pressed="false">Hình ảnh</button>
+      <button type="button" class="cat-chip" data-cat="audio" aria-pressed="false">Âm thanh</button>
+      <button type="button" class="cat-chip" data-cat="video" aria-pressed="false">Video</button>
+      <button type="button" class="cat-chip" data-cat="archive" aria-pressed="false">Tệp nén</button>
+    </div>
+
+    <div class="typo-bar" id="typo-bar" hidden>
+      <span>Không tìm thấy. Ý bạn là</span>
+      <button type="button" id="btn-typo-fix">—</button>
+      <span>?</span>
+    </div>
+
+    <div class="body-split">
+      <div class="results-col scroll-area" id="results-list" role="listbox" aria-label="Kết quả tìm kiếm">
+        <div class="empty-state">Đang nạp chỉ mục...</div>
+      </div>
+
+      <aside class="preview-col" aria-label="Xem trước">
+        <h2 class="prev-title" id="prev-name">Chọn một mục để xem trước</h2>
+        <div class="prev-path" id="prev-path">—</div>
+        <div class="stat-num" id="prev-meta">—</div>
+        <div class="prev-snippet scroll-area" id="prev-snippet">Hỗ trợ lọc nhanh: ext:pdf;docx, type:code, size:&gt;1mb, modified:7d, "cụm chính xác", -loại_trừ.</div>
+        <div class="prev-actions">
+          <button type="button" class="btn btn-primary" id="btn-open-file" disabled>Mở tệp</button>
+          <button type="button" class="btn" id="btn-reveal" disabled>Mở thư mục</button>
+          <button type="button" class="btn" id="btn-copy-path" disabled>Chép đường dẫn</button>
+          <button type="button" class="btn" id="btn-translate-snip" disabled>Dịch đoạn trích</button>
+        </div>
+      </aside>
+    </div>
+
+    <section class="settings-drawer" id="drawer" hidden>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+        <span style="font-size:12px;font-weight:600;">Thư mục lập chỉ mục &amp; Phím tắt</span>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <label style="font-size:11.5px;color:var(--ink-muted);display:flex;align-items:center;gap:4px;">
+            <input type="checkbox" id="chk-index-content" checked> Đọc nội dung
+          </label>
+          <select id="sel-hotkey" class="btn" style="height:26px;padding:0 6px;font-size:11.5px;" aria-label="Phím tắt Tìm kiếm">
+            <option value="alt_shift_space">Alt + Shift + Space</option>
+            <option value="ctrl_shift_f">Ctrl + Shift + F</option>
+            <option value="ctrl_alt_space">Ctrl + Alt + Space</option>
+            <option value="alt_space">Alt + Space</option>
+            <option value="none">Tắt</option>
+          </select>
+        </div>
+      </div>
+      <div class="roots-list" id="roots-list"></div>
+      <form id="root-form" style="display:flex;gap:6px;">
+        <input id="root-input" class="btn" style="flex:1;justify-content:flex-start;text-align:left;cursor:text;font-family:var(--font-mono);" placeholder="Thêm đường dẫn thư mục (vd: D:\TaiLieu)..." autocomplete="off">
+        <button type="submit" class="btn btn-primary">Thêm</button>
+      </form>
+    </section>
+
+    <footer class="footer">
+      <div class="kbd-hint">
+        <span id="idx-status" class="stat-num">0 tệp</span>
+        <span>·</span>
+        <kbd>↑↓</kbd><span>chọn</span>
+        <kbd>Enter</kbd><span>mở</span>
+        <kbd>Ctrl+Enter</kbd><span>thư mục</span>
+        <kbd>Esc</kbd><span>đóng</span>
+      </div>
+      <div style="display:flex;gap:6px;">
+        <button type="button" class="btn" id="btn-reindex">Quét lại</button>
+        <button type="button" class="btn" id="btn-drawer">Thư mục</button>
+        <button type="button" class="btn" id="btn-open-translate">Dịch</button>
+        <button type="button" class="btn" id="btn-open-settings">Cài đặt</button>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      let mode = "all";
+      let category = "all";
+      let hits = [];
+      let selectedIdx = -1;
+      let status = { indexing: false, total_entries: 0, indexed_contents: 0, roots: [], index_contents: true, hotkey: "alt_shift_space" };
+      let queryTimer = 0;
+
+      const $ = (id) => document.getElementById(id);
+
+      function post(msg) {
+        if (window.ipc && typeof window.ipc.postMessage === "function") {
+          window.ipc.postMessage(JSON.stringify(msg));
+        } else if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.zgo && typeof window.webkit.messageHandlers.zgo.postMessage === "function") {
+          window.webkit.messageHandlers.zgo.postMessage(msg);
+        }
+      }
+      window.__zgoPost = post;
+
+      function applyTheme(theme) {
+        if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+        else document.documentElement.removeAttribute("data-theme");
+      }
+
+      function esc(s) {
+        return String(s || "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c]));
+      }
+
+      function highlightText(text, query) {
+        const clean = esc(text);
+        const terms = (query || "").split(/\s+/).filter((t) => t.length >= 2 && !t.includes(":") && !t.startsWith("-") && !t.startsWith("!"));
+        if (terms.length === 0) return clean;
+        const pattern = terms.slice(0, 4).map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+        try {
+          return clean.replace(new RegExp(`(${pattern})`, "gi"), '<mark class="hl">$1</mark>');
+        } catch {
+          return clean;
+        }
+      }
+
+      function iconBadge(cat) {
+        const map = { folder: "DIR", pdf: "PDF", document: "DOC", spreadsheet: "XLS", presentation: "PPT", code: "</>", text: "TXT", image: "IMG", audio: "AUD", video: "VID", archive: "ZIP", ebook: "BK", executable: "APP" };
+        return map[cat] || "FILE";
+      }
+
+      function renderResults(query) {
+        const list = $("results-list");
+        list.textContent = "";
+        if (!hits.length) {
+          const empty = document.createElement("div");
+          empty.className = "empty-state";
+          empty.textContent = status.total_entries === 0
+            ? "Chưa có dữ liệu chỉ mục. Nhấn Quét lại hoặc thêm thư mục."
+            : "Không có kết quả phù hợp.";
+          list.appendChild(empty);
+          updatePreview();
+          return;
+        }
+        hits.forEach((h, idx) => {
+          const row = document.createElement("button");
+          row.type = "button";
+          row.className = "result-row" + (idx === selectedIdx ? " is-selected" : "");
+          row.setAttribute("role", "option");
+          row.setAttribute("aria-selected", String(idx === selectedIdx));
+          row.innerHTML =
+            `<div class="row-icon">${iconBadge(h.category)}</div>` +
+            `<div class="row-main">` +
+            `<div class="row-name">${highlightText(h.name, query)}</div>` +
+            `<div class="row-path">${esc(h.parent)}</div>` +
+            `</div>` +
+            `<div class="row-meta">` +
+            `<span class="stat-num">${esc(h.size_display)}</span>` +
+            `<span class="match-badge${h.matched_content ? " is-content" : ""}">${h.matched_content ? "Nội dung" : "Tên"}</span>` +
+            `</div>`;
+          row.addEventListener("click", () => {
+            selectedIdx = idx;
+            updateSelectionHighlight();
+            updatePreview();
+          });
+          row.addEventListener("dblclick", () => {
+            post({ cmd: "search_open_file", path: h.path, reveal_folder: false });
+          });
+          list.appendChild(row);
+        });
+        updatePreview();
+      }
+
+      function updateSelectionHighlight() {
+        const rows = $("results-list").querySelectorAll(".result-row");
+        rows.forEach((r, i) => {
+          r.classList.toggle("is-selected", i === selectedIdx);
+          r.setAttribute("aria-selected", String(i === selectedIdx));
+          if (i === selectedIdx) r.scrollIntoView({ block: "nearest" });
+        });
+      }
+
+      function updatePreview() {
+        const has = selectedIdx >= 0 && selectedIdx < hits.length;
+        $("btn-open-file").disabled = !has;
+        $("btn-reveal").disabled = !has;
+        $("btn-copy-path").disabled = !has;
+        if (!has) {
+          $("prev-name").textContent = "Chọn một mục để xem trước";
+          $("prev-path").textContent = "—";
+          $("prev-meta").textContent = "—";
+          $("prev-snippet").textContent = "Hỗ trợ lọc nhanh: ext:pdf;docx, type:code, size:>1mb, modified:7d, \"cụm chính xác\", -loại_trừ.";
+          $("btn-translate-snip").disabled = true;
+          return;
+        }
+        const h = hits[selectedIdx];
+        $("prev-name").textContent = h.name;
+        $("prev-path").textContent = h.path;
+        $("prev-meta").textContent = `${h.category_label} · ${h.size_display}`;
+        if (h.snippet) {
+          $("prev-snippet").innerHTML = highlightText(h.snippet, $("q-input").value);
+          $("btn-translate-snip").disabled = false;
+        } else {
+          $("prev-snippet").textContent = h.is_dir ? "Thư mục hệ thống." : "Không có trích đoạn văn bản (định dạng nhị phân hoặc chưa đọc nội dung).";
+          $("btn-translate-snip").disabled = true;
+        }
+      }
+
+      function renderStatus() {
+        $("idx-status").textContent = status.indexing
+          ? "Đang quét..."
+          : `${status.total_entries} mục · ${status.indexed_contents} tài liệu`;
+        $("chk-index-content").checked = Boolean(status.index_contents);
+        $("sel-hotkey").value = status.hotkey || "alt_shift_space";
+        const rList = $("roots-list");
+        rList.textContent = "";
+        (status.roots || []).forEach((r) => {
+          const chip = document.createElement("span");
+          chip.className = "root-chip";
+          const txt = document.createElement("span");
+          txt.textContent = r;
+          const del = document.createElement("button");
+          del.type = "button";
+          del.textContent = "×";
+          del.setAttribute("aria-label", `Bỏ thư mục ${r}`);
+          del.addEventListener("click", () => {
+            const next = (status.roots || []).filter((x) => x !== r);
+            post({ cmd: "search_update_config", patch: { roots: next } });
+          });
+          chip.append(txt, del);
+          rList.appendChild(chip);
+        });
+      }
+
+      function runQuery() {
+        post({
+          cmd: "search_query",
+          query: $("q-input").value,
+          mode,
+          category
+        });
+      }
+
+      window.__zgoReceive = function (msg) {
+        if (!msg || !msg.type) return;
+        if (msg.type === "snapshot" && msg.data) {
+          applyTheme(msg.data.theme || "system");
+        } else if (msg.type === "search_status" && msg.data) {
+          status = msg.data;
+          renderStatus();
+          if (!status.indexing && hits.length === 0) runQuery();
+        } else if (msg.type === "search_results" && msg.data) {
+          hits = msg.data.hits || [];
+          selectedIdx = hits.length > 0 ? 0 : -1;
+          $("q-stats").textContent = `${msg.data.total || 0} mục · ${msg.data.elapsed_ms || 0} ms`;
+          const typo = msg.data.did_you_mean;
+          if (typo) {
+            $("typo-bar").hidden = false;
+            $("btn-typo-fix").textContent = typo;
+          } else {
+            $("typo-bar").hidden = true;
+          }
+          renderResults(msg.data.query || "");
+        }
+      };
+
+      $("q-input").addEventListener("input", () => {
+        clearTimeout(queryTimer);
+        queryTimer = setTimeout(runQuery, 40);
+      });
+      $("q-input").addEventListener("keydown", (e) => {
+        if (e.key === "ArrowDown" && hits.length) {
+          e.preventDefault();
+          selectedIdx = Math.min(hits.length - 1, selectedIdx + 1);
+          updateSelectionHighlight();
+          updatePreview();
+        } else if (e.key === "ArrowUp" && hits.length) {
+          e.preventDefault();
+          selectedIdx = Math.max(0, selectedIdx - 1);
+          updateSelectionHighlight();
+          updatePreview();
+        } else if (e.key === "Enter" && selectedIdx >= 0 && hits[selectedIdx]) {
+          e.preventDefault();
+          post({ cmd: "search_open_file", path: hits[selectedIdx].path, reveal_folder: Boolean(e.ctrlKey || e.metaKey) });
+        } else if (e.key === "Escape") {
+          if ($("q-input").value) {
+            $("q-input").value = "";
+            runQuery();
+          }
+        }
+      });
+
+      document.querySelectorAll("[data-mode]").forEach((b) => {
+        b.addEventListener("click", () => {
+          mode = b.dataset.mode;
+          document.querySelectorAll("[data-mode]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+          runQuery();
+        });
+      });
+      document.querySelectorAll("[data-cat]").forEach((b) => {
+        b.addEventListener("click", () => {
+          category = b.dataset.cat;
+          document.querySelectorAll("[data-cat]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+          runQuery();
+        });
+      });
+
+      $("btn-typo-fix").addEventListener("click", () => {
+        $("q-input").value = $("btn-typo-fix").textContent;
+        runQuery();
+        $("q-input").focus();
+      });
+
+      $("btn-open-file").addEventListener("click", () => {
+        if (hits[selectedIdx]) post({ cmd: "search_open_file", path: hits[selectedIdx].path, reveal_folder: false });
+      });
+      $("btn-reveal").addEventListener("click", () => {
+        if (hits[selectedIdx]) post({ cmd: "search_open_file", path: hits[selectedIdx].path, reveal_folder: true });
+      });
+      $("btn-copy-path").addEventListener("click", () => {
+        if (!hits[selectedIdx]) return;
+        post({ cmd: "copy_text", text: hits[selectedIdx].path });
+        if (navigator.clipboard) navigator.clipboard.writeText(hits[selectedIdx].path).catch(() => {});
+      });
+      $("btn-translate-snip").addEventListener("click", () => {
+        if (hits[selectedIdx] && hits[selectedIdx].snippet) {
+          post({ cmd: "open_translate_with_text", text: hits[selectedIdx].snippet });
+        }
+      });
+
+      $("btn-reindex").addEventListener("click", () => post({ cmd: "search_reindex" }));
+      $("btn-drawer").addEventListener("click", () => { $("drawer").hidden = !$("drawer").hidden; });
+      $("btn-open-translate").addEventListener("click", () => post({ cmd: "open_translate" }));
+      $("btn-open-settings").addEventListener("click", () => post({ cmd: "open_advanced" }));
+
+      $("chk-index-content").addEventListener("change", (e) => {
+        post({ cmd: "search_update_config", patch: { index_contents: Boolean(e.target.checked) } });
+      });
+      $("sel-hotkey").addEventListener("change", (e) => {
+        post({ cmd: "search_update_config", patch: { hotkey: e.target.value } });
+      });
+      $("root-form").addEventListener("submit", (e) => {
+        e.preventDefault();
+        const val = $("root-input").value.trim();
+        if (!val) return;
+        $("root-input").value = "";
+        const next = [...(status.roots || []), val];
+        post({ cmd: "search_update_config", patch: { roots: next } });
+      });
+
+      post({ cmd: "ready" });
+      runQuery();
+      setTimeout(() => $("q-input").focus(), 60);
+    })();
+  </script>
+</body>
+</html>

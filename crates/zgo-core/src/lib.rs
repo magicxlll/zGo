@@ -12,16 +12,17 @@ pub mod updater;
 pub use config::{
     AppConfig, AppProfile, CaseMode, DEFAULT_BROWSER_APPS, DEFAULT_CAD_APPS,
     DEFAULT_CODE_TERMINAL_APPS, DEFAULT_EXCLUDED_APPS, DEFAULT_OTA_REPO, DEFAULT_SHIFT_LEFT_APPS,
-    InputMethod, MacroEntry, ThemeMode, ToggleHotkey,
+    GrammarEngineMode, InputMethod, MacroEntry, SEARCH_HOTKEY_PRESETS, ThemeMode, ToggleHotkey,
 };
 pub use convert::{charset_names, convert_clipboard_text};
 pub use english_check::{
     GrammarCategory, GrammarIssue, GrammarReport, autocorrect_english_word, check_english_text,
+    check_english_text_with_mode,
 };
 pub use error::CoreError;
 pub use lexicon::{
     GhostSuggestion, HabitStore, PhraseCount, WordCount, english_dict_lookup, fold_vi,
-    is_known_english_word, is_sensitive_text,
+    is_known_english_word, is_sensitive_text, shrink_suggestion,
 };
 pub use ngosen_bamboo::typing;
 pub use session::{SessionAction, SessionKey, TypingSession, minimal_char_diff};

@@ -1021,3 +1021,62 @@ fn english_grammar_and_autocorrect_checker() {
     assert!(report.corrected_text.contains("the"));
     assert!(!report.corrected_text.contains("the the"));
 }
+
+#[test]
+fn harper_grammar_engine_and_ghost_v2_learning_helpers() {
+    use zgo_core::{GrammarEngineMode, check_english_text_with_mode, shrink_suggestion};
+
+    // 1. Harper-core offline grammar check
+    let basic = check_english_text_with_mode(
+        "This is an test. I recieve many messsages.",
+        GrammarEngineMode::Basic,
+    );
+    assert!(!basic.issues.is_empty());
+
+    let harper = check_english_text_with_mode(
+        "This is an test. I recieve many messsages.",
+        GrammarEngineMode::Harper,
+    );
+    assert!(
+        !harper.issues.is_empty(),
+        "harper should flag grammar/spelling"
+    );
+    assert_ne!(
+        harper.corrected_text,
+        "This is an test. I recieve many messsages."
+    );
+
+    // 2. Real-time word-pair learning
+    let mut store = HabitStore::new_empty();
+    store.learn_word_pair(Some("kiểm"), "định", 1_000);
+    store.learn_word_pair(Some("kiểm"), "định", 2_000);
+    store.learn_word_pair(Some("token"), "sk-1234567890abcdef", 3_000); // filtered secret
+    let pred = store.predict("kiem ", 2_500);
+    assert!(pred.is_some());
+    assert!(store.words.keys().all(|k| !k.starts_with("sk-")));
+
+    // 3. Tier-0 macro preview
+    let macros = vec![MacroEntry {
+        id: "m1".into(),
+        trigger: ";rca".into(),
+        replacement: "Phân tích nguyên nhân gốc rễ".into(),
+        enabled: true,
+    }];
+    let m_pred = store
+        .predict_with_macros("xin ;rca", &macros, 2_500)
+        .unwrap();
+    assert_eq!(m_pred.replace_len, 4);
+    assert_eq!(m_pred.replacement, "Phân tích nguyên nhân gốc rễ");
+
+    // 4. Zero-flicker diacritic-tolerant shrink
+    let sug = GhostSuggestion {
+        suffix: "kiểm tra lỗi".into(),
+        replace_len: 0,
+        replacement: "kiểm tra lỗi".into(),
+    };
+    let shrunk = shrink_suggestion(&sug, "kiem ").unwrap();
+    assert_eq!(shrunk.suffix, "tra lỗi");
+    assert_eq!(shrunk.replace_len, 5);
+    assert_eq!(shrunk.replacement, "kiểm tra lỗi");
+    assert!(shrink_suggestion(&sug, "xyz").is_none());
+}

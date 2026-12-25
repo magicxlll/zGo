@@ -1,4 +1,10 @@
-use std::{ffi::c_void, ptr, thread, time::Duration};
+use std::{
+    ffi::c_void,
+    ptr,
+    sync::atomic::{AtomicIsize, Ordering},
+    thread,
+    time::Duration,
+};
 
 use windows::Win32::{
     Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND},
@@ -13,17 +19,26 @@ use zgo_core::{CaseMode, convert_clipboard_text};
 
 const CF_UNICODETEXT_FMT: u32 = 13;
 
+/// Valid process window handle used as clipboard owner so `EmptyClipboard` + `SetClipboardData`
+/// never run with a NULL owner (which MSDN documents as causing `SetClipboardData` failures).
+static CLIPBOARD_OWNER_HWND: AtomicIsize = AtomicIsize::new(0);
+
+pub fn set_owner_hwnd(hwnd: isize) {
+    CLIPBOARD_OWNER_HWND.store(hwnd, Ordering::Release);
+}
+
 struct ClipboardGuard;
 
 impl ClipboardGuard {
     fn open() -> Result<Self, String> {
-        for attempt in 0..6 {
-            let ok = unsafe { OpenClipboard(HWND(ptr::null_mut())) };
+        let owner = HWND(CLIPBOARD_OWNER_HWND.load(Ordering::Acquire) as *mut c_void);
+        for attempt in 0..10 {
+            let ok = unsafe { OpenClipboard(owner) };
             if ok.is_ok() {
                 return Ok(Self);
             }
-            if attempt < 5 {
-                thread::sleep(Duration::from_millis(12));
+            if attempt < 9 {
+                thread::sleep(Duration::from_millis(15));
             }
         }
         Err("Không thể mở Clipboard (đang bị ứng dụng khác khóa).".to_string())

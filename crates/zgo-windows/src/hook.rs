@@ -39,9 +39,9 @@ use zgo_core::{
 use crate::{
     diag, ghost_overlay,
     state::{
-        SendJob, SharedApp, WM_APP_CONVERT_CLIPBOARD, WM_APP_OCR_TRANSLATE, WM_APP_OPEN_TRANSLATE,
-        WM_APP_TRANSLATE_SELECTION, WM_THREAD_QUIT, WM_THREAD_REINSTALL_HOOK, ZGO_INJECTED_TAG,
-        matches_translate_hotkey, u8_to_app_profile,
+        SendJob, SharedApp, WM_APP_CONVERT_CLIPBOARD, WM_APP_OCR_TRANSLATE, WM_APP_OPEN_SEARCH,
+        WM_APP_OPEN_TRANSLATE, WM_APP_TRANSLATE_SELECTION, WM_THREAD_QUIT,
+        WM_THREAD_REINSTALL_HOOK, ZGO_INJECTED_TAG, matches_translate_hotkey, u8_to_app_profile,
     },
 };
 
@@ -369,11 +369,18 @@ fn update_ghost_prediction(shared: &SharedApp, line: &str) {
         return;
     }
     let now = now_unix_ms();
-    let suggestion = shared
-        .habits
+    let macros_opt = shared
+        .engine
         .try_lock()
         .ok()
-        .and_then(|habits| habits.predict(line, now));
+        .map(|st| st.config.macros.clone());
+    let suggestion = shared.habits.try_lock().ok().and_then(|habits| {
+        if let Some(ref macros) = macros_opt {
+            habits.predict_with_macros(line, macros, now)
+        } else {
+            habits.predict(line, now)
+        }
+    });
     match suggestion {
         Some(s) if !s.suffix.is_empty() => {
             let dark = shared.dark_mode_active.load(Ordering::Relaxed);
@@ -507,6 +514,19 @@ fn handle_keyboard(n_code: i32, w_param: WPARAM, l_param: LPARAM) -> Option<LRES
         vk,
     ) {
         shared.post_tray(WM_APP_OPEN_TRANSLATE);
+        return consume_key(vk);
+    }
+
+    // Configurable hotkey: open instant file & content search window.
+    if matches_translate_hotkey(
+        shared.search_hotkey_packed.load(Ordering::Relaxed),
+        ctrl,
+        shift,
+        alt,
+        win,
+        vk,
+    ) {
+        shared.post_tray(WM_APP_OPEN_SEARCH);
         return consume_key(vk);
     }
 
@@ -676,6 +696,19 @@ fn handle_keyboard(n_code: i32, w_param: WPARAM, l_param: LPARAM) -> Option<LRES
         shared.save_config_async(state.config.clone());
     }
 
+    // Real-time word-pair learning when user finishes a word with Space.
+    if key == SessionKey::Space
+        && shared.auto_learn_enabled.load(Ordering::Relaxed)
+        && let Some(line) = line_after.as_deref()
+        && let Some(before_sp) = line.strip_suffix(' ')
+    {
+        let mut iter = before_sp.split_whitespace().rev();
+        if let Some(last_word) = iter.next() {
+            let prev_word = iter.next().map(str::to_string);
+            shared.queue_learn_word_pair(prev_word, last_word.to_string());
+        }
+    }
+
     if let Some(line) = line_after {
         update_ghost_prediction(shared, &line);
     } else if !matches!(key, SessionKey::Tab) {
@@ -738,6 +771,12 @@ pub fn on_global_mouse_click(shared: &SharedApp) {
     update_heartbeat(shared);
     hide_ghost(shared);
     if let Ok(mut session) = shared.session.try_lock() {
+        if shared.auto_learn_enabled.load(Ordering::Relaxed) {
+            let line = session.current_line().trim().to_string();
+            if line.chars().count() >= 6 {
+                shared.queue_learn_line(line);
+            }
+        }
         session.reset();
     }
 }

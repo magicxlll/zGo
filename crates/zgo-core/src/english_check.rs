@@ -6,6 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::config::GrammarEngineMode;
 use crate::lexicon::{english_dict_lookup, is_known_english_word};
 
 /// Category of an English writing issue.
@@ -617,5 +618,127 @@ pub fn check_english_text(text: &str) -> GrammarReport {
     GrammarReport {
         issues: filtered,
         corrected_text: corrected,
+    }
+}
+
+#[cfg(feature = "harper")]
+fn check_english_with_harper(text: &str) -> GrammarReport {
+    use std::cell::RefCell;
+    use std::sync::Arc;
+
+    use harper_core::linting::{LintGroup, LintKind, Linter, Suggestion};
+    use harper_core::parsers::PlainEnglish;
+    use harper_core::spell::FstDictionary;
+    use harper_core::{Dialect, Document};
+
+    thread_local! {
+        static HARPER_LINTER: RefCell<Option<(Arc<FstDictionary>, LintGroup)>> = const { RefCell::new(None) };
+    }
+
+    if text.trim().is_empty() {
+        return GrammarReport {
+            issues: Vec::new(),
+            corrected_text: text.to_string(),
+        };
+    }
+
+    let char_to_byte: Vec<usize> = text
+        .char_indices()
+        .map(|(idx, _)| idx)
+        .chain(std::iter::once(text.len()))
+        .collect();
+    let max_char = char_to_byte.len().saturating_sub(1);
+
+    let mut issues: Vec<GrammarIssue> = Vec::new();
+    HARPER_LINTER.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        let (dict, linter) = slot.get_or_insert_with(|| {
+            let d = FstDictionary::curated();
+            let l = LintGroup::new_curated(Arc::clone(&d), Dialect::American);
+            (d, l)
+        });
+
+        let parser = PlainEnglish;
+        let doc = Document::new(text, &parser, dict.as_ref());
+        let mut lints = linter.lint(&doc);
+        lints.sort_by_key(|l| (l.span.start, l.span.end));
+
+        for lint in lints {
+            if lint.span.start > max_char
+                || lint.span.end > max_char
+                || lint.span.start > lint.span.end
+            {
+                continue;
+            }
+            let Some(first_sug) = lint.suggestions.first() else {
+                continue;
+            };
+            let byte_start = char_to_byte[lint.span.start];
+            let byte_end = char_to_byte[lint.span.end];
+            let original = text[byte_start..byte_end].to_string();
+            let suggestion = match first_sug {
+                Suggestion::ReplaceWith(chars) => chars.iter().collect::<String>(),
+                Suggestion::Remove => String::new(),
+                Suggestion::InsertAfter(chars) => {
+                    let mut out = original.clone();
+                    out.extend(chars.iter());
+                    out
+                }
+            };
+            if suggestion == original {
+                continue;
+            }
+            let category = match lint.lint_kind {
+                LintKind::Spelling | LintKind::Typo => GrammarCategory::Spelling,
+                LintKind::Repetition => GrammarCategory::Repetition,
+                LintKind::Capitalization => GrammarCategory::Capitalization,
+                _ => GrammarCategory::Grammar,
+            };
+            issues.push(GrammarIssue {
+                start: byte_start,
+                end: byte_end,
+                original,
+                suggestion,
+                category,
+                message: lint.message.clone(),
+            });
+        }
+    });
+
+    issues.sort_by_key(|i| (i.start, i.end));
+    let mut corrected = String::with_capacity(text.len());
+    let mut cursor = 0usize;
+    let mut filtered = Vec::with_capacity(issues.len());
+    for issue in issues {
+        if issue.start < cursor || issue.end > text.len() {
+            continue;
+        }
+        corrected.push_str(&text[cursor..issue.start]);
+        corrected.push_str(&issue.suggestion);
+        cursor = issue.end;
+        filtered.push(issue);
+    }
+    corrected.push_str(&text[cursor..]);
+
+    GrammarReport {
+        issues: filtered,
+        corrected_text: corrected,
+    }
+}
+
+/// Checks English text using either the zero-dependency `Basic` checker or `harper-core`.
+pub fn check_english_text_with_mode(text: &str, mode: GrammarEngineMode) -> GrammarReport {
+    match mode {
+        GrammarEngineMode::Basic => check_english_text(text),
+        GrammarEngineMode::Harper => {
+            #[cfg(feature = "harper")]
+            {
+                check_english_with_harper(text)
+            }
+            #[cfg(not(feature = "harper"))]
+            {
+                check_english_text(text)
+            }
+        }
     }
 }

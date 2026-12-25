@@ -79,6 +79,24 @@ pub const DEFAULT_CODE_TERMINAL_APPS: &[&str] = &[
 /// Default GitHub repository used for OTA release checks.
 pub const DEFAULT_OTA_REPO: &str = "magicxlll/zGo";
 
+/// Supported global hotkey presets for the instant file & content search window.
+pub const SEARCH_HOTKEY_PRESETS: &[&str] = &[
+    "alt_shift_space",
+    "ctrl_shift_f",
+    "ctrl_alt_space",
+    "alt_space",
+    "none",
+];
+
+/// English grammar checking backend.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum GrammarEngineMode {
+    #[default]
+    Basic,
+    Harper,
+}
+
 /// Active application profile controlling composition guards and injection pacing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
@@ -231,6 +249,10 @@ fn default_ota_repo() -> String {
     DEFAULT_OTA_REPO.to_string()
 }
 
+fn default_search_hotkey() -> String {
+    "alt_shift_space".to_string()
+}
+
 /// Persistent application configuration for zGo v2.
 ///
 /// Every field carries a serde default so older or partial JSON files load safely.
@@ -274,6 +296,10 @@ pub struct AppConfig {
     pub vn_word_overrides: BTreeMap<String, String>,
     #[serde(default = "default_true")]
     pub english_autocorrect: bool,
+    #[serde(default)]
+    pub grammar_engine: GrammarEngineMode,
+    #[serde(default = "default_search_hotkey")]
+    pub search_hotkey: String,
     pub app_lang_memory: BTreeMap<String, bool>,
     #[serde(default = "default_true")]
     pub code_mode: bool,
@@ -323,6 +349,8 @@ impl Default for AppConfig {
             cad_apps: default_cad_apps(),
             vn_word_overrides: BTreeMap::new(),
             english_autocorrect: true,
+            grammar_engine: GrammarEngineMode::Basic,
+            search_hotkey: default_search_hotkey(),
             app_lang_memory: BTreeMap::new(),
             code_mode: true,
             code_terminal_apps: default_code_terminal_apps(),
@@ -352,6 +380,12 @@ impl AppConfig {
         self.accel_backspace_speed = self.accel_backspace_speed.clamp(1, 5);
         if self.ota_repo.trim().is_empty() {
             self.ota_repo = default_ota_repo();
+        }
+        let sh_lower = self.search_hotkey.trim().to_ascii_lowercase();
+        if SEARCH_HOTKEY_PRESETS.contains(&sh_lower.as_str()) {
+            self.search_hotkey = sh_lower;
+        } else {
+            self.search_hotkey = default_search_hotkey();
         }
         let mut cleaned = BTreeMap::new();
         for (k, v) in &self.vn_word_overrides {
