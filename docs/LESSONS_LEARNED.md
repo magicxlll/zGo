@@ -26,3 +26,7 @@
 6. **Single-instance takeover bị rò rỉ mutex handle & thiếu ACK ping [GLOBAL:security]:**
    - Khi tiến trình mới thấy `ERROR_ALREADY_EXISTS` từ `CreateMutexW`, phải đóng ngay handle trùng trước khi kết thúc tiến trình cũ, nếu không chính tiến trình mới sẽ giữ named mutex sống mãi.
    - Quy tắc: Kết hợp `WM_APP_PING` trả ACK đặc trưng (`ZGO_PING_ACK`) để phân biệt bản cũ/bản treo/bản khác đường dẫn và tự takeover sạch sẽ.
+
+7. **macOS ad-hoc signing làm mất hiệu lực quyền Accessibility khi nâng cấp [GLOBAL:uiux]:**
+   - Khi đóng gói lại bằng `codesign --sign -`, `cdhash` thay đổi khiến macOS `tccd` từ chối `kTCCServiceAccessibility` (`Failed to match existing code requirement`, `authValue=0`) dù công tắc trong System Settings vẫn hiển thị **ON**.
+   - Quy tắc: Tự động chọn chứng chỉ cục bộ cố định (`zGo Local Code Sign` / `ZGO_CODESIGN_IDENTITY`) trong `scripts/build-macos.sh` nếu có, tự động gọi lại `installEventTap()` khi chuyển app và `AXIsProcessTrusted() == true`, và reset entry cũ bằng `tccutil reset Accessibility dev.zgo.ime` nếu dùng ad-hoc.

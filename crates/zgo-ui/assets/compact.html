@@ -989,7 +989,7 @@
     </div>
 
     <!-- Reserved inline status line -->
-    <div class="inline-status" id="inline-status" role="status" aria-live="polite">zGo v0.0.3 — Sẵn sàng</div>
+    <div class="inline-status" id="inline-status" role="status" aria-live="polite">zGo v0.0.4 — Sẵn sàng</div>
 
     <!-- Footer Primary CTA + Bottom-Right Update Icon & Version -->
     <div class="footer-bar">
@@ -998,14 +998,14 @@
         <span class="arrow" aria-hidden="true">&rarr;</span>
       </button>
       <div class="ota-corner">
-        <button type="button" class="ota-icon-btn" id="btn-check-ota" aria-label="Kiểm tra cập nhật" title="Kiểm tra cập nhật (v0.0.3)">
+        <button type="button" class="ota-icon-btn" id="btn-check-ota" aria-label="Kiểm tra cập nhật" title="Kiểm tra cập nhật (v0.0.4)">
           <svg class="icon ota-icon-svg" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
             <path d="M21 3v6h-6"/>
           </svg>
           <span class="ota-dot" id="ota-dot" hidden aria-hidden="true"></span>
         </button>
-        <span class="ota-corner-ver" id="compact-ver">v0.0.3</span>
+        <span class="ota-corner-ver" id="compact-ver">v0.0.4</span>
       </div>
     </div>
   </main>
@@ -1053,7 +1053,7 @@
         },
         ota: {
           state: "idle",
-          current_version: "0.0.3",
+          current_version: "0.0.4",
           latest_version: "",
           update_available: false,
           message: "",
@@ -1061,7 +1061,7 @@
         },
         status: {
           engine: "zGo Core",
-          version: "0.0.3",
+          version: "0.0.4",
           hook_active: false,
           focused_app: "",
           app_profile: "normal",
@@ -1101,7 +1101,7 @@
         el.className = level ? `inline-status is-${level}` : "inline-status";
         if (level) {
           statusTimer = window.setTimeout(() => {
-            const ver = (state.status && state.status.version) || "0.0.3";
+            const ver = (state.status && state.status.version) || "0.0.4";
             el.className = "inline-status";
             el.textContent = state.ota && state.ota.update_available && state.ota.latest_version
               ? `Có bản mới v${state.ota.latest_version}`
@@ -1149,12 +1149,12 @@
               state.ota = {
                 ...state.ota,
                 state: "up_to_date",
-                current_version: "0.0.3",
+                current_version: "0.0.4",
                 update_available: false,
-                message: "Bạn đang dùng bản mới nhất (v0.0.3)."
+                message: "Bạn đang dùng bản mới nhất (v0.0.4)."
               };
               render();
-              setInlineStatus("Đã ở bản mới nhất v0.0.3", "success");
+              setInlineStatus("Đã ở bản mới nhất v0.0.4", "success");
             }, 420);
             break;
           case "install_update":
@@ -1214,7 +1214,7 @@
       function renderOta() {
         const ota = state.ota || {};
         const st = state.status || {};
-        const curVer = ota.current_version || st.version || "0.0.3";
+        const curVer = ota.current_version || st.version || "0.0.4";
         const btn = $("btn-check-ota");
         const dot = $("ota-dot");
         const verEl = $("compact-ver");
@@ -1264,7 +1264,7 @@
         applyTheme(state.theme || "system");
 
         const st = state.status || {};
-        const ver = st.version || "0.0.3";
+        const ver = st.version || "0.0.4";
         $("compact-ver").textContent = `v${ver}`;
 
         // Hero V/E

@@ -218,3 +218,15 @@
    - `AppDelegate.swift`: Khởi tạo sớm `settingsController` để phím tắt `Option+Shift+Space` hoạt động ngay khi mở app; thêm mục menu **Bảng dịch văn bản...** và **Tìm kiếm tệp & nội dung (Option+Shift+Space)...**.
 3. **Tăng phiên bản `v0.0.3` & Cài đặt trên Mac M4:**
    - Cài đặt `/Applications/zGo.app` (`v0.0.3`, `Mach-O 64-bit arm64`, `24 MB`, `codesign --verify --deep --strict` OK, đang chạy PID `99547`).
+
+---
+
+## 13. Chẩn đoán & Khắc phục Mất quyền Accessibility sau Cập nhật macOS (`v0.0.4`, `2026-12-25`)
+
+- **Nguyên nhân gốc (từ `log show` của `tccd`):**
+  - `Failed to match existing code requirement for subject dev.zgo.ime and service kTCCServiceAccessibility` → `AUTHREQ_RESULT: authValue=0, authReason=5` (từ chối), trong khi `kTCCServiceListenEvent` vẫn `authValue=2`.
+  - Do `scripts/build-macos.sh` ký ad-hoc (`codesign --sign -`), `cdhash` của `v0.0.3` (`cb8f1e2f...`) khác bản `v0.0.2` đã cấp quyền nên dù công tắc trong System Settings còn **ON**, macOS vẫn chặn `AXIsProcessTrusted()` và không tạo `CGEventTap`.
+- **Khắc phục:**
+  - `RustBridge.swift`: Tự gắn lại `installEventTap()` trong `didActivateApplicationNotification` ngay khi `!listenerActive && AXIsProcessTrusted()`.
+  - `scripts/build-macos.sh`: Hỗ trợ `ZGO_CODESIGN_IDENTITY` và tự ưu tiên chứng chỉ cố định `"zGo Local Code Sign"` nếu có trong keychain (fallback ad-hoc `-` khi chưa tạo).
+  - Tăng phiên bản `v0.0.4` và cài sẵn `/Applications/zGo.app` để người dùng chỉ cần cấp lại Accessibility **1 lần**.

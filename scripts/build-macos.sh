@@ -83,7 +83,20 @@ swiftc -O -swift-version 5 \
   -framework Foundation \
   -framework Vision
 
-echo "[4/4] Ad-hoc signing ${APP_DIR}..."
-codesign --force --deep --sign - "${APP_DIR}"
+SIGN_IDENTITY="${ZGO_CODESIGN_IDENTITY:-}"
+if [[ -z "${SIGN_IDENTITY}" ]]; then
+  if security find-identity -v -p codesigning 2>/dev/null | grep -q '"zGo Local Code Sign"'; then
+    SIGN_IDENTITY="zGo Local Code Sign"
+  else
+    SIGN_IDENTITY="-"
+  fi
+fi
+
+if [[ "${SIGN_IDENTITY}" == "-" ]]; then
+  echo "[4/4] Ad-hoc signing ${APP_DIR}..."
+else
+  echo "[4/4] Signing ${APP_DIR} with '${SIGN_IDENTITY}'..."
+fi
+codesign --force --deep --sign "${SIGN_IDENTITY}" "${APP_DIR}"
 
 echo "Done: ${APP_DIR}"

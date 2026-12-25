@@ -1016,8 +1016,12 @@ final class RustBridge {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            self?.refreshFocusedApp(applySmartSwitch: true)
-            self?.notifyStateChanged()
+            guard let self = self else { return }
+            self.refreshFocusedApp(applySmartSwitch: true)
+            if !self.listenerActive && AXIsProcessTrusted() {
+                self.installEventTap()
+            }
+            self.notifyStateChanged()
         }
     }
 
