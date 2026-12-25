@@ -72,3 +72,7 @@
 18. **Phím giả lập không thay được tay người khi kiểm bộ gõ [GLOBAL:uiux]:**
     - Sự kiện tạo bằng `CGEvent.post` không đổi trạng thái phần cứng, nên hàng trăm lượt thử tự động vẫn đạt trong khi người dùng gõ là hỏng.
     - Quy tắc: Có công cụ ghi song song phím bấm thật và chuỗi bộ gõ gửi ra, và cho người dùng gõ thử trước khi phát hành.
+
+19. **Tự sửa chữ phải đo trên từ không phải tiếng Việt trước khi bật [GLOBAL:uiux]:**
+    - Quy tắc "đổi chỗ hai phím bất kỳ" không sửa sai từ Việt nào nhưng lại đổi `tmux`, `cron`, `href`.
+    - Quy tắc: Đo trên danh sách tên lệnh, định danh trong mã nguồn và từ điển tiếng Anh, bỏ qua các từ đã có trong danh sách loại trừ. Thà để nguyên còn hơn sửa nhầm.

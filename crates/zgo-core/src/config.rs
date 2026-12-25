@@ -317,6 +317,9 @@ pub struct AppConfig {
     pub free_tone: bool,
     #[serde(default = "default_true")]
     pub restore_non_vn: bool,
+    /// Fixes two neighbouring keys typed in the wrong order (`nawgn` for `năng`).
+    #[serde(default = "default_true")]
+    pub fix_swapped_keys: bool,
     #[serde(default = "default_true")]
     pub w2u: bool,
     pub brackets: bool,
@@ -391,6 +394,7 @@ impl Default for AppConfig {
             modern_tone: true,
             free_tone: true,
             restore_non_vn: true,
+            fix_swapped_keys: true,
             w2u: true,
             brackets: false,
             short_finals: false,

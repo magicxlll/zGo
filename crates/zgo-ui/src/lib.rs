@@ -438,6 +438,8 @@ pub struct UiSnapshot {
     #[serde(default = "default_true")]
     pub free_tone: bool,
     pub auto_restore_english: bool,
+    #[serde(default = "default_true")]
+    pub fix_swapped_keys: bool,
     pub w_to_u_horn: bool,
     pub bracket_keys: bool,
     pub toggle_hotkey: String,
@@ -508,6 +510,7 @@ impl Default for UiSnapshot {
             modern_tone_placement: true,
             free_tone: true,
             auto_restore_english: true,
+            fix_swapped_keys: true,
             w_to_u_horn: true,
             bracket_keys: false,
             toggle_hotkey: "ctrl_shift".to_string(),

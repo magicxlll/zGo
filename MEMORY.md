@@ -296,3 +296,14 @@ Spec, checklist và nhật ký: `docs/upgrade-v0.0.7/` (`SPEC.md`, `TASKS.md`, `
 - **Sửa kèm (`v0.0.9`):** mỗi ký tự một phím. Đo trên xterm.js 6.0.0, một phím mang 2 ký tự bị báo là `keyCode 229` và đi vào nhánh đoán thay đổi. Phím gặp lúc phiên bận được thử lại vài mili giây thay vì bỏ qua ngay.
 - **Không phải lỗi zGo:** trong TextEdit, macOS tự viết hoa chữ đầu câu và hiếm khi chèn trùng (`Ququả`).
 - **Giới hạn của phép thử giả lập:** `CGEvent.post` không đổi trạng thái phần cứng của bàn phím, nên lỗi do phím đang giữ chỉ lộ khi người bấm thật.
+
+---
+
+## 19. Lấy lại chữ có dấu và tự sửa phím đảo (`v0.0.11`, `2026-12-26`)
+
+- **`kas␣` rồi `⌫` ra `ká` (người dùng yêu cầu):** dấu cách đã trả chữ về phím thô thì xóa dấu cách đó lấy lại chữ có dấu, và chữ giữ nguyên khi kết thúc lần nữa. Chỉ áp dụng ngay sau dấu cách, cho từ không có trong danh sách tiếng Anh/tên riêng; `test`, `windows` vẫn chỉ mất dấu cách. Không học lâu dài.
+- **Tự sửa phím đảo (`fix_swapped_keys`, mặc định bật, trang Gõ chữ):** chạy khi kết thúc từ, chỉ khi từ không phải tiếng Việt, không có trong danh sách, và đổi chỗ một cặp phụ âm–phụ âm hoặc nguyên âm–nguyên âm cho ra đúng một âm tiết có dấu. Phím đổi raw/chữ có dấu trả lại phím gốc.
+- **Đo:** đổi nhầm 0/1.136 tên lệnh, 22/227.242 từ của `/usr/share/dict/words`. Trong các lần đảo chưa tự đúng: sửa đúng 744, ra từ khác 13, để nguyên 1.303. Thêm trung bình 37 µs ở phím kết thúc từ hỏng.
+- **Không mở rộng sang phím dấu/`w`:** bản đầu cho phép mọi cặp phím đã biến `tmux`, `lsof`, `cron`, `href` thành chữ Việt.
+- **Không phải lỗi zGo:** TextEdit bật tự sửa chính tả đổi `tmux` thành `tux`, `nhà` thành `nhá` (đã hỏi thẳng `NSSpellChecker`). Kiểm bằng cửa sổ tắt tự sửa.
+- **Đã cân nhắc bỏ:** bộ sửa có sẵn trong `ngosen-bamboo` (`set_store`/`Fixing`) cần thêm bảng ngôn ngữ và luồng `take_change`.

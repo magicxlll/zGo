@@ -696,6 +696,7 @@ final class RustBridge {
             "modern_tone_placement": config.modern_tone,
             "free_tone": config.free_tone,
             "auto_restore_english": config.restore_non_vn,
+            "fix_swapped_keys": config.fix_swapped_keys,
             "w_to_u_horn": config.w2u,
             "bracket_keys": config.brackets,
             "toggle_hotkey": config.toggle_hotkey,

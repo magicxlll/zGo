@@ -1386,3 +1386,117 @@ fn ghost_is_confident_language_aware_and_learns_from_rejection() {
     };
     assert_eq!(split_first_word(&macro_preview), None);
 }
+
+#[test]
+fn backspace_over_the_space_brings_back_the_vietnamese_form() {
+    let cfg = config_with_method(InputMethod::Telex);
+    for (typed, kept, vietnamese) in [
+        ("kas", "kas ", "ká"),
+        ("Kas", "Kas ", "Ká"),
+        ("KAS", "KAS ", "KÁ"),
+    ] {
+        let mut session = TypingSession::new(&cfg);
+        let mut screen = type_str(&mut session, typed);
+        assert_eq!(screen, vietnamese);
+        press(&mut session, &mut screen, SessionKey::Space);
+        assert_eq!(screen, kept);
+        press(&mut session, &mut screen, SessionKey::Backspace);
+        assert_eq!(screen, vietnamese);
+        assert_eq!(session.current_line(), vietnamese);
+        // The choice holds when the word ends again, and deleting that space is an ordinary delete.
+        press(&mut session, &mut screen, SessionKey::Space);
+        assert_eq!(screen, format!("{vietnamese} "));
+        press(&mut session, &mut screen, SessionKey::Backspace);
+        assert_eq!(screen, vietnamese);
+        press(&mut session, &mut screen, SessionKey::Backspace);
+        assert_eq!(screen.chars().count(), 1);
+    }
+}
+
+#[test]
+fn the_word_brought_back_can_be_edited_further() {
+    let cfg = config_with_method(InputMethod::Telex);
+    let mut session = TypingSession::new(&cfg);
+    // Typing on goes as if the space had never been there, and punctuation and Enter keep it.
+    for more in ["f", "s", "n", "\x08"] {
+        let direct = type_str(&mut session, &format!("kas{more}"));
+        session.reset();
+        assert_eq!(type_str(&mut session, &format!("kas \x08{more}")), direct);
+        session.reset();
+    }
+    session.reset();
+    assert_eq!(type_str(&mut session, "kas \x08, "), "ká, ");
+    session.reset();
+    assert_eq!(type_str(&mut session, "kas \x08\n"), "ká\n");
+    session.reset();
+    // It applies to one word only.
+    assert_eq!(type_str(&mut session, "kas \x08 kas "), "ká kas ");
+}
+
+#[test]
+fn backspace_over_the_space_leaves_other_words_alone() {
+    let cfg = config_with_method(InputMethod::Telex);
+    for (typed, expected) in [
+        ("test \x08", "test"),
+        ("windows \x08", "windows"),
+        ("facebook \x08", "facebook"),
+        ("her \x08", "her"),
+        ("nhaf \x08", "nhà"),
+        // Two spaces: only the last one goes.
+        ("kas  \x08", "kas "),
+        ("kas. \x08", "kas."),
+    ] {
+        let mut session = TypingSession::new(&cfg);
+        assert_eq!(type_str(&mut session, typed), expected, "{typed:?}");
+    }
+}
+
+#[test]
+fn swapped_neighbour_keys_are_fixed_when_the_word_ends() {
+    let telex = config_with_method(InputMethod::Telex);
+    for (typed, expected) in [
+        ("nawgn ", "năng "),
+        ("Nawgn ", "Năng "),
+        ("NAWGN ", "NĂNG "),
+        ("thuowgn ", "thương "),
+        ("dduowgnf ", "đường "),
+        ("tieegns ", "tiếng "),
+        ("htuowng ", "thương "),
+        ("nawgn.", "năng."),
+        ("nawgn\n", "năng\n"),
+        ("tooi nawgn dduwowcj ", "tôi năng được "),
+    ] {
+        let mut session = TypingSession::new(&telex);
+        assert_eq!(type_str(&mut session, typed), expected, "{typed:?}");
+    }
+    let mut session = TypingSession::new(&config_with_method(InputMethod::Vni));
+    assert_eq!(type_str(&mut session, "na8gn "), "năng ");
+}
+
+#[test]
+fn swapped_key_fix_never_touches_plain_text_or_known_words() {
+    let cfg = config_with_method(InputMethod::Telex);
+    for typed in [
+        "tmux ", "lsof ", "cron ", "href ", "objs ", "gti ", "khogn ", "nginx ", "kubectl ",
+        "status ", "github ", "awk ", "gawk ", "kas ", "windows ", "dns ", "https ",
+    ] {
+        let mut session = TypingSession::new(&cfg);
+        assert_eq!(type_str(&mut session, typed), typed);
+    }
+    let off = AppConfig {
+        fix_swapped_keys: false,
+        ..cfg
+    };
+    let mut session = TypingSession::new(&off);
+    assert_eq!(type_str(&mut session, "nawgn "), "nawgn ");
+}
+
+#[test]
+fn toggle_gives_back_the_keys_of_a_fixed_word() {
+    let cfg = config_with_method(InputMethod::Telex);
+    let mut session = TypingSession::new(&cfg);
+    let mut screen = type_str(&mut session, "nawgn ");
+    let action = session.toggle_raw_composed();
+    apply_action(&mut screen, SessionKey::Boundary, action);
+    assert_eq!(screen, "nawgn ");
+}

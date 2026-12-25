@@ -1,3 +1,4 @@
+use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
@@ -9,7 +10,7 @@ use crate::context::InputPolicy;
 use crate::convert::convert_clipboard_text;
 use crate::lexicon::{GhostSuggestion, is_known_english_word, is_sensitive_text};
 use crate::smart::{BackspaceAccelerator, BackspaceAction, SmartEnterResult, compute_smart_enter};
-use crate::syllable::is_valid_vn_syllable;
+use crate::syllable::{has_vn_rime, is_valid_vn_syllable};
 
 const ENGLISH_WORDS: &str = include_str!("../../../assets/dictionaries/english-common.txt");
 const KEEP_WORDS: &str = include_str!("../../../assets/dictionaries/keep-words.txt");
@@ -20,11 +21,53 @@ const MAX_WORD_CHARS: usize = 64;
 const MAX_LINE_CHARS: usize = 256;
 /// Deliberate confirmations required before a Vietnamese override is remembered permanently.
 const OVERRIDE_CONFIRMATIONS: u8 = 2;
+/// Longest key sequence worth checking for swapped keys (`nghieengs` has nine keys).
+const MAX_SWAP_KEYS: usize = 11;
 
 static SHARED_LISTS: OnceLock<Lists> = OnceLock::new();
 
 fn shared_lists() -> &'static Lists {
     SHARED_LISTS.get_or_init(|| Lists::new(ENGLISH_WORDS, KEEP_WORDS))
+}
+
+/// Whether `word` is an English word or a name, brand or term of the embedded lists.
+fn is_listed_word(word: &str) -> bool {
+    is_known_english_word(word) || sorted_lines_contain(KEEP_WORDS, &word.to_ascii_lowercase())
+}
+
+/// Whether two neighbouring lowercase keys are a likely slip: two consonants (`gn`, `ht`) or two
+/// vowels (`eiu`). Mark and tone keys may come at any place already, and moving them would turn names
+/// such as `tmux` or `cron` into Vietnamese.
+fn are_often_swapped(a: u8, b: u8, at_start: bool) -> bool {
+    let vowel = |k: u8| b"aeiouy".contains(&k);
+    let consonant = |k: u8| b"bcdghklmnpqtv".contains(&k);
+    a != b
+        && (vowel(a) && vowel(b)
+            || consonant(a) && consonant(b)
+            || at_start && (a, b) == (b'r', b't'))
+}
+
+/// Binary search for a whole line of `text`, whose lines are in byte order.
+fn sorted_lines_contain(text: &str, line: &str) -> bool {
+    let bytes = text.as_bytes();
+    let (mut low, mut high) = (0, bytes.len());
+    while low < high {
+        let middle = low + (high - low) / 2;
+        let start = bytes[low..middle]
+            .iter()
+            .rposition(|b| *b == b'\n')
+            .map_or(low, |at| low + at + 1);
+        let end = bytes[middle..high]
+            .iter()
+            .position(|b| *b == b'\n')
+            .map_or(high, |at| middle + at);
+        match bytes[start..end].cmp(line.as_bytes()) {
+            Ordering::Equal => return true,
+            Ordering::Less => low = end + 1,
+            Ordering::Greater => high = start,
+        }
+    }
+    false
 }
 
 fn bamboo_settings(config: &AppConfig) -> Settings {
@@ -531,6 +574,8 @@ pub struct TypingSession {
     forced_word: Option<(String, String)>,
     /// How many times each raw word was forced to Vietnamese during this session.
     force_counts: BTreeMap<String, u8>,
+    /// Vietnamese form that Space has just turned back into raw keys; Backspace brings it back.
+    undone_by_space: Option<String>,
 }
 
 impl TypingSession {
@@ -564,6 +609,7 @@ impl TypingSession {
             tone_retry: None,
             forced_word: None,
             force_counts: BTreeMap::new(),
+            undone_by_space: None,
         }
     }
 
@@ -875,6 +921,7 @@ impl TypingSession {
         self.toggled_raw = false;
         self.tone_retry = None;
         self.forced_word = None;
+        self.undone_by_space = None;
     }
 
     /// Returns the currently displayed active preedit text tracked by this session.
@@ -896,6 +943,7 @@ impl TypingSession {
         if key != SessionKey::Backspace {
             self.backspace_accel.reset();
         }
+        let undone_by_space = self.undone_by_space.take();
 
         if !self.config.enabled {
             self.record_disabled_key(key);
@@ -917,9 +965,11 @@ impl TypingSession {
                 self.current_line.clear();
                 return SessionAction::PassThrough;
             }
-            SessionKey::Space => self.process_char(' '),
+            SessionKey::Space => self.process_space(),
             SessionKey::Char(c) => self.process_char(c),
-            SessionKey::Backspace => self.process_backspace(),
+            SessionKey::Backspace => undone_by_space
+                .and_then(|vn| self.bring_back(vn))
+                .unwrap_or_else(|| self.process_backspace()),
             SessionKey::Enter => self.process_enter(),
             SessionKey::Tab => self.process_tab(),
         };
@@ -1247,6 +1297,113 @@ impl TypingSession {
         })
     }
 
+    /// Ends the word, noting a Vietnamese form that was on screen but went back to its keys
+    /// (`ká` -> `kas `), so that Backspace can bring it back.
+    fn process_space(&mut self) -> SessionAction {
+        let shown = self.displayed.clone();
+        let action = self.process_char(' ');
+        let raw = &self.last_committed_raw;
+        if !shown.is_empty()
+            && shown != *raw
+            && self.last_committed_displayed == *raw
+            && !self.policy.strip_accents
+            && has_vn_rime(&shown)
+            && !is_listed_word(raw)
+        {
+            self.undone_by_space = Some(shown);
+        }
+        action
+    }
+
+    /// Deletes the space after a word kept as raw keys and makes its Vietnamese form the active
+    /// word again, for good: ending the word once more keeps it.
+    fn bring_back(&mut self, vn: String) -> Option<SessionAction> {
+        let raw = std::mem::take(&mut self.last_committed_raw);
+        let on_screen = format!("{raw} ");
+        if !self.current_line.ends_with(&on_screen) {
+            self.last_committed_raw = raw;
+            return None;
+        }
+        self.compose(&raw);
+        self.forced_word = Some((raw.to_ascii_lowercase(), vn.to_lowercase()));
+        self.raw_keys = raw;
+        self.last_committed_displayed.clear();
+        self.last_committed_suffix.clear();
+        self.last_en_restored = None;
+        self.en_word_closed = false;
+
+        let target = self.encode_for_screen(&vn);
+        let (backspaces, text) = minimal_char_diff(&on_screen, &target);
+        if self.needs_encoding() {
+            self.displayed_encoded = target;
+        }
+        self.displayed = vn;
+        Some(SessionAction::Replace { backspaces, text })
+    }
+
+    /// Replays `raw` as the active word of the engine and returns what it shows.
+    fn compose(&mut self, raw: &str) -> &str {
+        self.typing.reset();
+        for c in raw.chars() {
+            self.typing.key(Key::Char(c));
+        }
+        self.typing.preedit()
+    }
+
+    /// Final form of the word typed as `raw`, which the engine finished as `word`.
+    fn finished_word(&mut self, raw: &str, word: &str) -> String {
+        self.custom_vn_word(raw)
+            .or_else(|| self.fix_swapped_keys(raw, word))
+            .unwrap_or_else(|| word.to_string())
+    }
+
+    /// Fixes one pair of neighbouring keys typed in the wrong order (`nawgn` -> `năng`).
+    ///
+    /// Only a word that is neither Vietnamese nor a listed word is changed, and only when exactly
+    /// one accented syllable comes out, so unaccented text such as `gti` always stays as typed.
+    fn fix_swapped_keys(&mut self, raw: &str, word: &str) -> Option<String> {
+        if !self.config.fix_swapped_keys
+            || !(4..=MAX_SWAP_KEYS).contains(&raw.len())
+            || !raw.bytes().all(|b| b.is_ascii_alphanumeric())
+            || is_valid_vn_syllable(word)
+            || is_listed_word(raw)
+            || raw
+                .chars()
+                .skip(1)
+                .filter(|c| is_tone_key(self.config.input_method, *c))
+                .count()
+                > 1
+            || self
+                .config
+                .macros
+                .iter()
+                .any(|m| m.enabled && m.trigger.trim().eq_ignore_ascii_case(raw))
+        {
+            return None;
+        }
+        let mut keys = raw.to_ascii_lowercase().into_bytes();
+        let mut fixed: Option<String> = None;
+        for i in 1..keys.len() {
+            if !are_often_swapped(keys[i - 1], keys[i], i == 1) {
+                continue;
+            }
+            keys.swap(i - 1, i);
+            let attempt = String::from_utf8_lossy(&keys).into_owned();
+            keys.swap(i - 1, i);
+            let shown = self.compose(&attempt);
+            if shown.is_ascii() || !is_valid_vn_syllable(shown) {
+                continue;
+            }
+            if fixed.as_deref().is_some_and(|other| other != shown) {
+                fixed = None;
+                break;
+            }
+            fixed = Some(shown.to_string());
+        }
+        self.typing.reset();
+        fixed.map(|vn| apply_case_template(raw, &vn))
+    }
+
     fn process_char(&mut self, c: char) -> SessionAction {
         if let Some(action) = self.retry_tone_key(c) {
             return action;
@@ -1310,9 +1467,7 @@ impl TypingSession {
                     self.raw_keys.clone()
                 };
                 // Check learned overrides / free-tone before letting engine restore to raw ASCII.
-                let effective_word = self
-                    .custom_vn_word(&raw_word)
-                    .unwrap_or_else(|| word.to_string());
+                let effective_word = self.finished_word(&raw_word, word);
                 if effective_word.eq_ignore_ascii_case(&raw_word)
                     && raw_word.chars().count() >= 2
                     && raw_word
@@ -1349,9 +1504,7 @@ impl TypingSession {
             if !self.raw_keys.is_empty() {
                 let raw_word = std::mem::take(&mut self.raw_keys);
                 let prev_disp = std::mem::take(&mut self.displayed);
-                let effective_word = self
-                    .custom_vn_word(&raw_word)
-                    .unwrap_or_else(|| prev_disp.clone());
+                let effective_word = self.finished_word(&raw_word, &prev_disp);
                 let action = if effective_word != prev_disp {
                     let (backspaces, suffix) = minimal_char_diff_str(&prev_disp, &effective_word);
                     let mut text = String::with_capacity(suffix.len() + c.len_utf8());
@@ -1408,9 +1561,7 @@ impl TypingSession {
             } else {
                 self.raw_keys.clone()
             };
-            let effective_word = self
-                .custom_vn_word(&raw_word)
-                .unwrap_or_else(|| word.to_string());
+            let effective_word = self.finished_word(&raw_word, word);
             let mut target = effective_word.clone();
             if let Some(ch) = sep {
                 target.push(ch);
@@ -1627,9 +1778,7 @@ impl TypingSession {
         self.last_en_restored = None;
 
         if !commit.is_empty() {
-            let effective = self
-                .custom_vn_word(&prev_raw)
-                .unwrap_or_else(|| commit.clone());
+            let effective = self.finished_word(&prev_raw, &commit);
             self.last_committed_raw = if prev_raw.is_empty() {
                 effective.clone()
             } else {
@@ -1710,4 +1859,23 @@ impl TypingSession {
 
 fn preview_with_config(config: &AppConfig, raw: &str) -> String {
     TypingSession::preview_sequence(config, raw)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{KEEP_WORDS, is_listed_word, sorted_lines_contain};
+
+    #[test]
+    fn every_kept_word_is_found_in_the_embedded_list() {
+        assert!(KEEP_WORDS.lines().is_sorted());
+        assert!(
+            KEEP_WORDS
+                .lines()
+                .all(|w| sorted_lines_contain(KEEP_WORDS, w))
+        );
+        for word in ["", "kas", "nawgn", "zzzzzzzz", "\u{1}"] {
+            assert!(!sorted_lines_contain(KEEP_WORDS, word), "{word}");
+        }
+        assert!(is_listed_word("GitHub") && is_listed_word("windows"));
+    }
 }

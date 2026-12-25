@@ -37,6 +37,7 @@ struct ZgoConfig: Decodable {
     let modern_tone: Bool
     let free_tone: Bool
     let restore_non_vn: Bool
+    let fix_swapped_keys: Bool
     let w2u: Bool
     let brackets: Bool
     let short_finals: Bool
@@ -70,7 +71,7 @@ struct ZgoConfig: Decodable {
     let banking_strip_accents: Bool
 
     private enum CodingKeys: String, CodingKey {
-        case enabled, input_method, modern_tone, free_tone, restore_non_vn, w2u, brackets
+        case enabled, input_method, modern_tone, free_tone, restore_non_vn, fix_swapped_keys, w2u, brackets
         case short_finals, short_onsets, teencode, smart_switch, launch_at_login, toggle_hotkey
         case theme, macros, excluded_apps, browser_apps, shift_left_apps, vn_word_overrides
         case english_autocorrect, app_lang_memory, code_mode, code_terminal_apps, terminal_pace_ms

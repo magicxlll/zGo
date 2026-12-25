@@ -603,6 +603,7 @@ impl SharedApp {
             modern_tone_placement: config.modern_tone,
             free_tone: config.free_tone,
             auto_restore_english: config.restore_non_vn,
+            fix_swapped_keys: config.fix_swapped_keys,
             w_to_u_horn: config.w2u,
             bracket_keys: config.brackets,
             toggle_hotkey: toggle_hotkey_slug(config.toggle_hotkey).to_string(),
