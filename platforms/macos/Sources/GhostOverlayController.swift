@@ -133,7 +133,7 @@ final class GhostOverlayController {
     /// Reacts to a change of the text before the caret. `typed` is the character that was typed
     /// unchanged, or nil when the word was rewritten.
     func lineChanged(_ line: String, typed: UnicodeScalar?) {
-        let (shown, _) = invalidate()
+        let shown = invalidate()
         if let shown = shown, let typed = typed {
             if let rest = Suggestion(json: takeZgoString(zgo_ghost_shrink_json(shown.json, String(typed)))) {
                 keepShowing(rest)
@@ -161,7 +161,7 @@ final class GhostOverlayController {
     /// Takes the suggestion the user can see, if any, and hides it.
     func takeVisible() -> String? {
         guard state.withLock({ $0.visible != nil }) else { return nil }
-        let (shown, _) = invalidate()
+        let shown = invalidate()
         hidePanel()
         return shown?.json
     }
@@ -181,11 +181,12 @@ final class GhostOverlayController {
 
     /// Starts a new generation and returns what was visible until now.
     @discardableResult
-    private func invalidate() -> (Suggestion?, UInt64) {
-        state.withLock {
-            $0.generation += 1
-            defer { $0.visible = nil }
-            return ($0.visible, $0.generation)
+    private func invalidate() -> Suggestion? {
+        state.withLock { state in
+            let shown = state.visible
+            state.generation += 1
+            state.visible = nil
+            return shown
         }
     }
 
