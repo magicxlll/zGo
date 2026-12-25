@@ -260,3 +260,23 @@ pub fn os_bcp47_tag(code: &str) -> Option<&'static str> {
         _ => None,
     }
 }
+
+/// Returns `true` if at least a third of the words carry letters only Vietnamese uses.
+pub fn looks_vietnamese(text: &str) -> bool {
+    let is_vietnamese_letter = |c: char| {
+        matches!(
+            c,
+            'đ' | 'Đ' | 'ă' | 'Ă' | 'ơ' | 'Ơ' | 'ư' | 'Ư' | '\u{1EA0}'..='\u{1EF9}'
+        )
+    };
+    let (mut words, mut hits) = (0usize, 0usize);
+    for word in text
+        .split(|c: char| !c.is_alphabetic())
+        .filter(|w| !w.is_empty())
+        .take(400)
+    {
+        words += 1;
+        hits += usize::from(word.chars().any(is_vietnamese_letter));
+    }
+    hits > 0 && hits * 3 >= words
+}

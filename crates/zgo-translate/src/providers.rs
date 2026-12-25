@@ -203,16 +203,22 @@ pub fn prepare_request(
             let tl = provider_lang_code(provider.kind, target_lang);
             let sep = if endpoint.contains('?') { '&' } else { '?' };
             let url = format!(
-                "{endpoint}{sep}client=gtx&sl={}&tl={}&dt=t&q={}",
+                "{endpoint}{sep}client=gtx&sl={}&tl={}&dt=t",
                 url_encode(sl),
-                url_encode(tl),
-                url_encode(text)
+                url_encode(tl)
             );
+            // The text travels in the body: URLs are length-limited and end up in proxy logs.
             Ok(HttpRequest {
-                method: HttpMethod::Get,
+                method: HttpMethod::Post,
                 url,
-                headers: vec![("User-Agent".into(), BROWSER_USER_AGENT.into())],
-                body: None,
+                headers: vec![
+                    (
+                        "Content-Type".into(),
+                        "application/x-www-form-urlencoded;charset=UTF-8".into(),
+                    ),
+                    ("User-Agent".into(), BROWSER_USER_AGENT.into()),
+                ],
+                body: Some(format!("q={}", url_encode(text))),
                 timeout_ms: FREE_TIMEOUT_MS,
             })
         }

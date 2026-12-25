@@ -1,0 +1,665 @@
+import ApplicationServices
+import Carbon
+import CoreGraphics
+import Foundation
+import ZGoFFI
+
+/// Marker attached to synthetic CGEvents emitted by zGo so the event tap passes them through.
+let kZGoEventMarker: Int64 = 0x5A47_4F32
+
+/// Maximum UTF-16 code units sent per synthetic keyboard event (avoids Chromium/AppKit truncation).
+private let kMaxUTF16Chunk = 20
+
+private let kKeyCodeBackspace: CGKeyCode = 0x33
+private let kKeyCodeReturn: CGKeyCode = 0x24
+private let kKeyCodeKeypadEnter: CGKeyCode = 0x4C
+private let kKeyCodeSpace: CGKeyCode = 0x31
+private let kKeyCodeTab: CGKeyCode = 0x30
+private let kKeyCodeEscape: CGKeyCode = 0x35
+private let kKeyCodeRightArrow: CGKeyCode = 0x7C
+private let kKeyCodeR: CGKeyCode = 0x0F
+private let kKeyCodeZ: CGKeyCode = 0x06
+private let kKeyCodeD: CGKeyCode = 0x02
+private let kKeyCodeF: CGKeyCode = 0x03
+private let kKeyCodeO: CGKeyCode = 0x1F
+
+private let kNavigationKeyCodes: Set<CGKeyCode> = [
+    0x7B, // Left arrow
+    0x7C, // Right arrow
+    0x7D, // Down arrow
+    0x7E, // Up arrow
+    0x73, // Home
+    0x77, // End
+    0x74, // Page Up
+    0x79, // Page Down
+    0x75, // Forward Delete
+]
+
+/// Digits of the numeric keypad: always digits, never VNI tones.
+private let kKeypadDigitKeyCodes: Set<CGKeyCode> = [
+    0x52, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5B, 0x5C,
+]
+
+private let kFunctionKeyCodes: Set<CGKeyCode> = [
+    0x7A, 0x78, 0x63, 0x76, 0x60, 0x61, 0x62, 0x64,
+    0x65, 0x6D, 0x67, 0x6F, 0x69, 0x6B, 0x71, 0x6A,
+    0x40, 0x4F, 0x50, 0x5A,
+]
+
+private let kModifierMask: CGEventFlags = [.maskControl, .maskShift, .maskAlternate, .maskCommand]
+
+enum ZgoAction {
+    case passThrough
+    case consume
+    case replace(backspaces: Int, text: String)
+
+    static func parse(json: String?) -> ZgoAction {
+        guard let obj = jsonObject(json), let kind = obj["kind"] as? String else {
+            return .passThrough
+        }
+        switch kind {
+        case "consume":
+            return .consume
+        case "replace":
+            let bs = (obj["backspaces"] as? NSNumber)?.intValue ?? 0
+            let text = (obj["text"] as? String) ?? ""
+            return .replace(backspaces: max(0, bs), text: text)
+        default:
+            return .passThrough
+        }
+    }
+}
+
+private enum BackspaceAccelAction {
+    case normal
+    case deleteChars(count: Int)
+    case deleteWordFallback
+
+    static func parse(json: String?) -> BackspaceAccelAction {
+        guard let obj = jsonObject(json), let kind = obj["kind"] as? String else {
+            return .normal
+        }
+        switch kind {
+        case "delete_chars":
+            let count = (obj["count"] as? NSNumber)?.intValue ?? 0
+            return count > 0 ? .deleteChars(count: count) : .normal
+        case "delete_word_fallback":
+            return .deleteWordFallback
+        default:
+            return .normal
+        }
+    }
+}
+
+/// Owns the typing session and the event tap, which runs on its own thread.
+///
+/// The tap callback never waits: when the session is busy, the key passes through unchanged.
+final class KeyboardTap {
+    /// Settings the tap reads on every key, replaced as a whole.
+    struct Settings {
+        var toggleHotkey = "ctrl_shift"
+        var searchHotkey = "alt_shift_space"
+        var rescueHotkey = "ctrl_shift_r"
+        var accelBackspace = true
+        var terminalPaceMs = 0
+        var profile: UInt32 = ZGO_PROFILE_NORMAL.rawValue
+        var excluded = false
+    }
+
+    /// Work that belongs to the main thread.
+    enum Command {
+        case toggleVietnamese
+        case translateSelection
+        case translateScreenRegion
+        case openSearch
+    }
+
+    /// Subset of the core `InputPolicy` the tap needs.
+    private struct FieldPolicy: Decodable {
+        var ghost = false
+        var learn = false
+        var smart_enter = false
+    }
+
+    private struct SessionState {
+        let handle: OpaquePointer
+        var policy = FieldPolicy()
+    }
+
+    /// Called on the main thread.
+    var onCommand: ((Command) -> Void)?
+    /// Called on the tap thread with a finished line to learn from.
+    var onLineCompleted: ((String) -> Void)?
+    /// Called on the tap thread with `{"raw","vn"}` when the user confirmed a word override.
+    var onOverrideLearned: ((String) -> Void)?
+
+    private let session: Protected<SessionState>
+    private let settings = Protected(Settings())
+    private let ghost: GhostOverlayController
+    private let thread = RunLoopThread(name: "dev.zgo.keyboard", qos: .userInteractive)
+
+    private var tap: CFMachPort?
+    private var source: CFRunLoopSource?
+
+    // Only touched on the tap thread.
+    private var pendingToggleChord = false
+    private var lastFlags: CGEventFlags = []
+    private var missedKey = false
+
+    init(configJSON: String, ghost: GhostOverlayController) {
+        guard let handle = zgo_session_new(configJSON) ?? zgo_session_new(nil) else {
+            fatalError("zGo Core could not create a typing session")
+        }
+        session = Protected(SessionState(handle: handle))
+        self.ghost = ghost
+    }
+
+    deinit {
+        uninstall()
+        session.withLock { zgo_session_free($0.handle) }
+    }
+
+    // MARK: - Session control (any thread except the tap's)
+
+    var isEnabled: Bool {
+        session.withLock { zgo_session_is_enabled($0.handle) }
+    }
+
+    func updateSettings(_ change: (inout Settings) -> Void) {
+        settings.withLock { change(&$0) }
+    }
+
+    func setProfile(_ profile: UInt32) {
+        session.withLock { zgo_session_set_profile($0.handle, profile) }
+    }
+
+    /// Turns Vietnamese on or off, forgetting the word being typed.
+    func setEnabled(_ enabled: Bool) {
+        ghost.dismiss()
+        session.withLock {
+            zgo_session_set_enabled($0.handle, enabled)
+            zgo_session_reset($0.handle)
+        }
+    }
+
+    func applyConfig(_ config: ZgoConfig) {
+        ghost.dismiss()
+        session.withLock {
+            _ = zgo_session_apply_config($0.handle, config.json)
+            zgo_session_set_enabled($0.handle, config.enabled)
+        }
+    }
+
+    func reset() {
+        ghost.dismiss()
+        session.withLock { zgo_session_reset($0.handle) }
+    }
+
+    /// Restricts help until the newly focused field is known.
+    func beginFieldProbe() {
+        ghost.dismiss()
+        session.withLock {
+            zgo_session_set_policy_pending($0.handle)
+            $0.policy = FieldPolicy()
+        }
+    }
+
+    /// Applies the policy for a field, unless `isCurrent` says focus moved on.
+    func applyField(hintsJSON: String, configJSON: String, isCurrent: () -> Bool) {
+        session.withLock {
+            guard isCurrent() else { return }
+            let policy = takeZgoString(zgo_session_apply_field_json($0.handle, configJSON, hintsJSON))
+            $0.policy = (policy?.data(using: .utf8)).flatMap {
+                try? JSONDecoder().decode(FieldPolicy.self, from: $0)
+            } ?? FieldPolicy()
+        }
+    }
+
+    func rescueLastWord() -> Bool {
+        rewrite { zgo_session_rescue_last_word_json($0) }
+    }
+
+    func toggleRawComposed() -> Bool {
+        rewrite { zgo_session_toggle_raw_json($0) }
+    }
+
+    private func rewrite(_ body: (OpaquePointer) -> UnsafeMutablePointer<CChar>?) -> Bool {
+        ghost.dismiss()
+        let action = ZgoAction.parse(json: session.withLock { takeZgoString(body($0.handle)) })
+        guard case let .replace(backspaces, text) = action else { return false }
+        emitReplacement(backspaces: backspaces, text: text, proxy: nil)
+        return true
+    }
+
+    // MARK: - Event tap lifetime (main thread)
+
+    var isInstalled: Bool { tap != nil }
+
+    func install() -> Bool {
+        guard tap == nil else { return true }
+        let mask: CGEventMask =
+            (1 << CGEventType.keyDown.rawValue) |
+            (1 << CGEventType.flagsChanged.rawValue) |
+            (1 << CGEventType.leftMouseDown.rawValue) |
+            (1 << CGEventType.rightMouseDown.rawValue) |
+            (1 << CGEventType.otherMouseDown.rawValue)
+        let callback: CGEventTapCallBack = { proxy, type, event, userInfo in
+            guard let userInfo = userInfo else {
+                return Unmanaged.passUnretained(event)
+            }
+            let owner = Unmanaged<KeyboardTap>.fromOpaque(userInfo).takeUnretainedValue()
+            return owner.handleEvent(proxy: proxy, type: type, event: event)
+        }
+        guard let created = CGEvent.tapCreate(
+            tap: .cgSessionEventTap,
+            place: .headInsertEventTap,
+            options: .defaultTap,
+            eventsOfInterest: mask,
+            callback: callback,
+            userInfo: Unmanaged.passUnretained(self).toOpaque()
+        ) else {
+            return false
+        }
+        tap = created
+        let createdSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, created, 0)
+        source = createdSource
+        CFRunLoopAddSource(thread.runLoop, createdSource, .commonModes)
+        CGEvent.tapEnable(tap: created, enable: true)
+        return true
+    }
+
+    func uninstall() {
+        guard let installed = tap else { return }
+        CGEvent.tapEnable(tap: installed, enable: false)
+        if let source = source {
+            CFRunLoopRemoveSource(thread.runLoop, source, .commonModes)
+        }
+        CFMachPortInvalidate(installed)
+        // A callback may still be running; it reads `tap`.
+        thread.drain(timeout: 1)
+        source = nil
+        tap = nil
+    }
+
+    // MARK: - Event handling (tap thread)
+
+    private func send(_ command: Command) {
+        DispatchQueue.main.async { [weak self] in
+            self?.onCommand?(command)
+        }
+    }
+
+    /// Runs `body` on the session, or returns nil at once if another thread is using it.
+    private func trySession<T>(_ body: (inout SessionState) -> T) -> T? {
+        let result: T? = session.withLockIfAvailable { state in
+            if missedKey {
+                // The buffer no longer matches the screen.
+                missedKey = false
+                zgo_session_reset(state.handle)
+            }
+            return body(&state)
+        }
+        if result == nil { missedKey = true }
+        return result
+    }
+
+    private func processKey(_ state: SessionState, _ kind: ZgoKeyKind, _ codepoint: UInt32 = 0) -> ZgoAction {
+        ZgoAction.parse(json: takeZgoString(zgo_session_process_key_json(state.handle, kind.rawValue, codepoint)))
+    }
+
+    private func endWord() {
+        ghost.dismiss()
+        _ = trySession { processKey($0, ZGO_KEY_BOUNDARY) }
+    }
+
+    private func handleEvent(proxy: CGEventTapProxy, type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+        let pass = Unmanaged.passUnretained(event)
+
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            if let tap = tap {
+                CGEvent.tapEnable(tap: tap, enable: true)
+            }
+            // Keys were missed while the tap was off.
+            missedKey = true
+            ghost.dismiss()
+            return pass
+        }
+
+        // Immediately ignore synthetic events injected by zGo itself.
+        if event.getIntegerValueField(.eventSourceUserData) == kZGoEventMarker {
+            return pass
+        }
+
+        if type == .leftMouseDown || type == .rightMouseDown || type == .otherMouseDown {
+            pendingToggleChord = false
+            endWord()
+            return pass
+        }
+
+        let config = settings.current
+        if type == .flagsChanged {
+            handleFlagsChanged(event.flags, config)
+            return pass
+        }
+        guard type == .keyDown else { return pass }
+
+        // Any regular keyDown cancels a pending modifier-only toggle chord.
+        pendingToggleChord = false
+
+        let keyCode = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))
+        let mods = event.flags.intersection(kModifierMask)
+
+        if config.toggleHotkey == "alt_z", keyCode == kKeyCodeZ, mods == .maskAlternate {
+            send(.toggleVietnamese)
+            return nil
+        }
+        if matchesRescueHotkey(config.rescueHotkey, keyCode: keyCode, mods: mods) {
+            ghost.dismiss()
+            let json = trySession { takeZgoString(zgo_session_rescue_last_word_json($0.handle)) } ?? nil
+            _ = perform(ZgoAction.parse(json: json), pass: pass, proxy: proxy, config)
+            return nil
+        }
+        // Translation hotkeys: Cmd+Shift+D (selection) and Cmd+Shift+O (screen OCR).
+        if mods == [.maskCommand, .maskShift] {
+            if keyCode == kKeyCodeD {
+                send(.translateSelection)
+                return nil
+            }
+            if keyCode == kKeyCodeO {
+                send(.translateScreenRegion)
+                return nil
+            }
+        }
+        if matchesSearchHotkey(config.searchHotkey, keyCode: keyCode, mods: mods) {
+            send(.openSearch)
+            return nil
+        }
+
+        // Password fields: the system hides these keys from other taps, and zGo stays out as well.
+        if config.excluded || IsSecureEventInputEnabled() {
+            ghost.dismiss()
+            missedKey = true
+            return pass
+        }
+
+        // Option+Right accepts the next word of a visible suggestion.
+        if keyCode == kKeyCodeRightArrow, mods == .maskAlternate, let word = ghost.takeFirstWord() {
+            return accept(word, proxy: proxy, config) ? nil : pass
+        }
+
+        // Let Cmd/Ctrl shortcuts pass through and reset the active typing word.
+        if mods.contains(.maskCommand) || mods.contains(.maskControl)
+            || kNavigationKeyCodes.contains(keyCode)
+            || kKeypadDigitKeyCodes.contains(keyCode)
+        {
+            endWord()
+            return pass
+        }
+        if kFunctionKeyCodes.contains(keyCode) {
+            ghost.dismiss()
+            _ = trySession { zgo_session_reset($0.handle) }
+            return pass
+        }
+
+        // Tab accepts a suggestion only while the user can see it.
+        if keyCode == kKeyCodeTab, mods.isEmpty, let suggestion = ghost.takeVisible() {
+            return accept(suggestion, proxy: proxy, config) ? nil : pass
+        }
+
+        switch keyCode {
+        case kKeyCodeReturn, kKeyCodeKeypadEnter:
+            return handleEnter(plain: mods.isEmpty, pass: pass, proxy: proxy, config)
+        case kKeyCodeBackspace:
+            if config.accelBackspace, mods.isEmpty,
+               accelerateBackspace(isRepeat: event.getIntegerValueField(.keyboardEventAutorepeat) != 0, proxy: proxy, config)
+            {
+                return nil
+            }
+            return handleKey(ZGO_KEY_BACKSPACE, typed: nil, pass: pass, proxy: proxy, config)
+        case kKeyCodeSpace:
+            return handleKey(ZGO_KEY_SPACE, typed: " ", pass: pass, proxy: proxy, config)
+        case kKeyCodeTab:
+            return handleKey(ZGO_KEY_TAB, typed: nil, pass: pass, proxy: proxy, config)
+        case kKeyCodeEscape:
+            return handleKey(ZGO_KEY_ESCAPE, typed: nil, pass: pass, proxy: proxy, config)
+        default:
+            guard let scalar = singleScalar(of: event) else {
+                endWord()
+                return pass
+            }
+            return handleKey(ZGO_KEY_CHAR, typed: scalar, pass: pass, proxy: proxy, config)
+        }
+    }
+
+    private func perform(
+        _ action: ZgoAction, pass: Unmanaged<CGEvent>, proxy: CGEventTapProxy, _ config: Settings
+    ) -> Unmanaged<CGEvent>? {
+        switch action {
+        case .passThrough:
+            return pass
+        case .consume:
+            return nil
+        case let .replace(backspaces, text):
+            emitReplacement(backspaces: backspaces, text: text, proxy: proxy, config: config)
+            return nil
+        }
+    }
+
+    private func handleKey(
+        _ kind: ZgoKeyKind, typed: UnicodeScalar?,
+        pass: Unmanaged<CGEvent>, proxy: CGEventTapProxy, _ config: Settings
+    ) -> Unmanaged<CGEvent>? {
+        let suggests = kind != ZGO_KEY_TAB && kind != ZGO_KEY_ESCAPE
+        let outcome = trySession { state -> (ZgoAction, String?, String?) in
+            let action = processKey(state, kind, kind == ZGO_KEY_CHAR ? typed?.value ?? 0 : 0)
+            let learned = takeZgoString(zgo_session_take_learned_override_json(state.handle))
+            let line = suggests && state.policy.ghost
+                ? takeZgoString(zgo_session_current_line(state.handle)) : nil
+            return (action, learned, line)
+        }
+        guard let (action, learned, line) = outcome else {
+            ghost.dismiss()
+            return pass
+        }
+        let result = perform(action, pass: pass, proxy: proxy, config)
+        if let learned = learned {
+            onOverrideLearned?(learned)
+        }
+        if let line = line, !line.isEmpty {
+            // A replacement rewrites the current word, so it says nothing about the suggestion.
+            var unchanged: UnicodeScalar?
+            if case .passThrough = action { unchanged = typed }
+            ghost.lineChanged(line, typed: unchanged)
+        } else {
+            ghost.dismiss()
+        }
+        return result
+    }
+
+    private func handleEnter(
+        plain: Bool, pass: Unmanaged<CGEvent>, proxy: CGEventTapProxy, _ config: Settings
+    ) -> Unmanaged<CGEvent>? {
+        ghost.dismiss()
+        let outcome = trySession { state -> (ZgoAction, String?) in
+            var smart = ZgoAction.passThrough
+            if plain, state.policy.smart_enter {
+                smart = ZgoAction.parse(json: takeZgoString(zgo_session_smart_enter_json(state.handle)))
+            }
+            let normal = processKey(state, ZGO_KEY_ENTER)
+            let line = takeZgoString(zgo_session_take_completed_line(state.handle))
+            let learnable = state.policy.learn ? line : nil
+            if case .replace = smart { return (smart, learnable) }
+            return (normal, learnable)
+        }
+        guard let (action, line) = outcome else { return pass }
+        if let line = line, !line.isEmpty {
+            onLineCompleted?(line)
+        }
+        return perform(action, pass: pass, proxy: proxy, config)
+    }
+
+    /// Deletes a longer stretch while Backspace is held, returning whether the key was handled.
+    private func accelerateBackspace(isRepeat: Bool, proxy: CGEventTapProxy, _ config: Settings) -> Bool {
+        let nowMs = UInt64(max(0, Date().timeIntervalSince1970 * 1000))
+        let action = trySession { state -> BackspaceAccelAction in
+            let action = BackspaceAccelAction.parse(
+                json: takeZgoString(zgo_session_backspace_accel_json(state.handle, nowMs, isRepeat))
+            )
+            switch action {
+            case let .deleteChars(count):
+                for _ in 0..<count { _ = processKey(state, ZGO_KEY_BACKSPACE) }
+            case .deleteWordFallback:
+                _ = processKey(state, ZGO_KEY_BOUNDARY)
+            case .normal:
+                break
+            }
+            return action
+        }
+        switch action {
+        case let .deleteChars(count):
+            ghost.dismiss()
+            emitReplacement(backspaces: count, text: "", proxy: proxy, config: config)
+            return true
+        case .deleteWordFallback:
+            ghost.dismiss()
+            post(keyCode: kKeyCodeBackspace, flags: .maskAlternate, proxy: proxy)
+            return true
+        case .normal, nil:
+            return false
+        }
+    }
+
+    /// Inserts `suggestion`, returning whether the triggering key must be swallowed.
+    private func accept(_ suggestion: String, proxy: CGEventTapProxy, _ config: Settings) -> Bool {
+        let outcome = trySession { state in
+            (
+                ZgoAction.parse(json: takeZgoString(zgo_session_accept_ghost_json(state.handle, suggestion))),
+                takeZgoString(zgo_session_current_line(state.handle))
+            )
+        }
+        guard let (action, line) = outcome, case let .replace(backspaces, text) = action else {
+            return false
+        }
+        ghost.accepted(suggestion)
+        emitReplacement(backspaces: backspaces, text: text, proxy: proxy, config: config)
+        if let line = line {
+            ghost.lineChanged(line, typed: nil)
+        }
+        return true
+    }
+
+    private func handleFlagsChanged(_ flags: CGEventFlags, _ config: Settings) {
+        let current = flags.intersection(kModifierMask)
+        let previous = lastFlags
+        lastFlags = current
+
+        let chord: CGEventFlags
+        switch config.toggleHotkey {
+        case "ctrl_shift":
+            chord = [.maskControl, .maskShift]
+        case "alt_shift":
+            chord = [.maskAlternate, .maskShift]
+        default:
+            pendingToggleChord = false
+            return
+        }
+
+        if current == chord {
+            pendingToggleChord = true
+        } else if pendingToggleChord && current.isStrictSubset(of: chord) && previous == chord {
+            pendingToggleChord = false
+            send(.toggleVietnamese)
+        } else if !current.isSubset(of: chord) {
+            pendingToggleChord = false
+        }
+    }
+
+    private func matchesRescueHotkey(_ hotkey: String, keyCode: CGKeyCode, mods: CGEventFlags) -> Bool {
+        switch hotkey {
+        case "ctrl_alt_z":
+            return keyCode == kKeyCodeZ && mods == [.maskControl, .maskAlternate]
+        case "shift_esc":
+            return keyCode == kKeyCodeEscape && mods == .maskShift
+        default: // "ctrl_shift_r"
+            return keyCode == kKeyCodeR && mods == [.maskControl, .maskShift]
+        }
+    }
+
+    private func matchesSearchHotkey(_ hotkey: String, keyCode: CGKeyCode, mods: CGEventFlags) -> Bool {
+        switch hotkey {
+        case "alt_shift_space":
+            return mods == [.maskAlternate, .maskShift] && keyCode == kKeyCodeSpace
+        case "ctrl_shift_f":
+            return mods == [.maskControl, .maskShift] && keyCode == kKeyCodeF
+        case "ctrl_alt_space":
+            return mods == [.maskControl, .maskAlternate] && keyCode == kKeyCodeSpace
+        case "alt_space":
+            return mods == [.maskAlternate] && keyCode == kKeyCodeSpace
+        default:
+            return false
+        }
+    }
+
+    private func singleScalar(of event: CGEvent) -> UnicodeScalar? {
+        var chars = [UniChar](repeating: 0, count: 4)
+        var actualLength = 0
+        event.keyboardGetUnicodeString(
+            maxStringLength: chars.count,
+            actualStringLength: &actualLength,
+            unicodeString: &chars
+        )
+        guard actualLength > 0 else { return nil }
+        let scalars = String(utf16CodeUnits: chars, count: actualLength).unicodeScalars
+        return scalars.count == 1 ? scalars.first : nil
+    }
+
+    // MARK: - Synthetic events
+
+    /// Posts a key press. Inside the tap callback, `proxy` places it right before the next key the
+    /// user typed; posting through the system queue could land after that key and scramble letters.
+    private func post(
+        keyCode: CGKeyCode, flags: CGEventFlags, proxy: CGEventTapProxy?, text: [UniChar] = []
+    ) {
+        let source = CGEventSource(stateID: .hidSystemState)
+        for keyDown in [true, false] {
+            guard let event = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: keyDown) else {
+                continue
+            }
+            event.flags = flags
+            event.setIntegerValueField(.eventSourceUserData, value: kZGoEventMarker)
+            if !text.isEmpty {
+                event.keyboardSetUnicodeString(stringLength: text.count, unicodeString: text)
+            }
+            if let proxy = proxy {
+                event.tapPostEvent(proxy)
+            } else {
+                event.post(tap: .cghidEventTap)
+            }
+        }
+    }
+
+    private func emitReplacement(
+        backspaces: Int, text: String, proxy: CGEventTapProxy?, config: Settings? = nil
+    ) {
+        for _ in 0..<backspaces {
+            post(keyCode: kKeyCodeBackspace, flags: [], proxy: proxy)
+        }
+        guard !text.isEmpty else { return }
+
+        // Pace backspace-to-insert gap inside terminals/IDEs to avoid reordered characters.
+        let config = config ?? settings.current
+        if backspaces > 0, config.profile == ZGO_PROFILE_CODE_TERMINAL.rawValue, config.terminalPaceMs > 0 {
+            usleep(useconds_t(min(config.terminalPaceMs, 15) * 1000))
+        }
+
+        let units = Array(text.utf16)
+        var start = 0
+        while start < units.count {
+            var end = min(start + kMaxUTF16Chunk, units.count)
+            // Never separate the two halves of a surrogate pair.
+            if end < units.count, UTF16.isLeadSurrogate(units[end - 1]) { end -= 1 }
+            post(keyCode: 0, flags: [], proxy: proxy, text: Array(units[start..<end]))
+            start = end
+        }
+    }
+}

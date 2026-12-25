@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 /// Fixed terminology rule enforced across both traditional and AI translation engines.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GlossaryEntry {
     pub src: String,
     pub dst: String,
@@ -16,7 +16,7 @@ pub struct GlossaryEntry {
 }
 
 /// Post-translation find/replace fix rule.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ErrorFixRule {
     pub find: String,
     pub replace: String,

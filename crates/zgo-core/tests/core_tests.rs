@@ -3,12 +3,12 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::json;
 use zgo_core::{
-    AppConfig, AppProfile, BackspaceAccelerator, BackspaceAction, CaseMode, GhostSuggestion,
-    HabitStore, InputMethod, MacroEntry, OtaStatus, SessionAction, SessionKey, SmartEnterResult,
-    ThemeMode, ToggleHotkey, TypingSession, charset_names, compute_smart_enter,
-    convert_clipboard_text, english_dict_lookup, fold_vi, is_allowed_ota_url, is_newer_version,
-    is_sensitive_text, minimal_char_diff, parse_github_release, parse_sha256sums, sha256_file_hex,
-    verify_file_sha256sums, verify_sha256_hex,
+    AppConfig, AppProfile, BackspaceAccelerator, BackspaceAction, CaseMode, FieldHints,
+    GhostSuggestion, HabitStore, InputMethod, InputPolicy, MacroEntry, OtaStatus, SessionAction,
+    SessionKey, SmartEnterResult, ThemeMode, ToggleHotkey, TypingSession, charset_names,
+    compute_smart_enter, convert_clipboard_text, english_dict_lookup, fold_vi, is_allowed_ota_url,
+    is_newer_version, is_sensitive_text, minimal_char_diff, parse_github_release, parse_sha256sums,
+    sha256_file_hex, verify_file_sha256sums, verify_sha256_hex,
 };
 
 fn apply_action(screen: &mut String, key: SessionKey, action: SessionAction) {
@@ -999,37 +999,186 @@ fn ota_url_semver_release_parse_and_sha256_verification() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+fn press(session: &mut TypingSession, screen: &mut String, key: SessionKey) {
+    let action = session.process_key(key);
+    apply_action(screen, key, action);
+}
+
 #[test]
-fn her_backspace_learns_vn_override_and_persists_casing() {
+fn backspace_only_deletes_one_char_of_english_words() {
+    let cfg = config_with_method(InputMethod::Telex);
+    for word in ["files", "class", "her", "for", "windows", "status"] {
+        let mut session = TypingSession::new(&cfg);
+        let mut screen = type_str(&mut session, word);
+        assert_eq!(screen, word);
+        press(&mut session, &mut screen, SessionKey::Backspace);
+        assert_eq!(screen, word[..word.len() - 1], "{word}");
+        assert_eq!(session.take_learned_vn_override(), None, "{word}");
+    }
+}
+
+#[test]
+fn retyping_the_deleted_tone_key_forces_vietnamese_and_learns_on_second_time() {
     let cfg = config_with_method(InputMethod::Telex);
     let mut session = TypingSession::new(&cfg);
-    let mut screen = type_str(&mut session, "her");
-    // Simulate user typing 'her' (either restored as "her" or composed as "hẻ").
-    if screen == "her" {
-        let bs = session.process_key(SessionKey::Backspace);
-        apply_action(&mut screen, SessionKey::Backspace, bs);
-        assert_eq!(screen, "hẻ");
-        assert_eq!(
-            session.take_learned_vn_override(),
-            Some(("her".to_string(), "hẻ".to_string()))
-        );
-    } else {
-        // If engine kept "hẻ" during typing, test Space restore -> BS -> BS.
-        let sp = session.process_key(SessionKey::Space);
-        apply_action(&mut screen, SessionKey::Space, sp);
-        if screen.trim_end() == "her" {
-            let bs1 = session.process_key(SessionKey::Backspace);
-            apply_action(&mut screen, SessionKey::Backspace, bs1);
-            let bs2 = session.process_key(SessionKey::Backspace);
-            apply_action(&mut screen, SessionKey::Backspace, bs2);
-            assert_eq!(screen, "hẻ");
-            assert_eq!(
-                session.take_learned_vn_override(),
-                Some(("her".to_string(), "hẻ".to_string()))
-            );
-        }
-    }
 
+    // Active word: her <BS> r -> hẻ, applied now but not yet remembered.
+    let mut screen = type_str(&mut session, "her");
+    press(&mut session, &mut screen, SessionKey::Backspace);
+    press(&mut session, &mut screen, SessionKey::Char('r'));
+    assert_eq!(screen, "hẻ");
+    press(&mut session, &mut screen, SessionKey::Space);
+    assert_eq!(screen, "hẻ ");
+    assert_eq!(session.take_learned_vn_override(), None);
+
+    // The one-off choice does not leak into the next word.
+    let mut screen = type_str(&mut session, "her ");
+    assert_eq!(screen, "her ");
+
+    // Second confirmation (after a space this time) is remembered.
+    press(&mut session, &mut screen, SessionKey::Backspace);
+    press(&mut session, &mut screen, SessionKey::Backspace);
+    assert_eq!(screen, "he");
+    press(&mut session, &mut screen, SessionKey::Char('r'));
+    assert_eq!(screen, "hẻ");
+    assert_eq!(
+        session.take_learned_vn_override(),
+        Some(("her".to_string(), "hẻ".to_string()))
+    );
+
+    // Results that are not Vietnamese syllables are never forced.
+    for word in ["files", "class", "windows"] {
+        let mut session = TypingSession::new(&cfg);
+        let mut screen = type_str(&mut session, word);
+        press(&mut session, &mut screen, SessionKey::Backspace);
+        let last = word.chars().last().unwrap();
+        press(&mut session, &mut screen, SessionKey::Char(last));
+        assert_eq!(screen, word);
+    }
+}
+
+#[test]
+fn legacy_garbage_overrides_are_dropped_on_load() {
+    let mut cfg = AppConfig::default();
+    for (raw, vn) in [("files", "filé"), ("class", "clás"), ("her", "hẻ")] {
+        cfg.vn_word_overrides.insert(raw.into(), vn.into());
+    }
+    cfg.sanitize();
+    assert_eq!(
+        cfg.vn_word_overrides.keys().collect::<Vec<_>>(),
+        vec!["her"]
+    );
+}
+
+#[test]
+fn builtin_app_lists_migrate_once_and_keep_user_removals() {
+    let mut old: AppConfig = serde_json::from_value(json!({
+        "browser_apps": ["chrome.exe"],
+        "code_terminal_apps": ["my-term.exe"]
+    }))
+    .unwrap();
+    old.sanitize();
+    assert_eq!(
+        old.app_profile("com.google.Chrome"),
+        AppProfile::BrowserOmnibox
+    );
+    assert_eq!(
+        old.app_profile("com.mitchellh.ghostty"),
+        AppProfile::CodeTerminal
+    );
+    assert_eq!(old.app_profile("my-term.exe"), AppProfile::CodeTerminal);
+
+    old.code_terminal_apps
+        .retain(|a| a != "com.mitchellh.ghostty");
+    let mut again: AppConfig = serde_json::from_value(serde_json::to_value(&old).unwrap()).unwrap();
+    again.sanitize();
+    assert_eq!(
+        again.app_profile("com.mitchellh.ghostty"),
+        AppProfile::Normal
+    );
+}
+
+#[test]
+fn secure_policy_passes_keys_through_without_remembering_them() {
+    let cfg = AppConfig::default();
+    let mut session = TypingSession::new(&cfg);
+    let hints = FieldHints {
+        is_password: true,
+        role: "edit".into(),
+        ..FieldHints::default()
+    };
+    session.set_policy(InputPolicy::resolve(&cfg, AppProfile::Normal, &hints));
+    assert_eq!(type_str(&mut session, "matkhaaus "), "matkhaaus ");
+    assert_eq!(session.current_line(), "");
+    assert_eq!(session.raw_keys(), "");
+    assert_eq!(session.rescue_last_word(), SessionAction::PassThrough);
+    assert_eq!(
+        type_str(&mut session, "mot dong bi mat\n"),
+        "mot dong bi mat\n"
+    );
+    assert_eq!(session.take_completed_line(), None);
+
+    session.set_policy(InputPolicy::default());
+    assert_eq!(type_str(&mut session, "vieetj "), "việt ");
+}
+
+#[test]
+fn no_line_is_captured_when_policy_forbids_learning() {
+    let mut session = TypingSession::new(&AppConfig::default());
+    session.set_policy(InputPolicy::pending());
+    assert_eq!(type_str(&mut session, "xin chaof\n"), "xin chào\n");
+    assert_eq!(session.take_completed_line(), None);
+}
+
+#[test]
+fn banking_policy_emits_unaccented_text_while_typing_telex() {
+    let mut session = TypingSession::new(&AppConfig::default());
+    session.set_policy(InputPolicy {
+        strip_accents: true,
+        banking: true,
+        ..InputPolicy::default()
+    });
+    assert_eq!(
+        type_str(&mut session, "Nguyeenx Vawn DDuwcs chuyeenr tieenf nhaf "),
+        "Nguyen Van Duc chuyen tien nha "
+    );
+    let mut screen = type_str(&mut session, "tieengs");
+    assert_eq!(screen, "tieng");
+    for left in ["tien", "tie", "ti", "t", ""] {
+        press(&mut session, &mut screen, SessionKey::Backspace);
+        assert_eq!(screen, left);
+    }
+}
+
+#[test]
+fn sensitive_filter_catches_passwords_cards_and_otp() {
+    for s in [
+        "MatKhau@2024",
+        "Sunshine2024!",
+        "hunter2hunter2",
+        "4111111111111111",
+        "4111 1111 1111 1111",
+        "123456",
+        "OTP 482913",
+        "ma pin la 1234",
+        "mật khẩu wifi abc12345",
+    ] {
+        assert!(is_sensitive_text(s), "{s}");
+    }
+    for s in [
+        "họp lúc 14h30 ngày 25",
+        "Windows11",
+        "năm 2024 tăng 15%",
+        "quên mật khẩu thì làm sao",
+        "cargo test --workspace",
+        "phiên bản v0.0.6",
+    ] {
+        assert!(!is_sensitive_text(s), "{s}");
+    }
+}
+
+#[test]
+fn her_override_applies_with_casing() {
     // Applying learned override makes future "her"/"Her"/"HER" emit "hẻ"/"Hẻ"/"HẺ".
     let mut cfg_with_ov = config_with_method(InputMethod::Telex);
     cfg_with_ov
@@ -1174,4 +1323,66 @@ fn harper_grammar_engine_and_ghost_v2_learning_helpers() {
     assert_eq!(shrunk.replace_len, 5);
     assert_eq!(shrunk.replacement, "kiểm tra lỗi");
     assert!(shrink_suggestion(&sug, "xyz").is_none());
+}
+
+#[test]
+fn ghost_is_confident_language_aware_and_learns_from_rejection() {
+    use zgo_core::split_first_word;
+    let mut store = HabitStore::new_empty();
+    let sug = |store: &HabitStore, line: &str| {
+        store
+            .predict(line, 1_000)
+            .map(|s| (s.suffix, s.replace_len, s.replacement))
+    };
+    let plain = |t: &str| Some((t.to_string(), 0, t.to_string()));
+
+    // Ambiguous short prefixes stay quiet; Vietnamese lines never get English completions.
+    assert_eq!(sug(&store, "to"), None);
+    assert_eq!(sug(&store, "tra"), None);
+    assert_eq!(sug(&store, "toi"), None);
+    assert_eq!(sug(&store, "để trans"), None);
+
+    // Everyday compounds, accented and unaccented.
+    assert_eq!(sug(&store, "công"), plain(" việc"));
+    assert_eq!(sug(&store, "được "), plain("không"));
+    assert_eq!(sug(&store, "công ty "), plain("cổ phần"));
+    assert_eq!(sug(&store, "hợp đồng lao độ"), plain("ng"));
+    assert_eq!(
+        sug(&store, "Trien kh"),
+        Some(("ai".into(), 8, "Triển khai".into()))
+    );
+    // English keeps working in English lines.
+    assert_eq!(sug(&store, "transac"), plain("tion"));
+
+    // One sighting is not a habit, two are.
+    store.learn_word_pair(Some("gặp"), "Khánh", 900);
+    assert_eq!(sug(&store, "gặp Kh"), plain("ó khăn"));
+    store.learn_word_pair(Some("gặp"), "Khánh", 950);
+    assert_eq!(sug(&store, "gặp Kh"), plain("ánh"));
+
+    // Typing over the same visible suggestion three times mutes it.
+    let shown = store.predict("được ", 1_000).unwrap();
+    for _ in 0..3 {
+        assert_eq!(sug(&store, "được "), plain("không"));
+        store.note_ghost_outcome(&shown, false);
+    }
+    assert_ne!(sug(&store, "được "), plain("không"));
+
+    // Word-by-word acceptance.
+    let long = GhostSuggestion {
+        suffix: "tra lỗi hệ thống".into(),
+        replace_len: 5,
+        replacement: "kiểm tra lỗi hệ thống".into(),
+    };
+    let first = split_first_word(&long).unwrap();
+    assert_eq!(
+        (first.replacement.as_str(), first.replace_len),
+        ("kiểm tra", 5)
+    );
+    let macro_preview = GhostSuggestion {
+        suffix: " → xin chào".into(),
+        replace_len: 3,
+        replacement: "xin chào".into(),
+    };
+    assert_eq!(split_first_word(&macro_preview), None);
 }

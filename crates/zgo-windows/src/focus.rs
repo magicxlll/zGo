@@ -1,34 +1,40 @@
 use std::{
+    collections::HashSet,
     path::Path,
-    sync::{Arc, OnceLock, atomic::Ordering},
+    sync::{Arc, Mutex, OnceLock, atomic::Ordering},
 };
 
 use windows::{
     Win32::{
-        Foundation::{CloseHandle, HANDLE, HWND},
+        Foundation::{CloseHandle, E_ACCESSDENIED, HANDLE, HWND},
+        Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation},
         System::{
             Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize},
             Threading::{
-                GetCurrentThreadId, OpenProcess, PROCESS_NAME_WIN32,
-                PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+                GetCurrentProcess, GetCurrentThreadId, OpenProcess, OpenProcessToken,
+                PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
             },
         },
         UI::{
             Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent},
             WindowsAndMessaging::{
-                DispatchMessageW, EVENT_SYSTEM_FOREGROUND, GetForegroundWindow, GetMessageW,
-                GetWindowThreadProcessId, MSG, PM_NOREMOVE, PeekMessageW, TranslateMessage,
-                WINEVENT_OUTOFCONTEXT,
+                DispatchMessageW, EVENT_OBJECT_FOCUS, EVENT_SYSTEM_FOREGROUND, GA_ROOT,
+                GetAncestor, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId, MSG,
+                PM_NOREMOVE, PeekMessageW, TranslateMessage, WINEVENT_OUTOFCONTEXT,
             },
         },
     },
     core::PWSTR,
 };
-use zgo_core::AppProfile;
+use zgo_core::{AppProfile, FieldHints};
 
 use crate::{
+    field_probe::{self, ProbeRequest},
     ghost_overlay,
-    state::{ActiveApp, SharedApp, WM_THREAD_QUIT, app_profile_to_u8, wide_slice_to_string},
+    state::{
+        ActiveApp, SharedApp, WM_APP_ELEVATED_NOTICE, WM_THREAD_QUIT, app_profile_to_u8,
+        wide_slice_to_string,
+    },
 };
 
 static SHARED: OnceLock<Arc<SharedApp>> = OnceLock::new();
@@ -46,6 +52,115 @@ impl Drop for ProcessHandleGuard {
         }
     }
 }
+
+/// Returns whether `process` runs with administrator rights.
+fn is_elevated(process: HANDLE) -> bool {
+    let mut token = HANDLE::default();
+    if let Err(err) = unsafe { OpenProcessToken(process, TOKEN_QUERY, &mut token) } {
+        // The token of a higher-privileged process cannot even be opened.
+        return err.code() == E_ACCESSDENIED;
+    }
+    let token = ProcessHandleGuard(token);
+    let mut elevation = TOKEN_ELEVATION::default();
+    let mut len = 0u32;
+    unsafe {
+        GetTokenInformation(
+            token.0,
+            TokenElevation,
+            Some((&raw mut elevation).cast()),
+            size_of::<TOKEN_ELEVATION>() as u32,
+            &mut len,
+        )
+    }
+    .is_ok()
+        && elevation.TokenIsElevated != 0
+}
+
+/// Tells the user once per application that Windows keeps elevated windows out of zGo's reach.
+fn notify_if_out_of_reach(shared: &SharedApp, pid: u32, exe_name: &str) {
+    static NOTIFIED: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+    if is_elevated(unsafe { GetCurrentProcess() }) {
+        return;
+    }
+    let Ok(process) = (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) })
+    else {
+        return;
+    };
+    let process = ProcessHandleGuard(process);
+    if is_elevated(process.0)
+        && let Ok(mut seen) = NOTIFIED.lock()
+        && seen
+            .get_or_insert_with(HashSet::new)
+            .insert(exe_name.to_string())
+    {
+        shared.post_tray(WM_APP_ELEVATED_NOTICE);
+    }
+}
+
+/// Restricts typing help and asks `field_probe` what the newly focused field is.
+fn probe_focused_field(shared: &SharedApp, hwnd: HWND, app_id: &str) {
+    let generation = shared.focus_generation.fetch_add(1, Ordering::AcqRel) + 1;
+    if field_probe::is_native_password(hwnd) {
+        if let Ok(mut hints) = shared.field_hints.lock() {
+            *hints = FieldHints {
+                app_id: app_id.to_string(),
+                is_password: true,
+                ..FieldHints::default()
+            };
+        }
+        shared.refresh_input_policy(Some(generation));
+        return;
+    }
+    if let Ok(mut session) = shared.session.lock() {
+        let policy = session.policy().while_probing();
+        session.set_policy(policy);
+    }
+    let Ok((excluded, profile)) = shared.engine.lock().map(|st| {
+        (
+            st.config.is_excluded_app(app_id),
+            st.config.app_profile(app_id),
+        )
+    }) else {
+        return;
+    };
+    // zGo stays out of excluded programs (games, remote desktops) altogether.
+    if excluded {
+        return;
+    }
+    field_probe::request(ProbeRequest {
+        generation,
+        app_id: app_id.to_string(),
+        is_browser: profile == AppProfile::BrowserOmnibox,
+    });
+}
+
+/// Handles keyboard focus moving between fields of the foreground window.
+fn handle_field_focus(hwnd: HWND) {
+    let Some(shared) = SHARED.get() else {
+        return;
+    };
+    // Popups such as completion lists report focus without taking the keyboard.
+    if unsafe { GetAncestor(hwnd, GA_ROOT) } != unsafe { GetForegroundWindow() } {
+        return;
+    }
+    let mut pid = 0u32;
+    unsafe {
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+    }
+    let app_id = if pid == std::process::id() {
+        OWN_APP_ID.to_string()
+    } else {
+        shared
+            .engine
+            .lock()
+            .map(|st| st.active_app.name.clone())
+            .unwrap_or_default()
+    };
+    probe_focused_field(shared, hwnd, &app_id);
+}
+
+/// Application id used while zGo's own windows are focused.
+const OWN_APP_ID: &str = "zgo.exe";
 
 fn query_exe_info(hwnd: HWND) -> Option<(u32, String)> {
     if hwnd.0.is_null() {
@@ -90,10 +205,13 @@ fn handle_foreground_change(hwnd: HWND) {
     let Some((pid, exe_name)) = query_exe_info(hwnd) else {
         return;
     };
-    // Keep previous app context when focusing zGo's own windows.
+    // Keep previous app context when focusing zGo's own windows, but not its field policy: the
+    // settings page has API key fields.
     if pid == std::process::id() {
+        probe_focused_field(shared, hwnd, OWN_APP_ID);
         return;
     }
+    let app_id = exe_name.clone();
 
     let mut config_to_save = None;
     let mut changed = false;
@@ -159,7 +277,7 @@ fn handle_foreground_change(hwnd: HWND) {
         shared.clear_active_ghost();
         ghost_overlay::hide();
         if let Ok(mut session) = shared.session.lock() {
-            if shared.auto_learn_enabled.load(Ordering::Relaxed) {
+            if session.policy().learn {
                 let line = session.current_line().trim().to_string();
                 if line.chars().count() >= 6 {
                     shared.queue_learn_line(line);
@@ -176,11 +294,14 @@ fn handle_foreground_change(hwnd: HWND) {
         }
     }
 
+    probe_focused_field(shared, hwnd, &app_id);
+
     if let Some(cfg) = config_to_save {
         shared.save_config_async(cfg);
     }
     if changed {
         shared.notify_state_changed();
+        notify_if_out_of_reach(shared, pid, &app_id);
     }
 }
 
@@ -196,6 +317,8 @@ extern "system" fn win_event_proc(
     let _ = std::panic::catch_unwind(|| {
         if event == EVENT_SYSTEM_FOREGROUND {
             handle_foreground_change(hwnd);
+        } else if event == EVENT_OBJECT_FOCUS {
+            handle_field_focus(hwnd);
         }
     });
 }
@@ -211,17 +334,17 @@ pub fn run_focus_loop(shared: Arc<SharedApp>) {
         let _ = PeekMessageW(&mut init_msg, None, 0, 0, PM_NOREMOVE);
     }
 
-    let hook = unsafe {
+    let hooks = [EVENT_SYSTEM_FOREGROUND, EVENT_OBJECT_FOCUS].map(|event| unsafe {
         SetWinEventHook(
-            EVENT_SYSTEM_FOREGROUND,
-            EVENT_SYSTEM_FOREGROUND,
+            event,
+            event,
             None,
             Some(win_event_proc),
             0,
             0,
             WINEVENT_OUTOFCONTEXT,
         )
-    };
+    });
 
     // Seed initial foreground app right away.
     let initial_hwnd = unsafe { GetForegroundWindow() };
@@ -239,7 +362,7 @@ pub fn run_focus_loop(shared: Arc<SharedApp>) {
         }
     }
 
-    if !hook.is_invalid() {
+    for hook in hooks.into_iter().filter(|h| !h.is_invalid()) {
         unsafe {
             let _ = UnhookWinEvent(hook);
         }

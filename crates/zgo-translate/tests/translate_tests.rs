@@ -1,41 +1,79 @@
 use std::{
-    cell::RefCell,
     collections::HashMap,
     fs,
-    time::{SystemTime, UNIX_EPOCH},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use serde_json::json;
 use zgo_translate::{
     ApiKeyLookup, ErrorFixRule, GlossaryEntry, HttpRequest, HttpResponse, HttpTransport, LANGUAGES,
-    PreprocessConfig, ProviderConfig, TonePreset, TranslateConfig, TranslateEngine, TranslateError,
-    TranslateProviderKind, TranslationRequest, apply_error_fixes, base64_encode, find_language,
-    format_http_gmt_date, hmac_sha256, parse_response, prepare_request, preprocess_text,
-    protect_terms, provider_lang_code, providers::strip_think_blocks, restore_terms, url_encode,
-    validate_endpoint_url,
+    PreparedPlan, PreprocessConfig, ProviderConfig, TonePreset, TranslateConfig, TranslateEngine,
+    TranslateError, TranslateProviderKind, TranslationRequest, apply_error_fixes, base64_encode,
+    find_language, format_http_gmt_date, hmac_sha256, parse_response, prepare_request,
+    preprocess_text, protect_terms, provider_lang_code, providers::strip_think_blocks,
+    restore_terms, translate_shared, url_encode, validate_endpoint_url,
 };
 
+/// Answers per provider host after an optional delay, recording every request.
 struct MockTransport {
-    replies: RefCell<Vec<Result<HttpResponse, TranslateError>>>,
-    calls: RefCell<Vec<HttpRequest>>,
+    routes: Vec<(&'static str, u64, Result<HttpResponse, TranslateError>)>,
+    calls: Mutex<Vec<HttpRequest>>,
 }
 
+const GTX: &str = "translate.googleapis.com";
+const MICROSOFT: &str = "microsofttranslator.com";
+
 impl MockTransport {
-    fn new(replies: Vec<Result<HttpResponse, TranslateError>>) -> Self {
-        Self {
-            replies: RefCell::new(replies),
-            calls: RefCell::new(Vec::new()),
-        }
+    fn new(routes: Vec<(&'static str, u64, Result<HttpResponse, TranslateError>)>) -> Arc<Self> {
+        Arc::new(Self {
+            routes,
+            calls: Mutex::new(Vec::new()),
+        })
+    }
+
+    fn calls_to(&self, host: &str) -> usize {
+        let calls = self.calls.lock().unwrap();
+        calls.iter().filter(|c| c.url.contains(host)).count()
     }
 }
 
 impl HttpTransport for MockTransport {
     fn send(&self, request: &HttpRequest) -> Result<HttpResponse, TranslateError> {
-        self.calls.borrow_mut().push(request.clone());
-        if self.replies.borrow().is_empty() {
-            return Err(TranslateError::Transport("no mock reply left".into()));
+        self.calls.lock().unwrap().push(request.clone());
+        for (host, delay_ms, reply) in &self.routes {
+            if request.url.contains(host) {
+                std::thread::sleep(Duration::from_millis(*delay_ms));
+                return match reply {
+                    Ok(resp) => Ok(resp.clone()),
+                    Err(err) => Err(TranslateError::Transport(err.to_string())),
+                };
+            }
         }
-        self.replies.borrow_mut().remove(0)
+        Err(TranslateError::Transport("no route".into()))
+    }
+}
+
+fn gtx_reply(text: &str) -> Result<HttpResponse, TranslateError> {
+    Ok(HttpResponse {
+        status: 200,
+        body: json!([[[text, "src"]], null, "en"]).to_string(),
+    })
+}
+
+fn ms_reply(text: &str) -> Result<HttpResponse, TranslateError> {
+    Ok(HttpResponse {
+        status: 200,
+        body: json!([{ "translations": [{ "text": text }] }]).to_string(),
+    })
+}
+
+fn request(text: &str) -> TranslationRequest {
+    TranslationRequest {
+        text: text.into(),
+        source_lang: None,
+        target_lang: None,
+        origin: "manual".into(),
     }
 }
 
@@ -320,42 +358,172 @@ fn parse_ai_openai_gemini_claude_and_strip_think() {
 
 #[test]
 fn engine_fallback_cache_and_history_ring_buffer() {
-    let mut engine = TranslateEngine::new();
-    let cfg = TranslateConfig::default();
+    let engine = Mutex::new(TranslateEngine::new());
+    let mut cfg = TranslateConfig::default();
     let transport = MockTransport::new(vec![
-        Err(TranslateError::Transport("timeout".into())),
-        Ok(HttpResponse {
-            status: 200,
-            body: json!([{
-                "detectedLanguage": { "language": "en" },
-                "translations": [{ "text": "Xin chào" }]
-            }])
-            .to_string(),
-        }),
+        (GTX, 0, Err(TranslateError::Transport("timeout".into()))),
+        (MICROSOFT, 0, ms_reply("Xin chào")),
     ]);
-
-    let req = TranslationRequest {
-        text: "Hello".into(),
-        source_lang: Some("auto".into()),
-        target_lang: Some("vi".into()),
-        origin: "manual".into(),
+    let run = |cfg: &TranslateConfig| {
+        translate_shared(
+            &engine,
+            &request("Hello"),
+            cfg,
+            None,
+            &transport,
+            Duration::from_secs(5),
+        )
+        .unwrap()
     };
 
-    let first = engine
-        .translate(&req, &cfg, None, &transport)
-        .expect("fallback succeeds");
+    let first = run(&cfg);
     assert_eq!(first.translated_text, "Xin chào");
     assert_eq!(first.provider_id, "free_microsoft");
     assert!(!first.from_cache);
-    assert_eq!(transport.calls.borrow().len(), 2);
+    assert!(run(&cfg).from_cache);
+    assert_eq!(transport.calls_to(GTX), 1);
+    assert_eq!(engine.lock().unwrap().history().len(), 1);
 
-    let second = engine
-        .translate(&req, &cfg, None, &transport)
-        .expect("cache hit");
-    assert!(second.from_cache);
-    assert_eq!(second.translated_text, "Xin chào");
-    assert_eq!(transport.calls.borrow().len(), 2);
-    assert_eq!(engine.history().len(), 1);
+    // Changing the glossary must not return the stale cached text.
+    cfg.glossary.push(GlossaryEntry {
+        src: "Hello".into(),
+        dst: "Chào".into(),
+        ..GlossaryEntry::default()
+    });
+    assert!(!run(&cfg).from_cache);
+
+    // Two failures in a row put the provider at the back of the queue.
+    assert_eq!(transport.calls_to(GTX), 2);
+    cfg.glossary.clear();
+    cfg.error_fixes.push(ErrorFixRule::default());
+    assert_eq!(run(&cfg).provider_id, "free_microsoft");
+    assert_eq!(transport.calls_to(GTX), 2);
+}
+
+#[test]
+fn slow_provider_is_hedged_and_the_engine_stays_unlocked() {
+    let engine = Arc::new(Mutex::new(TranslateEngine::new()));
+    let transport = MockTransport::new(vec![
+        (GTX, 1_500, gtx_reply("chậm")),
+        (MICROSOFT, 100, ms_reply("nhanh")),
+    ]);
+    let worker = {
+        let (engine, transport) = (Arc::clone(&engine), Arc::clone(&transport));
+        std::thread::spawn(move || {
+            let started = Instant::now();
+            let out = translate_shared(
+                &engine,
+                &request("Hello"),
+                &TranslateConfig::default(),
+                None,
+                &transport,
+                Duration::from_millis(100),
+            );
+            (out.unwrap(), started.elapsed())
+        })
+    };
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(engine.try_lock().is_ok(), "lock held during network I/O");
+    let (out, elapsed) = worker.join().unwrap();
+    assert_eq!(out.translated_text, "nhanh");
+    assert!(elapsed < Duration::from_millis(1_200), "{elapsed:?}");
+}
+
+#[test]
+fn paid_provider_is_called_only_after_every_free_one_failed() {
+    const AI: &str = "127.0.0.1:11434";
+    let mut cfg = TranslateConfig::default();
+    for p in &mut cfg.providers {
+        p.enabled = !p.kind.is_ai() || p.kind == TranslateProviderKind::AiOpenAiCompat;
+        if p.kind == TranslateProviderKind::AiOpenAiCompat {
+            p.endpoint = format!("http://{AI}/v1/chat/completions");
+        }
+    }
+    let run = |transport: &Arc<MockTransport>| {
+        translate_shared(
+            &Mutex::new(TranslateEngine::new()),
+            &request("Hello"),
+            &cfg,
+            None,
+            transport,
+            Duration::from_millis(10),
+        )
+        .unwrap()
+    };
+    let ai_reply = || {
+        Ok(HttpResponse {
+            status: 200,
+            body: r#"{"choices":[{"message":{"content":"Chào AI"}}]}"#.into(),
+        })
+    };
+
+    // Free providers are slow but healthy: hedging must not reach the paid one.
+    let slow = MockTransport::new(vec![
+        (GTX, 200, gtx_reply("Xin chào")),
+        (AI, 0, ai_reply()),
+        ("", 300, Err(TranslateError::Transport("down".into()))),
+    ]);
+    assert_eq!(run(&slow).translated_text, "Xin chào");
+    assert_eq!(slow.calls_to(AI), 0);
+
+    let down = MockTransport::new(vec![(AI, 0, ai_reply())]);
+    assert_eq!(run(&down).translated_text, "Chào AI");
+}
+
+#[test]
+fn vietnamese_input_flips_direction_and_long_text_is_chunked_in_post_bodies() {
+    let mut engine = TranslateEngine::new();
+    let cfg = TranslateConfig::default();
+    let plan = |engine: &mut TranslateEngine, text: &str| match engine
+        .prepare_plan(&request(text), &cfg, None)
+        .unwrap()
+    {
+        PreparedPlan::Requests { meta, candidates } => (meta, candidates),
+        other => panic!("{other:?}"),
+    };
+    let (meta, _) = plan(&mut engine, "Hôm nay trời đẹp quá");
+    assert_eq!(meta.target_lang, "en");
+    let (meta, _) = plan(
+        &mut engine,
+        "Mr. Nguyễn joined the company in Hanoi last year",
+    );
+    assert_eq!(meta.target_lang, "vi");
+
+    let long = "This sentence is repeated many times. ".repeat(300);
+    let (meta, candidates) = plan(&mut engine, &long);
+    let gtx = &candidates[0];
+    assert_eq!(gtx.requests.len(), 3);
+    assert!(gtx.requests.iter().all(|r| r.url.len() < 200));
+    let replies: Vec<HttpResponse> = ["một.", "hai.", "ba."]
+        .iter()
+        .map(|t| gtx_reply(t).unwrap())
+        .collect();
+    let out = engine
+        .commit_responses(&cfg, &meta, gtx, &replies, 5)
+        .unwrap();
+    assert_eq!(out.translated_text, "một. hai. ba.");
+    assert!(
+        engine
+            .commit_responses(&cfg, &meta, gtx, &replies[..2], 5)
+            .is_err()
+    );
+}
+
+#[test]
+fn preprocess_keeps_code_and_paragraphs() {
+    let cfg = PreprocessConfig::default();
+    for text in [
+        "let v: Vec<String> = HashMap<u8, Vec<T>>::new();",
+        r#"{"name": "zgo", "size": {"w": 1}}"#,
+        "fn main() { println!(\"{x:?}\"); }",
+        "Đoạn một.\n\nĐoạn hai.",
+    ] {
+        assert_eq!(preprocess_text(text, &cfg).as_deref(), Some(text));
+    }
+    assert_eq!(
+        preprocess_text("{\\an8}<i>Hi</i><br/> {漢字:かんじ}\n\n\n\nBye\n\n", &cfg).as_deref(),
+        Some("Hi 漢字\n\nBye")
+    );
 }
 
 #[test]

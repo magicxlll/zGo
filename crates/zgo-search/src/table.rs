@@ -9,7 +9,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::filetypes::{ContentKind, FileCategory, classify_extension, extension_of};
 use crate::query::{Atom, AtomKind, ParsedQuery, Scope, SearchMode, glob_matches};
-use crate::text::{damerau_levenshtein_is_1, fold_search, format_size, is_word_char};
+use crate::text::{
+    damerau_levenshtein_is_1, fold_search, fold_search_into, format_size, is_word_char,
+};
 use crate::usage::UsageTracker;
 
 /// Flag bits on search hits.
@@ -46,7 +48,19 @@ struct EntryMeta {
     ext_lower: String,
     content_kind: Option<ContentKind>,
     content_range: Option<Range<usize>>,
+    /// Range of the accent-folded text in `content_keys` (its length differs from the raw text).
+    content_key_range: Option<Range<usize>>,
     is_dir: bool,
+}
+
+/// Borrowed view of one entry, used by the index cache and incremental rescans.
+pub(crate) struct Row<'a> {
+    pub dir_idx: u32,
+    pub name: &'a str,
+    pub size: u64,
+    pub modified_secs: i64,
+    pub is_dir: bool,
+    pub content: Option<&'a str>,
 }
 
 #[derive(Clone, Debug)]
@@ -134,24 +148,19 @@ impl FileTable {
             (cat, ext, kind)
         };
 
-        let content_range = if let Some(text) = content_text
-            && !text.is_empty()
-        {
-            let c_start = self.contents.len();
-            self.contents.push_str(text);
-            let c_range = c_start..self.contents.len();
-            let folded_c = fold_search(text);
-            // Store aligned by content byte length separately via index slice using char/byte safety.
-            self.content_keys.push_str(&folded_c);
-            let ck_len = self.content_keys.len();
-            // Store folded slice separately in content_range? Better: reuse separate range?
-            // Actually, keep content_keys identical offset by pushing folded into a parallel Vec<Range<usize>>?
-            // Wait: if we just compute folded slice directly in content_key_ranges it's 100% UTF-8 safe!
-            let _ = ck_len;
-            self.indexed_contents_count += 1;
-            Some(c_range)
-        } else {
-            None
+        let (content_range, content_key_range) = match content_text {
+            Some(text) if !text.is_empty() => {
+                let start = self.contents.len();
+                self.contents.push_str(text);
+                let key_start = self.content_keys.len();
+                fold_search_into(text, &mut self.content_keys);
+                self.indexed_contents_count += 1;
+                (
+                    Some(start..self.contents.len()),
+                    Some(key_start..self.content_keys.len()),
+                )
+            }
+            _ => (None, None),
         };
 
         self.entries.push(EntryMeta {
@@ -164,11 +173,27 @@ impl FileTable {
             ext_lower,
             content_kind,
             content_range,
+            content_key_range,
             is_dir,
         });
     }
 
-    /// Returns a safe reference to the entry's raw content snippet (folding on demand for exact match).
+    pub(crate) fn dir_paths(&self) -> impl Iterator<Item = &str> {
+        self.dirs.iter().map(|d| d.path.as_str())
+    }
+
+    pub(crate) fn rows(&self) -> impl Iterator<Item = Row<'_>> {
+        self.entries.iter().map(|e| Row {
+            dir_idx: e.dir_idx,
+            name: &self.names[e.name_range.clone()],
+            size: e.size,
+            modified_secs: e.modified_secs,
+            is_dir: e.is_dir,
+            content: self.entry_content(e),
+        })
+    }
+
+    /// Returns the entry's raw content for snippets.
     fn entry_content(&self, entry: &EntryMeta) -> Option<&str> {
         entry
             .content_range
@@ -403,11 +428,11 @@ impl FileTable {
                 continue;
             }
 
-            let content_folded = if needs_content && entry.content_range.is_some() {
-                self.entry_content(entry).map(fold_search)
-            } else {
-                None
-            };
+            let content_folded = entry
+                .content_key_range
+                .clone()
+                .filter(|_| needs_content)
+                .map(|range| &self.content_keys[range]);
 
             let mut all_ok = true;
             let mut total_flags = 0u8;
@@ -418,14 +443,8 @@ impl FileTable {
                 let mut best_group_score = 0.0f32;
                 let mut group_flags = 0u8;
                 for atom in &group.alts {
-                    let (ok, f, s) = self.eval_atom(
-                        entry,
-                        name_key,
-                        dir_key,
-                        content_folded.as_deref(),
-                        atom,
-                        mode,
-                    );
+                    let (ok, f, s) =
+                        self.eval_atom(entry, name_key, dir_key, content_folded, atom, mode);
                     if ok {
                         group_hit = true;
                         group_flags |= f;

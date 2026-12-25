@@ -11,7 +11,10 @@ final class TranslateService {
     private var translator: OpaquePointer?
     private let overlay = TranslateOverlayController()
     private let synthesizer = AVSpeechSynthesizer()
+    /// The only queue that touches `translator`. Never waits for the network.
     private let workQueue = DispatchQueue(label: "vn.zgo.translate", qos: .userInitiated)
+    /// Head start of a free provider before the next free one is asked as well.
+    private static let hedgeDelay: TimeInterval = 0.6
 
     private var configDict: [String: Any]
     private var secretsDict: [String: String]
@@ -153,8 +156,8 @@ final class TranslateService {
         saveConfig()
 
         let json = Self.jsonString(configDict)
-        if let tr = translator {
-            _ = json.withCString { zgo_translator_apply_config(tr, $0) }
+        workQueue.async { [weak self] in
+            _ = zgo_translator_apply_config(self?.translator, json)
         }
         syncClipboardMonitor()
         notifyStateChanged()
@@ -178,10 +181,10 @@ final class TranslateService {
     }
 
     func clearHistory() {
-        if let tr = translator {
-            zgo_translator_clear_history(tr)
+        workQueue.async { [weak self] in
+            zgo_translator_clear_history(self?.translator)
+            self?.notifyStateChanged()
         }
-        notifyStateChanged()
     }
 
     func speak(text: String, lang: String) {
@@ -209,6 +212,8 @@ final class TranslateService {
         else {
             return
         }
+        // Never send secrets to a translation service without being asked to.
+        if autoMonitor && zgo_is_sensitive_text(text) { return }
         translateText(
             text: text,
             sourceLang: nil,
@@ -218,38 +223,64 @@ final class TranslateService {
         )
     }
 
+    /// Copies the selection of the frontmost application and translates it, then restores the
+    /// clipboard text.
     func translateSelection() {
-        ignoreClipboardUntil = Date().addingTimeInterval(0.9)
-        let prev = NSPasteboard.general.string(forType: .string)
-        let prevCount = NSPasteboard.general.changeCount
-
-        let source = CGEventSource(stateID: .hidSystemState)
-        let cKey: CGKeyCode = 0x08
-        if let down = CGEvent(keyboardEventSource: source, virtualKey: cKey, keyDown: true),
-           let up = CGEvent(keyboardEventSource: source, virtualKey: cKey, keyDown: false) {
-            down.flags = .maskCommand
-            up.flags = .maskCommand
-            down.setIntegerValueField(.eventSourceUserData, value: kZGoEventMarker)
-            up.setIntegerValueField(.eventSourceUserData, value: kZGoEventMarker)
-            down.post(tap: .cghidEventTap)
-            up.post(tap: .cghidEventTap)
-        }
-
-        workQueue.asyncAfter(deadline: .now() + 0.18) { [weak self] in
-            guard let self = self else { return }
-            let changed = NSPasteboard.general.changeCount != prevCount
-            let selected = changed ? (NSPasteboard.general.string(forType: .string) ?? "") : ""
-            if let old = prev, changed {
-                self.writeClipboardSuppressed(old)
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            // Held hotkey modifiers would change the copy shortcut.
+            let modifiers: CGEventFlags = [.maskCommand, .maskShift, .maskAlternate, .maskControl]
+            _ = Self.wait(upTo: 0.6) {
+                CGEventSource.flagsState(.combinedSessionState).intersection(modifiers).isEmpty
             }
-            if !selected.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                self.translateText(text: selected, sourceLang: nil, targetLang: nil, origin: "selection", showOverlay: true)
+            let pasteboard = NSPasteboard.general
+            let previous = pasteboard.string(forType: .string)
+            let before = pasteboard.changeCount
+            DispatchQueue.main.sync { self?.ignoreClipboardUntil = Date().addingTimeInterval(1.5) }
+            Self.postCopyShortcut()
+
+            guard Self.wait(upTo: 0.5, until: { pasteboard.changeCount != before }) else {
+                self?.showErrorOverlay("Không có vùng chọn để dịch.")
+                return
+            }
+            let copied = pasteboard.changeCount
+            let selected = pasteboard.string(forType: .string) ?? ""
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if let previous = previous, pasteboard.changeCount == copied {
+                    self.writeClipboardSuppressed(previous)
+                }
+                if selected.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    self.showErrorOverlay("Không có vùng chọn để dịch.")
+                } else {
+                    self.translateText(text: selected, sourceLang: nil, targetLang: nil, origin: "selection", showOverlay: true)
+                }
             }
         }
     }
 
+    private static func wait(upTo limit: TimeInterval, until done: () -> Bool) -> Bool {
+        let deadline = Date().addingTimeInterval(limit)
+        while !done() {
+            guard Date() < deadline else { return false }
+            usleep(15_000)
+        }
+        return true
+    }
+
+    private static func postCopyShortcut() {
+        let source = CGEventSource(stateID: .hidSystemState)
+        let cKey: CGKeyCode = 0x08
+        for keyDown in [true, false] {
+            guard let event = CGEvent(keyboardEventSource: source, virtualKey: cKey, keyDown: keyDown) else { continue }
+            event.flags = .maskCommand
+            event.setIntegerValueField(.eventSourceUserData, value: kZGoEventMarker)
+            event.post(tap: .cghidEventTap)
+        }
+    }
+
     func captureOcrAndTranslate() {
-        workQueue.async { [weak self] in
+        // Waits while the user draws the region, so it must not hold `workQueue`.
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self = self else { return }
             let tmpPath = NSTemporaryDirectory() + "zgo-ocr-\(UUID().uuidString).png"
             defer { try? FileManager.default.removeItem(atPath: tmpPath) }
@@ -275,6 +306,10 @@ final class TranslateService {
             let req = VNRecognizeTextRequest()
             req.recognitionLevel = .accurate
             req.usesLanguageCorrection = true
+            // Older systems reject languages they cannot read.
+            let supported = (try? req.supportedRecognitionLanguages()) ?? []
+            let wanted = ["vi-VN", "vi-VT", "en-US"].filter(supported.contains)
+            if !wanted.isEmpty { req.recognitionLanguages = wanted }
             let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
             do {
                 try handler.perform([req])
@@ -294,108 +329,153 @@ final class TranslateService {
     }
 
     func translateText(text: String, sourceLang: String?, targetLang: String?, origin: String = "manual", showOverlay: Bool = false) {
-        workQueue.async { [weak self] in
-            guard let self = self, let tr = self.translator else { return }
-            let started = Date()
-
-            let reqObj: [String: Any] = [
+        // Settings belong to the main thread.
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            let request = Self.jsonString([
                 "text": text,
                 "source_lang": sourceLang ?? (self.configDict["source_lang"] as? String) ?? "auto",
                 "target_lang": targetLang ?? (self.configDict["target_lang"] as? String) ?? "vi",
                 "origin": origin,
-            ]
-            let reqJSON = Self.jsonString(reqObj)
-            let keysJSON = Self.jsonString(self.secretsDict)
+            ])
+            let keys = Self.jsonString(self.secretsDict)
+            self.workQueue.async { self.startTranslation(request: request, keys: keys, showOverlay: showOverlay) }
+        }
+    }
 
-            let planStr: String? = reqJSON.withCString { rPtr in
-                keysJSON.withCString { kPtr in
-                    self.takeCString(zgo_translator_prepare_json(tr, rPtr, kPtr))
-                }
+    /// Runs on `workQueue`.
+    private func startTranslation(request: String, keys: String, showOverlay: Bool) {
+        guard let planJSON = takeZgoString(zgo_translator_prepare_json(translator, request, keys)),
+              let plan = jsonObject(planJSON), let kind = plan["kind"] as? String
+        else {
+            emitError("Không thể chuẩn bị yêu cầu dịch (kiểm tra văn bản hoặc khóa API).", showOverlay: showOverlay)
+            return
+        }
+        if kind == "cache_hit", let out = plan["output"] as? [String: Any] {
+            handleOutput(out, showOverlay: showOverlay)
+            return
+        }
+        guard kind == "requests", let candidates = plan["candidates"] as? [[String: Any]], !candidates.isEmpty else {
+            emitError("Không có máy chủ dịch khả dụng.", showOverlay: showOverlay)
+            return
+        }
+        askNext(TranslationRun(planJSON: planJSON, candidates: candidates, showOverlay: showOverlay))
+    }
+
+    /// One translation in progress. Only touched on `workQueue`.
+    private final class TranslationRun {
+        let planJSON: String
+        let candidates: [[String: Any]]
+        let showOverlay: Bool
+        let started = Date()
+        var next = 0
+        var running = 0
+        var finished = false
+        var tasks: [Int: URLSessionDataTask] = [:]
+
+        init(planJSON: String, candidates: [[String: Any]], showOverlay: Bool) {
+            self.planJSON = planJSON
+            self.candidates = candidates
+            self.showOverlay = showOverlay
+        }
+
+        /// Paid providers wait until every free one has failed.
+        var canHedge: Bool {
+            next < candidates.count && (candidates[next]["is_ai"] as? Bool) != true
+        }
+    }
+
+    /// Asks the next provider, and another free one if there is no answer after a while.
+    private func askNext(_ run: TranslationRun) {
+        guard !run.finished else { return }
+        guard run.next < run.candidates.count, run.running == 0 || run.canHedge else {
+            if run.running == 0 {
+                run.finished = true
+                emitError("Tất cả máy chủ dịch đều thất bại.", showOverlay: run.showOverlay)
             }
-            guard let planStr = planStr,
-                  let planData = planStr.data(using: .utf8),
-                  let plan = (try? JSONSerialization.jsonObject(with: planData)) as? [String: Any],
-                  let kind = plan["kind"] as? String
-            else {
-                self.emitError("Không thể chuẩn bị yêu cầu dịch (kiểm tra văn bản hoặc khóa API).", showOverlay: showOverlay)
-                return
+            return
+        }
+        let index = run.next
+        run.next += 1
+        run.running += 1
+        let requests = (run.candidates[index]["requests"] as? [[String: Any]]) ?? []
+        send(requests[...], responses: [], candidate: index, run: run)
+
+        if run.canHedge {
+            workQueue.asyncAfter(deadline: .now() + Self.hedgeDelay) { [weak self] in
+                // Skipped if a failure already moved on to the next provider.
+                if run.next == index + 1, run.running > 0 { self?.askNext(run) }
             }
+        }
+    }
 
-            if kind == "cache_hit", let out = plan["output"] as? [String: Any] {
-                self.handleOutput(out, showOverlay: showOverlay)
-                return
-            }
-
-            guard kind == "requests",
-                  let candidates = plan["candidates"] as? [[String: Any]]
-            else {
-                self.emitError("Không có máy chủ dịch khả dụng.", showOverlay: showOverlay)
-                return
-            }
-
-            let metaObj: [String: Any] = [
-                "original_text": plan["original_text"] ?? text,
-                "cleaned_text": plan["cleaned_text"] ?? text,
-                "source_lang": plan["source_lang"] ?? "auto",
-                "target_lang": plan["target_lang"] ?? "vi",
-                "origin": plan["origin"] ?? origin,
-            ]
-            let metaJSON = Self.jsonString(metaObj)
-
-            for cand in candidates {
-                guard let reqSpec = cand["request"] as? [String: Any],
-                      let urlStr = reqSpec["url"] as? String,
-                      let url = URL(string: urlStr)
-                else { continue }
-
-                var urlReq = URLRequest(url: url)
-                urlReq.httpMethod = (reqSpec["method"] as? String) ?? "GET"
-                let timeoutMs = (reqSpec["timeout_ms"] as? NSNumber)?.doubleValue ?? 10000
-                urlReq.timeoutInterval = max(3.0, timeoutMs / 1000.0)
-                if let headers = reqSpec["headers"] as? [[String]] {
-                    for pair in headers where pair.count == 2 {
-                        urlReq.setValue(pair[1], forHTTPHeaderField: pair[0])
-                    }
-                }
-                if let body = reqSpec["body"] as? String {
-                    urlReq.httpBody = body.data(using: .utf8)
-                }
-
-                let sem = DispatchSemaphore(value: 0)
-                var status: UInt16 = 0
-                var bodyStr = ""
-                let task = URLSession.shared.dataTask(with: urlReq) { data, resp, _ in
-                    if let http = resp as? HTTPURLResponse {
-                        status = UInt16(max(0, min(65535, http.statusCode)))
-                    }
-                    if let d = data {
-                        bodyStr = String(data: d, encoding: .utf8) ?? ""
-                    }
-                    sem.signal()
-                }
-                task.resume()
-                _ = sem.wait(timeout: .now() + urlReq.timeoutInterval + 2.0)
-                if status == 0 { continue }
-
-                let latencyMs = UInt32(max(0, Int(Date().timeIntervalSince(started) * 1000)))
-                let candJSON = Self.jsonString(cand)
-                let outStr: String? = metaJSON.withCString { mPtr in
-                    candJSON.withCString { cPtr in
-                        bodyStr.withCString { bPtr in
-                            self.takeCString(zgo_translator_commit_response_json(tr, mPtr, cPtr, status, bPtr, latencyMs))
-                        }
-                    }
-                }
-                if let outStr = outStr,
-                   let outData = outStr.data(using: .utf8),
-                   let outObj = (try? JSONSerialization.jsonObject(with: outData)) as? [String: Any] {
-                    self.handleOutput(outObj, showOverlay: showOverlay)
+    /// Sends the chunks of one provider in order, then commits all responses together.
+    private func send(
+        _ requests: ArraySlice<[String: Any]>, responses: [[String: Any]], candidate index: Int, run: TranslationRun
+    ) {
+        guard !run.finished else { return }
+        guard let spec = requests.first else {
+            commit(responses, candidate: index, run: run)
+            return
+        }
+        guard let request = Self.urlRequest(spec) else {
+            fail(index, run)
+            return
+        }
+        let task = URLSession.shared.dataTask(with: request) { [weak self] data, response, _ in
+            guard let self = self else { return }
+            self.workQueue.async {
+                guard !run.finished else { return }
+                guard let http = response as? HTTPURLResponse, let body = data else {
+                    self.fail(index, run)
                     return
                 }
+                // An error answer makes the rest of the text pointless.
+                guard (200..<300).contains(http.statusCode) else {
+                    self.fail(index, run)
+                    return
+                }
+                let answer: [String: Any] = ["status": http.statusCode, "body": String(decoding: body, as: UTF8.self)]
+                self.send(requests.dropFirst(), responses: responses + [answer], candidate: index, run: run)
             }
-
-            self.emitError("Tất cả máy chủ dịch đều thất bại.", showOverlay: showOverlay)
         }
+        run.tasks[index] = task
+        task.resume()
+    }
+
+    private func fail(_ index: Int, _ run: TranslationRun) {
+        zgo_translator_note_failure(translator, run.candidates[index]["provider_id"] as? String)
+        run.running -= 1
+        askNext(run)
+    }
+
+    private func commit(_ responses: [[String: Any]], candidate index: Int, run: TranslationRun) {
+        let latencyMs = UInt32(max(0, Date().timeIntervalSince(run.started) * 1000))
+        let output = zgo_translator_commit_json(
+            translator, run.planJSON, UInt32(index), Self.jsonString(responses), latencyMs
+        )
+        // The core has already recorded the failure of an unreadable answer.
+        guard let out = jsonObject(takeZgoString(output)) else {
+            run.running -= 1
+            askNext(run)
+            return
+        }
+        run.finished = true
+        run.tasks.values.forEach { $0.cancel() }
+        handleOutput(out, showOverlay: run.showOverlay)
+    }
+
+    private static func urlRequest(_ spec: [String: Any]) -> URLRequest? {
+        guard let url = (spec["url"] as? String).flatMap(URL.init(string:)) else { return nil }
+        var request = URLRequest(url: url)
+        request.httpMethod = (spec["method"] as? String) ?? "GET"
+        let timeoutMs = (spec["timeout_ms"] as? NSNumber)?.doubleValue ?? 10000
+        request.timeoutInterval = max(3.0, timeoutMs / 1000.0)
+        for pair in (spec["headers"] as? [[String]]) ?? [] where pair.count == 2 {
+            request.setValue(pair[1], forHTTPHeaderField: pair[0])
+        }
+        request.httpBody = (spec["body"] as? String)?.data(using: .utf8)
+        return request
     }
 
     func snapshotDict() -> [String: Any] {
@@ -418,8 +498,7 @@ final class TranslateService {
         }
 
         var history: [[String: Any]] = []
-        if let tr = translator,
-           let histStr = takeCString(zgo_translator_history_json(tr)),
+        if let histStr = workQueue.sync(execute: { takeZgoString(zgo_translator_history_json(translator)) }),
            let hData = histStr.data(using: .utf8),
            let hArr = (try? JSONSerialization.jsonObject(with: hData)) as? [[String: Any]] {
             history = hArr
@@ -449,6 +528,12 @@ final class TranslateService {
     // MARK: - Private helpers
 
     private func handleOutput(_ out: [String: Any], showOverlay: Bool) {
+        DispatchQueue.main.async { [weak self] in
+            self?.showOutput(out, showOverlay: showOverlay)
+        }
+    }
+
+    private func showOutput(_ out: [String: Any], showOverlay: Bool) {
         let translated = (out["translated_text"] as? String) ?? ""
         let original = (out["cleaned_text"] as? String) ?? ""
         let src = (out["detected_lang"] as? String) ?? (out["source_lang"] as? String) ?? "auto"
@@ -471,10 +556,8 @@ final class TranslateService {
         }
         var payload: [String: Any] = out
         payload["ok"] = true
-        DispatchQueue.main.async { [weak self] in
-            self?.onTranslateResult?(payload)
-            self?.onStateChanged?()
-        }
+        onTranslateResult?(payload)
+        onStateChanged?()
     }
 
     private func emitError(_ msg: String, showOverlay: Bool) {
@@ -502,10 +585,17 @@ final class TranslateService {
                 let count = NSPasteboard.general.changeCount
                 guard count != self.lastChangeCount else { return }
                 self.lastChangeCount = count
-                if Date() < self.ignoreClipboardUntil { return }
+                if Date() < self.ignoreClipboardUntil || Self.isMarkedPrivate(.general) { return }
                 self.translateClipboard(autoMonitor: true)
             }
         }
+    }
+
+    /// Returns whether the owner (typically a password manager) asked clipboard tools to look away.
+    private static func isMarkedPrivate(_ pasteboard: NSPasteboard) -> Bool {
+        let markers = ["ConcealedType", "TransientType", "AutoGeneratedType"]
+        let types = pasteboard.types ?? []
+        return markers.contains { types.contains(NSPasteboard.PasteboardType("org.nspasteboard." + $0)) }
     }
 
     func writeClipboardSuppressed(_ text: String) {
@@ -541,12 +631,6 @@ final class TranslateService {
         DispatchQueue.main.async { [weak self] in
             self?.onStateChanged?()
         }
-    }
-
-    private func takeCString(_ ptr: UnsafeMutablePointer<CChar>?) -> String? {
-        guard let ptr = ptr else { return nil }
-        defer { zgo_string_free(ptr) }
-        return String(cString: ptr)
     }
 
     private static func jsonString(_ obj: Any) -> String {

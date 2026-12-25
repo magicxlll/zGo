@@ -61,11 +61,14 @@ pub fn preprocess_text(raw: &str, cfg: &PreprocessConfig) -> Option<String> {
         } else {
             s = s.trim().to_string();
         }
-        if !s.is_empty() {
+        // Keep one blank line between paragraphs, none at the edges.
+        if !s.is_empty() || lines.last().is_some_and(|prev: &String| !prev.is_empty()) {
             lines.push(s);
         }
     }
-
+    if lines.last().is_some_and(String::is_empty) {
+        lines.pop();
+    }
     if lines.is_empty() {
         return None;
     }
@@ -98,78 +101,138 @@ fn collapse_horizontal_whitespace(s: &str) -> String {
     out
 }
 
-/// Removes `<tag ...>` markup fragments cleanly while preserving math/code comparisons like `x < 10 and y > 2`.
+/// Tag names removed by [`strip_angle_tags`]. Anything else (`Vec<String>`) is kept as content.
+const MARKUP_TAGS: &[&str] = &[
+    "a",
+    "b",
+    "big",
+    "blockquote",
+    "body",
+    "br",
+    "button",
+    "c",
+    "center",
+    "code",
+    "col",
+    "color",
+    "div",
+    "em",
+    "font",
+    "footer",
+    "form",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "head",
+    "header",
+    "hr",
+    "html",
+    "i",
+    "img",
+    "input",
+    "label",
+    "li",
+    "link",
+    "main",
+    "mark",
+    "meta",
+    "nav",
+    "ol",
+    "p",
+    "pre",
+    "rp",
+    "rt",
+    "ruby",
+    "s",
+    "script",
+    "section",
+    "size",
+    "small",
+    "span",
+    "strong",
+    "style",
+    "sub",
+    "sup",
+    "table",
+    "tbody",
+    "td",
+    "th",
+    "thead",
+    "title",
+    "tr",
+    "u",
+    "ul",
+    "v",
+];
+
+fn is_markup_tag(inner: &str) -> bool {
+    if inner.starts_with('!') {
+        return true;
+    }
+    let body = inner.trim_start_matches('/');
+    let end = body
+        .find(|c: char| !c.is_ascii_alphanumeric())
+        .unwrap_or(body.len());
+    let (name, rest) = body.split_at(end);
+    // Generic arguments and operators never follow a tag name directly.
+    MARKUP_TAGS.contains(&name.to_ascii_lowercase().as_str())
+        && !rest.starts_with([',', '<', ':', '(', '&'])
+}
+
+/// Removes known markup tags while preserving code (`Vec<String>`) and comparisons (`x < 10`).
 fn strip_angle_tags(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
-    let mut chars = input.chars().peekable();
-    while let Some(ch) = chars.next() {
-        if ch == '<' {
-            let looks_like_tag = chars
-                .peek()
-                .is_some_and(|next| next.is_ascii_alphabetic() || matches!(next, '/' | '!'));
-            if !looks_like_tag {
-                out.push(ch);
-                continue;
-            }
-            let mut inner = String::new();
-            let mut closed = false;
-            for next in chars.by_ref() {
-                if next == '>' {
-                    closed = true;
-                    break;
-                }
-                if next == '\n' {
-                    break;
-                }
-                inner.push(next);
-            }
-            if !closed {
+    let mut rest = input;
+    while let Some(open) = rest.find('<') {
+        out.push_str(&rest[..open]);
+        let after = &rest[open + 1..];
+        let line_end = after.find('\n').unwrap_or(after.len());
+        match after[..line_end].find('>') {
+            Some(close) if is_markup_tag(&after[..close]) => rest = &after[close + 1..],
+            _ => {
                 out.push('<');
-                out.push_str(&inner);
+                rest = after;
             }
-        } else {
-            out.push(ch);
         }
     }
+    out.push_str(rest);
     out
 }
 
-/// Removes `{...}` control tags while keeping inner text for `{tag}...{/tag}` or `{text:ruby}`.
+/// Removes subtitle and game control tags (`{\an8}`, `{color=red}…{/color}`) and keeps ruby base
+/// text (`{漢字:かんじ}`). Other braces are content: JSON, code, and template placeholders.
 fn strip_brace_tags(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
-    let mut chars = input.chars().peekable();
-    while let Some(ch) = chars.next() {
-        if ch == '{' {
-            let mut inner = String::new();
-            let mut closed = false;
-            for next in chars.by_ref() {
-                if next == '}' {
-                    closed = true;
-                    break;
-                }
-                inner.push(next);
-            }
-            if !closed {
-                out.push('{');
-                out.push_str(&inner);
-            } else if !inner.starts_with('/') {
-                if let Some((left, _)) = inner.split_once(':') {
-                    // Keep ruby base text in `{base:reading}` style tags.
-                    if !left.trim().is_empty() && !left.contains(' ') && !left.contains('=') {
-                        out.push_str(left);
-                    }
-                } else if let Some((left, _)) = inner.split_once('/')
-                    && !left.trim().is_empty()
-                    && !left.contains(' ')
-                    && !left.contains('=')
-                {
-                    out.push_str(left);
-                }
-            }
-        } else {
-            out.push(ch);
+    let mut rest = input;
+    while let Some(open) = rest.find('{') {
+        out.push_str(&rest[..open]);
+        let after = &rest[open + 1..];
+        let Some(close) = after.find('}') else {
+            rest = &rest[open..];
+            break;
+        };
+        let inner = &after[..close];
+        let end = inner
+            .find(|c: char| !c.is_alphanumeric())
+            .unwrap_or(inner.len());
+        let paired = end > 0 && input.contains(&format!("{{/{}}}", &inner[..end]));
+        let ruby = inner
+            .split_once([':', '/'])
+            .map(|(base, _)| base)
+            .filter(|base| !base.is_empty() && base.chars().all(|c| c as u32 >= 0x2E80));
+        if let Some(base) = ruby {
+            out.push_str(base);
+        } else if !(inner.starts_with(['\\', '/']) || paired) {
+            out.push('{');
+            rest = after;
+            continue;
         }
+        rest = &after[close + 1..];
     }
+    out.push_str(rest);
     out
 }
 

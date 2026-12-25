@@ -584,16 +584,47 @@
         return String(s || "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c]));
       }
 
-      function highlightText(text, query) {
-        const clean = esc(text);
-        const terms = (query || "").split(/\s+/).filter((t) => t.length >= 2 && !t.includes(":") && !t.startsWith("-") && !t.startsWith("!"));
-        if (terms.length === 0) return clean;
-        const pattern = terms.slice(0, 4).map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
-        try {
-          return clean.replace(new RegExp(`(${pattern})`, "gi"), '<mark class="hl">$1</mark>');
-        } catch {
-          return clean;
+      // Folds text for comparison: `map[i]` is the index in `text` that produced folded unit `i`.
+      function foldText(text) {
+        let folded = "";
+        const map = [];
+        let at = 0;
+        for (const ch of text) {
+          const base = ch.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/đ/g, "d");
+          for (let i = 0; i < base.length; i++) map.push(at);
+          folded += base;
+          at += ch.length;
         }
+        map.push(at);
+        return { folded, map };
+      }
+
+      function highlightText(value, query) {
+        const text = String(value || "");
+        const terms = (query || "").split(/\s+/)
+          .filter((t) => t.length >= 2 && !t.includes(":") && !t.startsWith("-") && !t.startsWith("!"))
+          .slice(0, 4).map((t) => foldText(t).folded).filter(Boolean);
+        const { folded, map } = foldText(text);
+        let out = "";
+        let copied = 0;
+        let from = 0;
+        while (terms.length) {
+          let start = -1;
+          let end = -1;
+          for (const term of terms) {
+            const at = folded.indexOf(term, from);
+            if (at >= 0 && (start < 0 || at < start || (at === start && at + term.length > end))) {
+              start = at;
+              end = at + term.length;
+            }
+          }
+          if (start < 0) break;
+          // Combining marks that follow the last matched letter belong to it.
+          out += esc(text.slice(copied, map[start])) + '<mark class="hl">' + esc(text.slice(map[start], map[end])) + "</mark>";
+          copied = map[end];
+          from = end;
+        }
+        return out + esc(text.slice(copied));
       }
 
       function iconBadge(cat) {

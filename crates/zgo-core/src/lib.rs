@@ -1,18 +1,26 @@
 //! Core Vietnamese input engine, configuration, smart editing, lexicon, updater, and charset conversion for zGo v2.
 
+mod compounds;
 pub mod config;
+pub mod context;
 pub mod convert;
 pub mod english_check;
 pub mod error;
 pub mod lexicon;
 pub mod session;
 pub mod smart;
+pub mod syllable;
 pub mod updater;
 
+pub use compounds::warm_up_compounds;
 pub use config::{
     AppConfig, AppProfile, CaseMode, DEFAULT_BROWSER_APPS, DEFAULT_CAD_APPS,
     DEFAULT_CODE_TERMINAL_APPS, DEFAULT_EXCLUDED_APPS, DEFAULT_OTA_REPO, DEFAULT_SHIFT_LEFT_APPS,
     GrammarEngineMode, InputMethod, MacroEntry, SEARCH_HOTKEY_PRESETS, ThemeMode, ToggleHotkey,
+};
+pub use context::{
+    DEFAULT_BANKING_HOSTS, FieldHints, FieldKind, InputPolicy, classify_field, is_banking_location,
+    is_pure_terminal,
 };
 pub use convert::{charset_names, convert_clipboard_text};
 pub use english_check::{
@@ -22,11 +30,12 @@ pub use english_check::{
 pub use error::CoreError;
 pub use lexicon::{
     GhostSuggestion, HabitStore, PhraseCount, WordCount, english_dict_lookup, fold_vi,
-    is_known_english_word, is_sensitive_text, shrink_suggestion,
+    is_known_english_word, is_sensitive_text, shrink_suggestion, split_first_word,
 };
 pub use ngosen_bamboo::typing;
 pub use session::{SessionAction, SessionKey, TypingSession, minimal_char_diff};
 pub use smart::{BackspaceAccelerator, BackspaceAction, SmartEnterResult, compute_smart_enter};
+pub use syllable::is_valid_vn_syllable;
 pub use updater::{
     OtaRelease, OtaStatus, ReleaseAsset, is_allowed_ota_url, is_newer_version,
     parse_github_release, parse_sha256sums, sha256_file_hex, verify_file_sha256sums,

@@ -205,3 +205,65 @@ fn write_store_zip(path: &std::path::Path, member_name: &str, data: &[u8]) {
     let mut f = fs::File::create(path).unwrap();
     f.write_all(&out).unwrap();
 }
+
+#[test]
+fn rescans_reuse_unchanged_text_and_snapshots_survive_restarts() {
+    let dir = std::env::temp_dir().join(format!("zgo_search_cache_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let docs = dir.join("docs");
+    fs::create_dir_all(&docs).unwrap();
+    fs::write(docs.join("a.txt"), "Báo cáo quý một").unwrap();
+    fs::write(docs.join("b.txt"), "Đề xuất ngân sách").unwrap();
+
+    let cfg = SearchConfig {
+        roots: vec![docs.display().to_string()],
+        ..SearchConfig::default()
+    };
+    let find = |engine: &mut SearchEngine, query: &str| {
+        engine
+            .search(&SearchRequest {
+                query: query.into(),
+                mode: SearchMode::Contents,
+                category: "all".into(),
+                limit: 10,
+            })
+            .total
+    };
+    let mut engine = SearchEngine::with_config(cfg.clone());
+    engine.rebuild_index();
+    assert_eq!(find(&mut engine, "bao cao quy"), 1);
+
+    // Same size and mtime: the stored text is reused, proving the file was not read again.
+    let a = docs.join("a.txt");
+    let mtime = fs::metadata(&a).unwrap().modified().unwrap();
+    let size = fs::metadata(&a).unwrap().len() as usize;
+    fs::write(&a, "x".repeat(size)).unwrap();
+    let file = fs::File::options().write(true).open(&a).unwrap();
+    file.set_modified(mtime).unwrap();
+    // Changed file and new file are picked up; removed files disappear.
+    fs::write(docs.join("b.txt"), "Kế hoạch tuyển dụng nhân sự").unwrap();
+    fs::write(docs.join("c.txt"), "Hợp đồng thuê nhà").unwrap();
+    engine.rebuild_index();
+    assert_eq!(find(&mut engine, "bao cao quy"), 1);
+    assert_eq!(find(&mut engine, "ngan sach"), 0);
+    assert_eq!(find(&mut engine, "tuyen dung"), 1);
+    assert_eq!(find(&mut engine, "thue nha"), 1);
+
+    let snapshot = dir.join("index.bin");
+    zgo_search::cache::save_table(&snapshot, &cfg, &engine.table).unwrap();
+    let mut restored = SearchEngine::with_config(cfg.clone());
+    restored.table = zgo_search::cache::load_table(&snapshot, &cfg).unwrap();
+    assert_eq!(restored.table.len(), engine.table.len());
+    assert_eq!(find(&mut restored, "hop dong"), 1);
+
+    // Other settings or damaged files never load.
+    let other = SearchConfig {
+        index_contents: false,
+        ..cfg.clone()
+    };
+    assert!(zgo_search::cache::load_table(&snapshot, &other).is_none());
+    let bytes = fs::read(&snapshot).unwrap();
+    fs::write(&snapshot, &bytes[..bytes.len() / 2]).unwrap();
+    assert!(zgo_search::cache::load_table(&snapshot, &cfg).is_none());
+    let _ = fs::remove_dir_all(&dir);
+}

@@ -1,8 +1,12 @@
 import AppKit
 import ApplicationServices
 import Foundation
+import ZGoFFI
 
 /// Borderless, non-activating floating pill anchored next to the active caret for inline ghost completion.
+///
+/// Prediction and caret lookup run on a private queue after typing pauses, so they never delay a
+/// key. A suggestion counts as visible only once the panel shows it for the current text.
 final class GhostOverlayController {
     private var panel: NSPanel?
     private let containerView = NSView()
@@ -10,9 +14,35 @@ final class GhostOverlayController {
     private let pillContainer = NSView()
     private let pillLabel = NSTextField(labelWithString: "Tab")
 
-    private(set) var isVisible: Bool = false
-    private(set) var activeSuggestionJSON: String?
-    private(set) var activeSuffix: String?
+    private struct Suggestion {
+        let json: String
+        let suffix: String
+
+        init?(json: String?) {
+            guard let json = json,
+                  let suffix = jsonObject(json)?["suffix"] as? String, !suffix.isEmpty
+            else { return nil }
+            self.json = json
+            self.suffix = suffix
+        }
+    }
+
+    private struct State {
+        /// Incremented by every key that changes or dismisses the suggestion.
+        var generation: UInt64 = 0
+        var visible: Suggestion?
+        var panelShown = false
+    }
+
+    private static let typingPause: TimeInterval = 0.065
+
+    /// Predicts the completion of a line. Called on the ghost queue.
+    var predict: ((String) -> String?)?
+    /// Reports whether a suggestion the user saw was accepted or typed over. Called on any thread.
+    var onOutcome: ((String, Bool) -> Void)?
+
+    private let state = Protected(State())
+    private let queue = DispatchQueue(label: "dev.zgo.ghost", qos: .userInitiated)
 
     private var currentTheme: String = "system"
 
@@ -98,17 +128,110 @@ final class GhostOverlayController {
         }
     }
 
-    func show(suffix: String, suggestionJSON: String, theme: String) {
-        let trimmed = suffix.replacingOccurrences(of: "\n", with: " ")
-        guard !trimmed.isEmpty, AXIsProcessTrusted() else {
-            hide()
-            return
-        }
+    // MARK: - Any thread
 
-        guard let caretFrame = queryFocusedCaretRect() else {
-            hide()
+    /// Reacts to a change of the text before the caret. `typed` is the character that was typed
+    /// unchanged, or nil when the word was rewritten.
+    func lineChanged(_ line: String, typed: UnicodeScalar?) {
+        let (shown, _) = invalidate()
+        if let shown = shown, let typed = typed {
+            if let rest = Suggestion(json: takeZgoString(zgo_ghost_shrink_json(shown.json, String(typed)))) {
+                keepShowing(rest)
+                return
+            }
+            onOutcome?(shown.json, false)
+        }
+        hidePanel()
+
+        let generation = state.withLock { $0.generation }
+        queue.asyncAfter(deadline: .now() + Self.typingPause) { [weak self] in
+            guard let self = self, self.isCurrent(generation),
+                  let suggestion = Suggestion(json: self.predict?(line)),
+                  self.isCurrent(generation), let caret = self.queryFocusedCaretRect()
+            else { return }
+            DispatchQueue.main.async { self.present(suggestion, caret: caret, generation: generation) }
+        }
+    }
+
+    func dismiss() {
+        invalidate()
+        hidePanel()
+    }
+
+    /// Takes the suggestion the user can see, if any, and hides it.
+    func takeVisible() -> String? {
+        guard state.withLock({ $0.visible != nil }) else { return nil }
+        let (shown, _) = invalidate()
+        hidePanel()
+        return shown?.json
+    }
+
+    /// Like `takeVisible`, but returns only the next word of the suggestion.
+    func takeFirstWord() -> String? {
+        takeVisible().flatMap { takeZgoString(zgo_ghost_first_word_json($0)) }
+    }
+
+    func accepted(_ suggestionJSON: String) {
+        onOutcome?(suggestionJSON, true)
+    }
+
+    private func isCurrent(_ generation: UInt64) -> Bool {
+        state.withLock { $0.generation == generation }
+    }
+
+    /// Starts a new generation and returns what was visible until now.
+    @discardableResult
+    private func invalidate() -> (Suggestion?, UInt64) {
+        state.withLock {
+            $0.generation += 1
+            defer { $0.visible = nil }
+            return ($0.visible, $0.generation)
+        }
+    }
+
+    private func hidePanel() {
+        guard state.withLock({ $0.panelShown }) else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            let hide: Bool = self.state.withLock {
+                guard $0.visible == nil else { return false }
+                $0.panelShown = false
+                return true
+            }
+            if hide { self.panel?.orderOut(nil) }
+        }
+    }
+
+    /// Shortens the visible suggestion in place and follows the caret.
+    private func keepShowing(_ rest: Suggestion) {
+        let generation: UInt64 = state.withLock {
+            $0.visible = rest
+            return $0.generation
+        }
+        // Give the application a moment to insert the character and move its caret.
+        queue.asyncAfter(deadline: .now() + 0.015) { [weak self] in
+            guard let self = self, self.isCurrent(generation) else { return }
+            let caret = self.queryFocusedCaretRect()
+            DispatchQueue.main.async {
+                if let caret = caret {
+                    self.present(rest, caret: caret, generation: generation)
+                } else if self.isCurrent(generation) {
+                    self.dismiss()
+                }
+            }
+        }
+    }
+
+    // MARK: - Main thread
+
+    private func present(_ suggestion: Suggestion, caret: CGRect, generation: UInt64) {
+        guard isCurrent(generation) else { return }
+        guard let caretFrame = appKitFrame(caret) else {
+            dismiss()
             return
         }
+        let trimmed = suggestion.suffix.replacingOccurrences(of: "\n", with: " ")
+        let theme = currentTheme
 
         applyTheme(theme)
         suffixLabel.stringValue = trimmed
@@ -165,33 +288,22 @@ final class GhostOverlayController {
             }
         }
 
-        activeSuggestionJSON = suggestionJSON
-        activeSuffix = suffix
-        isVisible = true
-
         panel?.setFrame(NSRect(x: originX, y: originY, width: width, height: height), display: true)
-        panel?.orderFrontRegardless()
-    }
-
-    func hide() {
-        guard isVisible || activeSuggestionJSON != nil else { return }
-        isVisible = false
-        activeSuggestionJSON = nil
-        activeSuffix = nil
-        panel?.orderOut(nil)
-    }
-
-    func consumeActiveSuggestion() -> String? {
-        guard isVisible, let json = activeSuggestionJSON else {
-            return nil
+        // From here on Tab accepts the suggestion, unless the user typed on in the meantime.
+        let stillCurrent: Bool = state.withLock {
+            guard $0.generation == generation else { return false }
+            $0.visible = suggestion
+            $0.panelShown = true
+            return true
         }
-        hide()
-        return json
+        if stillCurrent { panel?.orderFrontRegardless() }
     }
 
     // MARK: - Accessibility caret lookup
 
-    private func queryFocusedCaretRect() -> NSRect? {
+    /// Returns the caret in Quartz global coordinates.
+    private func queryFocusedCaretRect() -> CGRect? {
+        guard AXIsProcessTrusted() else { return nil }
         let systemWide = AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(systemWide, 0.1)
 
@@ -245,7 +357,10 @@ final class GhostOverlayController {
         else {
             return nil
         }
+        return axRect
+    }
 
+    private func appKitFrame(_ axRect: CGRect) -> NSRect? {
         // Convert Quartz global coordinates (origin at primary screen top-left) to AppKit coordinates.
         let primaryMaxY = NSScreen.screens.first?.frame.maxY ?? NSScreen.main?.frame.maxY ?? 0
         let appKitRect = NSRect(

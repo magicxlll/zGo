@@ -1,7 +1,7 @@
 use std::{
     sync::{
         Arc,
-        atomic::{AtomicU64, AtomicUsize, Ordering},
+        atomic::{AtomicUsize, Ordering},
         mpsc::{Receiver, RecvTimeoutError},
     },
     thread,
@@ -25,7 +25,7 @@ use windows::Win32::{
 
 use crate::{
     clipboard, diag, hook,
-    state::{SendJob, ZGO_INJECTED_TAG, wide_slice_to_string},
+    state::{SendJob, SharedApp, ZGO_INJECTED_TAG, wide_slice_to_string},
 };
 
 const VK_V_CODE: VIRTUAL_KEY = VIRTUAL_KEY(0x56);
@@ -133,6 +133,17 @@ fn push_vk_tap(buf: &mut Vec<INPUT>, vk: VIRTUAL_KEY, extended: bool) {
     buf.push(vk_input(vk, down | KEYEVENTF_KEYUP));
 }
 
+fn push_ctrl_keys(buf: &mut Vec<INPUT>, keys: &[(VIRTUAL_KEY, bool)], up: KEYBD_EVENT_FLAGS) {
+    for &(vk, extended) in keys {
+        let base = if extended {
+            KEYEVENTF_EXTENDEDKEY
+        } else {
+            KEYBD_EVENT_FLAGS(0)
+        };
+        buf.push(vk_input(vk, base | up));
+    }
+}
+
 fn push_unicode_text(buf: &mut Vec<INPUT>, text: &str) {
     for unit in text.encode_utf16() {
         buf.push(unicode_input(unit, false));
@@ -140,9 +151,10 @@ fn push_unicode_text(buf: &mut Vec<INPUT>, text: &str) {
     }
 }
 
-fn flush_inputs(inputs: &[INPUT]) {
+/// Injects `inputs`, returning whether the system accepted all of them.
+fn flush_inputs(inputs: &[INPUT]) -> bool {
     if inputs.is_empty() {
-        return;
+        return true;
     }
     let size = size_of::<INPUT>() as i32;
     let mut offset = 0usize;
@@ -156,13 +168,12 @@ fn flush_inputs(inputs: &[INPUT]) {
         }
         offset += sent;
     }
+    offset >= inputs.len()
 }
 
-pub fn run_sender_loop(
-    rx: Receiver<SendJob>,
-    pending_jobs: Arc<AtomicUsize>,
-    clipboard_ignore_until_ms: Arc<AtomicU64>,
-) {
+pub fn run_sender_loop(shared: Arc<SharedApp>, rx: Receiver<SendJob>) {
+    let pending_jobs = Arc::clone(&shared.pending_jobs);
+    let clipboard_ignore_until_ms = Arc::clone(&shared.clipboard_ignore_until_ms);
     let mut buf: Vec<INPUT> = Vec::with_capacity(128);
     let mut saved_clipboard: Option<String> = None;
 
@@ -195,6 +206,7 @@ pub fn run_sender_loop(
 
         let _guard = PendingGuard(Arc::clone(&pending_jobs));
         buf.clear();
+        let mut delivered = true;
 
         match job {
             SendJob::Replace {
@@ -204,6 +216,13 @@ pub fn run_sender_loop(
                 pace_ms,
                 use_clipboard,
             } => {
+                // With Ctrl held (Ctrl+Right, Ctrl+Shift+R) each Backspace would delete a word.
+                let held_ctrl: Vec<_> = hook::held_ctrl_keys().collect();
+                if !held_ctrl.is_empty() {
+                    push_ctrl_keys(&mut buf, &held_ctrl, KEYEVENTF_KEYUP);
+                    delivered &= flush_inputs(&buf);
+                    buf.clear();
+                }
                 // AutoCAD & legacy dialogs drop non-ASCII KEYEVENTF_UNICODE into '?'.
                 // Use clipboard paste (WM_PASTE on Unicode Edit controls, Ctrl+V fallback) for
                 // non-ASCII bursts, preserving the user's prior clipboard.
@@ -212,7 +231,7 @@ pub fn run_sender_loop(
                         for _ in 0..backspaces {
                             push_vk_tap(&mut buf, VK_BACK, false);
                         }
-                        flush_inputs(&buf);
+                        delivered &= flush_inputs(&buf);
                         buf.clear();
                         thread::sleep(Duration::from_millis(4));
                     }
@@ -229,18 +248,13 @@ pub fn run_sender_loop(
                                 if need_release_shift {
                                     buf.push(vk_input(VK_SHIFT, KEYEVENTF_KEYUP));
                                 }
-                                let need_ctrl = !hook::is_ctrl_down();
-                                if need_ctrl {
-                                    buf.push(vk_input(VK_LCONTROL, KEYBD_EVENT_FLAGS(0)));
-                                }
+                                buf.push(vk_input(VK_LCONTROL, KEYBD_EVENT_FLAGS(0)));
                                 push_vk_tap(&mut buf, VK_V_CODE, false);
-                                if need_ctrl {
-                                    buf.push(vk_input(VK_LCONTROL, KEYEVENTF_KEYUP));
-                                }
+                                buf.push(vk_input(VK_LCONTROL, KEYEVENTF_KEYUP));
                                 if need_release_shift {
                                     buf.push(vk_input(VK_SHIFT, KEYBD_EVENT_FLAGS(0)));
                                 }
-                                flush_inputs(&buf);
+                                delivered &= flush_inputs(&buf);
                                 thread::sleep(Duration::from_millis(28));
                             }
                         }
@@ -249,7 +263,7 @@ pub fn run_sender_loop(
                                 "cad clipboard write failed; falling back to unicode input: {err}"
                             ));
                             push_unicode_text(&mut buf, &text);
-                            flush_inputs(&buf);
+                            delivered &= flush_inputs(&buf);
                         }
                     }
                 // Paced VK_BACK + split UTF-16 injection for CodeTerminal & BrowserOmnibox:
@@ -259,7 +273,7 @@ pub fn run_sender_loop(
                         for _ in 0..backspaces {
                             push_vk_tap(&mut buf, VK_BACK, false);
                         }
-                        flush_inputs(&buf);
+                        delivered &= flush_inputs(&buf);
                         buf.clear();
                         if !text.is_empty() {
                             thread::sleep(Duration::from_millis(pace_ms.min(200) as u64));
@@ -267,7 +281,7 @@ pub fn run_sender_loop(
                     }
                     if !text.is_empty() {
                         push_unicode_text(&mut buf, &text);
-                        flush_inputs(&buf);
+                        delivered &= flush_inputs(&buf);
                     }
                 } else if use_shift_left && backspaces > 0 {
                     let need_shift = !hook::is_shift_down();
@@ -281,13 +295,20 @@ pub fn run_sender_loop(
                         buf.push(vk_input(VK_SHIFT, KEYEVENTF_KEYUP));
                     }
                     push_unicode_text(&mut buf, &text);
-                    flush_inputs(&buf);
+                    delivered &= flush_inputs(&buf);
                 } else {
                     for _ in 0..backspaces {
                         push_vk_tap(&mut buf, VK_BACK, false);
                     }
                     push_unicode_text(&mut buf, &text);
-                    flush_inputs(&buf);
+                    delivered &= flush_inputs(&buf);
+                }
+                // Only keys the user is still holding go back down.
+                if !held_ctrl.is_empty() {
+                    let still_held: Vec<_> = hook::held_ctrl_keys().collect();
+                    buf.clear();
+                    push_ctrl_keys(&mut buf, &still_held, KEYBD_EVENT_FLAGS(0));
+                    delivered &= flush_inputs(&buf);
                 }
             }
             SendJob::PassVk {
@@ -323,7 +344,11 @@ pub fn run_sender_loop(
                 if need_release_shift {
                     buf.push(vk_input(VK_SHIFT, KEYBD_EVENT_FLAGS(0)));
                 }
-                flush_inputs(&buf);
+                delivered &= flush_inputs(&buf);
+            }
+            SendJob::Quit => {
+                restore_clipboard(&mut saved_clipboard);
+                break;
             }
             SendJob::DeleteWord => {
                 let need_ctrl = !hook::is_ctrl_down();
@@ -334,7 +359,15 @@ pub fn run_sender_loop(
                 if need_ctrl {
                     buf.push(vk_input(VK_LCONTROL, KEYEVENTF_KEYUP));
                 }
-                flush_inputs(&buf);
+                delivered &= flush_inputs(&buf);
+            }
+        }
+
+        if !delivered {
+            // The screen no longer matches the typing buffer: start the next word from scratch.
+            diag::log("SendInput rejected part of a replacement; typing state reset");
+            if let Ok(mut session) = shared.session.lock() {
+                session.reset();
             }
         }
     }

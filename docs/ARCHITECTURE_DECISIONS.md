@@ -21,3 +21,18 @@
 - **Bối cảnh:** Khi nối `zgo-search` sang macOS qua C-ABI, việc khóa `SearchEngine` trong lúc quét hàng chục nghìn tệp sẽ làm treo ô tìm kiếm tức thì.
 - **Quyết định:** Cung cấp cặp `zgo_search_new_with_config` + `zgo_search_rebuild_json` trên luồng nền `DispatchQueue`, sau đó hoán đổi bảng chỉ mục O(1) qua `zgo_search_swap_table(dst, src)` dưới `NSLock`.
 - **Kết quả:** Giao diện `search.html` phản hồi ngay cả khi đang lập lại chỉ mục nền.
+
+### Case: Field-Aware Input Policy (`FieldHints` → `InputPolicy`)
+- **Bối cảnh:** Cùng một ứng dụng có ô mật khẩu, ô chat, thanh địa chỉ, terminal; phân loại theo tên tiến trình là không đủ, và học nhầm ô mật khẩu là rủi ro bảo mật.
+- **Quyết định:** Vỏ chỉ thu thập dữ kiện trợ năng (vai trò, nhãn, cờ mật khẩu, địa chỉ trang) trên luồng riêng; lõi `zgo-core::context` quyết định chính sách bằng hàm thuần, dùng chung cho hai hệ. Chưa rõ ô thì gõ được nhưng không học.
+- **Kết quả:** Luật nằm một chỗ và có test; ô mật khẩu không bị bỏ dấu, gợi ý hay học; không vượt qua cơ chế bảo vệ nhập liệu của hệ điều hành hoặc trang ngân hàng.
+
+### Case: Lock-Free Network Wait With Hedged Free Providers (`translate_shared`)
+- **Bối cảnh:** Engine dịch bị khóa suốt thời gian chờ mạng; một nguồn chậm làm chậm cả lần dịch và cả giao diện.
+- **Quyết định:** Tách lập kế hoạch, gửi, ghi kết quả; chỉ khóa ở hai đầu. Nguồn miễn phí kế tiếp được gọi gối đầu sau 600 ms; nguồn trả phí chỉ gọi khi mọi nguồn miễn phí đã hỏng.
+- **Kết quả:** Giao diện không chờ mạng; không phát sinh chi phí ngoài ý muốn. macOS dùng cùng quy tắc qua `zgo_translator_prepare_json` / `zgo_translator_commit_json`.
+
+### Case: Dedicated Event-Tap Thread With Non-Waiting Session Access (macOS)
+- **Bối cảnh:** Event tap chạy trên luồng chính nên WebView, truy vấn trợ năng hay ghi đĩa đều làm trễ phím.
+- **Quyết định:** `KeyboardTap` sở hữu phiên gõ và chạy trên run loop riêng. Callback chỉ thử khóa; phiên bận thì phím đi qua và bộ đệm được xóa ở phím kế tiếp. Lệnh có giao diện chuyển về luồng chính.
+- **Kết quả:** Giả lập với ba luồng tranh phiên: trung bình 6,4 µs mỗi phím, tệ nhất 0,17 ms, không treo và không sai chữ sau khi hết tranh chấp.

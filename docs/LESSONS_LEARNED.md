@@ -34,3 +34,23 @@
 8. **macOS 27.3 tách Accessibility khỏi `System & App Protection Override` [GLOBAL:uiux]:**
    - Trên macOS 27.3+, mục **Privacy & Security → Accessibility** chỉ dành cho công cụ trợ năng có entitlement riêng của Apple (không còn nút `+` thêm bộ gõ). Ứng dụng IME/phím tắt bên thứ ba phải thêm vào **Privacy & Security → System & App Protection Override** và chọn **Bypass System Protections**, đồng thời bật **Input Monitoring**.
    - Quy tắc: Luôn mở bảng hướng dẫn cấp quyền trực quan (`permissions.html`) tự động khi thiếu `AXIsProcessTrusted()`, kèm polling 1s, nút **Hiện zGo trong Finder** để kéo-thả nhanh và mở đúng nhánh Settings theo phiên bản OS. **KHÔNG** chặn cứng `CGEvent.tapCreate` bằng `guard CGPreflightListenEventAccess()` vì `System & App Protection Override` (global) đã đủ tạo tap; chỉ hiển thị Input Monitoring như khuyến nghị/fallback nếu `CGEvent.tapCreate` thất bại.
+
+9. **Bộ gõ phải biết mình đang ở ô nào trước khi học hoặc gợi ý [GLOBAL:security]:**
+   - Học theo dòng gõ mà không biết loại ô sẽ lưu mật khẩu, mã OTP và nội dung chuyển khoản vào tệp thói quen; lọc theo hình dạng chuỗi không đủ vì mật khẩu có thể trông như từ thường.
+   - Quy tắc: Mặc định khi chưa rõ ô là gõ được nhưng không học. Khi focus vừa đổi, giữ chế độ bảo vệ của ô mật khẩu cho tới khi biết chắc ô mới. Gắn số thế hệ cho mỗi lần dò để kết quả về muộn không áp nhầm ô.
+
+10. **Không giữ khóa khi chờ mạng [GLOBAL:uiux]:**
+    - `translate` giữ mutex của engine suốt cuộc gọi HTTP khiến luồng giao diện, rồi cả hook bàn phím, đứng chờ theo.
+    - Quy tắc: Khóa để lập kế hoạch, nhả ra khi gửi, khóa lại để ghi kết quả. Trong hook, kiểm cả các hàm được gọi gián tiếp: `grep .lock()` ở tệp hook không thấy khóa nằm trong hàm trợ giúp.
+
+11. **Kênh giữ trong `static` không bao giờ tự đóng [GLOBAL:uiux]:**
+    - `static OnceLock<Arc<Shared>>` giữ `Sender` suốt đời tiến trình, nên `recv()` ở luồng nền không nhận được `Disconnected` và `join()` lúc thoát có thể chờ mãi.
+    - Quy tắc: Luồng nền nào được `join()` khi thoát phải có thông điệp kết thúc rõ ràng, và ghi nốt dữ liệu trước khi dừng.
+
+12. **Sự kiện phím tổng hợp trên macOS phải giữ thứ tự với phím thật [GLOBAL:uiux]:**
+    - `CGEvent.post(tap: .cghidEventTap)` đưa sự kiện vào cuối hàng đợi hệ thống, có thể đứng sau phím người dùng vừa gõ tiếp và làm đảo chữ.
+    - Quy tắc: Trong callback của tap, dùng `tapPostEvent(proxy)`; chỉ dùng `post(tap:)` khi thay chữ từ ngoài callback.
+
+13. **Hai bản mô tả cấu hình sẽ lệch nhau [GLOBAL:uiux]:**
+    - Swift tự giải mã `config.json` bằng struct riêng rồi ghi lại, làm mất mọi trường chỉ lõi Rust biết.
+    - Quy tắc: Một nơi sở hữu lược đồ. Vỏ chỉ gửi bản vá và giữ nguyên tài liệu JSON do lõi trả về.

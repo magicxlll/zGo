@@ -503,8 +503,10 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
             let query = (payload["query"] as? String) ?? ""
             let mode = (payload["mode"] as? String) ?? "all"
             let category = (payload["category"] as? String) ?? "all"
-            let respJSON = bridge.searchQueryJSON(query: query, mode: mode, category: category, limit: 80)
-            pushJSON("{\"type\":\"search_results\",\"data\":\(respJSON)}", to: senderSlot ?? searchSlot)
+            let slot = senderSlot ?? searchSlot
+            bridge.search(query: query, mode: mode, category: category) { [weak self] respJSON in
+                self?.pushJSON("{\"type\":\"search_results\",\"data\":\(respJSON)}", to: slot)
+            }
 
         case "search_open_file":
             let path = (payload["path"] as? String) ?? ""
@@ -530,6 +532,12 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
                     bridge.rebuildSearchIndexAsync()
                 }
             }
+
+        case "remove_vn_override":
+            bridge.removeOverride((payload["raw"] as? String) ?? "")
+
+        case "clear_vn_overrides":
+            bridge.clearOverrides()
 
         case "update_config":
             if let patch = payload["patch"] as? [String: Any] {

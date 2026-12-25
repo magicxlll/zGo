@@ -7,6 +7,7 @@ use ngosen_bamboo::typing::LetterCase;
 use serde::{Deserialize, Serialize};
 
 use crate::error::CoreError;
+use crate::syllable::is_valid_vn_syllable;
 
 /// Default excluded process names (lowercase) where Vietnamese typing is bypassed.
 pub const DEFAULT_EXCLUDED_APPS: &[&str] = &[
@@ -32,6 +33,16 @@ pub const DEFAULT_BROWSER_APPS: &[&str] = &[
     "opera.exe",
     "vivaldi.exe",
     "chromium.exe",
+    "com.apple.safari",
+    "com.google.chrome",
+    "com.microsoft.edgemac",
+    "com.brave.browser",
+    "org.mozilla.firefox",
+    "com.coccoc.coccoc",
+    "company.thebrowser.browser",
+    "com.operasoftware.opera",
+    "com.vivaldi.vivaldi",
+    "org.chromium.chromium",
 ];
 
 /// Default legacy apps (lowercase) using `Shift+Left` selection replacement.
@@ -74,7 +85,32 @@ pub const DEFAULT_CODE_TERMINAL_APPS: &[&str] = &[
     "com.microsoft.vscode",
     "com.todesktop.230313mzl4w4u92",
     "dev.zed.zed",
+    "conhost.exe",
+    "openconsole.exe",
+    "kitty.exe",
+    "tabby.exe",
+    "hyper.exe",
+    "com.mitchellh.ghostty",
+    "net.kovidgoyal.kitty",
+    "org.alacritty",
+    "com.github.wez.wezterm",
+    "co.zeit.hyper",
+    "org.tabby",
+    "com.exafunction.windsurf",
+    "com.jetbrains.intellij",
+    "com.jetbrains.intellij.ce",
+    "com.jetbrains.pycharm",
+    "com.jetbrains.webstorm",
+    "com.jetbrains.rustrover",
+    "com.jetbrains.clion",
+    "com.jetbrains.goland",
+    "com.google.android.studio",
+    "com.apple.dt.xcode",
 ];
+
+/// Current [`AppConfig::schema_version`]. Bump when built-in app lists gain entries that existing
+/// installs should receive once.
+pub const CONFIG_SCHEMA_VERSION: u32 = 1;
 
 /// Default GitHub repository used for OTA release checks.
 pub const DEFAULT_OTA_REPO: &str = "magicxlll/zGo";
@@ -249,6 +285,19 @@ fn default_ota_repo() -> String {
     DEFAULT_OTA_REPO.to_string()
 }
 
+fn schema_unversioned() -> u32 {
+    0
+}
+
+/// Appends built-in entries missing from a user list, keeping user order and additions.
+fn merge_missing(list: &mut Vec<String>, builtin: &[&str]) {
+    for entry in builtin {
+        if !list.iter().any(|e| normalize_app_id(e) == *entry) {
+            list.push((*entry).to_string());
+        }
+    }
+}
+
 fn default_search_hotkey() -> String {
     "alt_shift_space".to_string()
 }
@@ -321,6 +370,17 @@ pub struct AppConfig {
     pub ota_auto_check: bool,
     #[serde(default = "default_ota_repo")]
     pub ota_repo: String,
+    /// Show ghost suggestions inside terminal emulators (off so `Tab` always reaches the shell).
+    pub ghost_in_terminal: bool,
+    /// Suspends suggestions and learning everywhere until switched off.
+    pub private_mode: bool,
+    /// Extra banking host suffixes on top of the built-in list.
+    pub banking_hosts: Vec<String>,
+    /// Emit unaccented text on banking pages (transfer memos reject diacritics).
+    pub banking_strip_accents: bool,
+    /// Built-in list migration marker; absent (`0`) in files written before v0.0.7.
+    #[serde(default = "schema_unversioned")]
+    pub schema_version: u32,
 }
 
 impl Default for AppConfig {
@@ -362,6 +422,11 @@ impl Default for AppConfig {
             accel_backspace_speed: default_accel_backspace_speed(),
             ota_auto_check: true,
             ota_repo: default_ota_repo(),
+            ghost_in_terminal: false,
+            private_mode: false,
+            banking_hosts: Vec::new(),
+            banking_strip_accents: false,
+            schema_version: CONFIG_SCHEMA_VERSION,
         }
     }
 }
@@ -391,7 +456,8 @@ impl AppConfig {
         for (k, v) in &self.vn_word_overrides {
             let key = k.trim().to_ascii_lowercase();
             let val = v.trim().to_string();
-            if !key.is_empty() && !val.is_empty() && key.len() <= 32 && val.chars().count() <= 32 {
+            // Also drops entries such as `files -> filé` written by the pre-v0.0.7 learner.
+            if !key.is_empty() && key.len() <= 32 && is_valid_vn_syllable(&val) {
                 cleaned.insert(key, val);
                 if cleaned.len() >= 500 {
                     break;
@@ -399,6 +465,13 @@ impl AppConfig {
             }
         }
         self.vn_word_overrides = cleaned;
+        self.banking_hosts.retain(|h| !h.trim().is_empty());
+        self.banking_hosts.truncate(200);
+        if self.schema_version < CONFIG_SCHEMA_VERSION {
+            merge_missing(&mut self.browser_apps, DEFAULT_BROWSER_APPS);
+            merge_missing(&mut self.code_terminal_apps, DEFAULT_CODE_TERMINAL_APPS);
+            self.schema_version = CONFIG_SCHEMA_VERSION;
+        }
     }
 
     /// Applies a partial JSON object patch onto this config atomically.
@@ -526,8 +599,18 @@ impl AppConfig {
     }
 
     /// Loads configuration from [`Self::config_path`], falling back to defaults if missing or invalid.
+    ///
+    /// An unreadable file is first copied to `config.json.corrupt` so settings stay recoverable.
     pub fn load() -> Self {
-        Self::load_from(&Self::config_path()).unwrap_or_default()
+        let path = Self::config_path();
+        match Self::load_from(&path) {
+            Ok(config) => config,
+            Err(CoreError::Io(_)) => Self::default(),
+            Err(_) => {
+                let _ = fs::copy(&path, path.with_extension("json.corrupt"));
+                Self::default()
+            }
+        }
     }
 
     /// Loads configuration from an explicit path.

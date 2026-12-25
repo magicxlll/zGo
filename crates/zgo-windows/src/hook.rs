@@ -17,12 +17,12 @@ use windows::Win32::{
     },
     UI::{
         Input::KeyboardAndMouse::{
-            GetKeyState, VK_BACK, VK_CAPITAL, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE,
-            VK_F6, VK_HOME, VK_INSERT, VK_LCONTROL, VK_LEFT, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU,
-            VK_NEXT, VK_NUMPAD0, VK_NUMPAD9, VK_OEM_1, VK_OEM_2, VK_OEM_3, VK_OEM_4, VK_OEM_5,
-            VK_OEM_6, VK_OEM_7, VK_OEM_COMMA, VK_OEM_MINUS, VK_OEM_PERIOD, VK_OEM_PLUS, VK_PRIOR,
-            VK_RCONTROL, VK_RETURN, VK_RIGHT, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SHIFT, VK_SPACE,
-            VK_TAB, VK_UP,
+            GetKeyState, VIRTUAL_KEY, VK_BACK, VK_CAPITAL, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END,
+            VK_ESCAPE, VK_F6, VK_HOME, VK_INSERT, VK_LCONTROL, VK_LEFT, VK_LMENU, VK_LSHIFT,
+            VK_LWIN, VK_MENU, VK_NEXT, VK_NUMPAD0, VK_NUMPAD9, VK_OEM_1, VK_OEM_2, VK_OEM_3,
+            VK_OEM_4, VK_OEM_5, VK_OEM_6, VK_OEM_7, VK_OEM_COMMA, VK_OEM_MINUS, VK_OEM_PERIOD,
+            VK_OEM_PLUS, VK_PRIOR, VK_RCONTROL, VK_RETURN, VK_RIGHT, VK_RMENU, VK_RSHIFT, VK_RWIN,
+            VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
         },
         WindowsAndMessaging::{
             CallNextHookEx, DispatchMessageW, GetMessageW, HHOOK, KBDLLHOOKSTRUCT, LLKHF_EXTENDED,
@@ -32,8 +32,8 @@ use windows::Win32::{
     },
 };
 use zgo_core::{
-    AppProfile, BackspaceAction, SessionAction, SessionKey, SmartEnterResult,
-    autocorrect_english_word,
+    AppProfile, BackspaceAction, GhostSuggestion, SessionAction, SessionKey, SmartEnterResult,
+    autocorrect_english_word, shrink_suggestion, split_first_word,
 };
 
 use crate::{
@@ -60,6 +60,8 @@ static CHORD_CTRL_SHIFT_ARMED: AtomicBool = AtomicBool::new(false);
 static CHORD_ALT_SHIFT_ARMED: AtomicBool = AtomicBool::new(false);
 static CHORD_TAINTED: AtomicBool = AtomicBool::new(false);
 static PREV_BS_DOWN: AtomicBool = AtomicBool::new(false);
+/// A key passed through while the session was busy, so its buffer no longer matches the screen.
+static MISSED_KEY: AtomicBool = AtomicBool::new(false);
 
 /// 256-bit table matching consumed WM_KEYDOWN events to their WM_KEYUP events so no stray
 /// keyup leaks into the target application.
@@ -77,6 +79,17 @@ pub fn set_shared(shared: Arc<SharedApp>) {
 #[inline]
 pub fn is_ctrl_down() -> bool {
     CTRL_LEFT.load(Ordering::Relaxed) || CTRL_RIGHT.load(Ordering::Relaxed)
+}
+
+/// Physically held Ctrl keys as `(virtual key, extended)`.
+pub fn held_ctrl_keys() -> impl Iterator<Item = (VIRTUAL_KEY, bool)> {
+    [
+        (&CTRL_LEFT, VK_LCONTROL, false),
+        (&CTRL_RIGHT, VK_RCONTROL, true),
+    ]
+    .into_iter()
+    .filter(|(held, ..)| held.load(Ordering::Relaxed))
+    .map(|(_, vk, extended)| (vk, extended))
 }
 
 #[inline]
@@ -281,9 +294,9 @@ fn translate_vk(vk: u16, shift: bool, caps: bool) -> Option<SessionKey> {
         }
         return Some(SessionKey::Char((b'0' + idx as u8) as char));
     }
+    // The numeric keypad always types digits: it must never add VNI tones.
     if (VK_NUMPAD0.0..=VK_NUMPAD9.0).contains(&vk) {
-        let ch = (b'0' + (vk - VK_NUMPAD0.0) as u8) as char;
-        return Some(SessionKey::Char(ch));
+        return Some(SessionKey::Boundary);
     }
 
     match vk {
@@ -357,41 +370,50 @@ fn replace_job(
 }
 
 fn hide_ghost(shared: &SharedApp) {
-    if shared.has_active_ghost.load(Ordering::Acquire) {
-        shared.clear_active_ghost();
-        ghost_overlay::hide();
-    }
+    shared.clear_active_ghost();
+    ghost_overlay::hide();
 }
 
-fn update_ghost_prediction(shared: &SharedApp, line: &str) {
-    if !shared.ghost_enabled.load(Ordering::Relaxed) {
-        hide_ghost(shared);
-        return;
-    }
-    let now = now_unix_ms();
-    let macros_opt = shared
-        .engine
-        .try_lock()
-        .ok()
-        .map(|st| st.config.macros.clone());
-    let suggestion = shared.habits.try_lock().ok().and_then(|habits| {
-        if let Some(ref macros) = macros_opt {
-            habits.predict_with_macros(line, macros, now)
-        } else {
-            habits.predict(line, now)
-        }
-    });
-    match suggestion {
-        Some(s) if !s.suffix.is_empty() => {
-            let dark = shared.dark_mode_active.load(Ordering::Relaxed);
-            let display = s.suffix.clone();
-            shared.set_active_ghost(Some(s));
-            ghost_overlay::show(display, dark);
-        }
-        _ => {
-            hide_ghost(shared);
+/// Shrinks, replaces, or dismisses the suggestion after `key` changed the line. Prediction itself
+/// runs on the overlay thread.
+fn update_ghost(shared: &SharedApp, key: SessionKey, action: &SessionAction, line: String) {
+    let dark = shared.dark_mode_active.load(Ordering::Relaxed);
+    if ghost_overlay::is_visible()
+        && let Some(shown) = shared.peek_active_ghost()
+    {
+        let typed = match key {
+            SessionKey::Char(c) => Some(c),
+            SessionKey::Space => Some(' '),
+            _ => None,
+        };
+        // A replacement only rewrites the current word (tones), so it says nothing about interest.
+        if let Some(c) = typed.filter(|_| *action == SessionAction::PassThrough) {
+            if let Some(rest) = shrink_suggestion(&shown, c.encode_utf8(&mut [0; 4])) {
+                let text = rest.suffix.clone();
+                if shared.try_set_active_ghost(rest) {
+                    ghost_overlay::update(text, dark);
+                    return;
+                }
+            } else {
+                shared.queue_ghost_outcome(shown, false);
+            }
         }
     }
+    shared.clear_active_ghost();
+    ghost_overlay::predict(line, dark);
+}
+
+/// Inserts `suggestion`, returning whether the triggering key must be swallowed.
+fn accept_ghost(shared: &SharedApp, suggestion: &GhostSuggestion, profile: AppProfile) -> bool {
+    let Ok(mut session) = shared.session.try_lock() else {
+        return false;
+    };
+    let SessionAction::Replace { backspaces, text } = session.accept_ghost(suggestion) else {
+        return false;
+    };
+    drop(session);
+    shared.queue_ghost_outcome(suggestion.clone(), true);
+    shared.enqueue_send(replace_job(shared, backspaces, text, profile))
 }
 
 fn handle_keyboard(n_code: i32, w_param: WPARAM, l_param: LPARAM) -> Option<LRESULT> {
@@ -542,6 +564,30 @@ fn handle_keyboard(n_code: i32, w_param: WPARAM, l_param: LPARAM) -> Option<LRES
         return consume_key(vk);
     }
 
+    let profile = u8_to_app_profile(shared.active_profile.load(Ordering::Relaxed));
+
+    // Ctrl+Right accepts the next word of a visible suggestion.
+    if ctrl
+        && !alt
+        && !shift
+        && !win
+        && vk == VK_RIGHT.0
+        && ghost_overlay::is_visible()
+        && let Some(word) = shared
+            .peek_active_ghost()
+            .and_then(|shown| split_first_word(&shown))
+    {
+        hide_ghost(shared);
+        if accept_ghost(shared, &word, profile) {
+            // Offer the rest of the phrase, so repeated presses keep accepting words.
+            if let Ok(session) = shared.session.try_lock() {
+                let dark = shared.dark_mode_active.load(Ordering::Relaxed);
+                ghost_overlay::predict(session.current_line().to_string(), dark);
+            }
+            return consume_key(vk);
+        }
+    }
+
     // Any system shortcut modifier held: hide ghost, reset typing buffer, and pass through.
     if ctrl || alt || win {
         hide_ghost(shared);
@@ -557,8 +603,6 @@ fn handle_keyboard(n_code: i32, w_param: WPARAM, l_param: LPARAM) -> Option<LRES
         return None;
     }
 
-    let profile = u8_to_app_profile(shared.active_profile.load(Ordering::Relaxed));
-
     // Dismiss active ghost immediately on Esc or navigation arrows.
     if is_nav_or_clear_vk(vk) {
         hide_ghost(shared);
@@ -566,27 +610,29 @@ fn handle_keyboard(n_code: i32, w_param: WPARAM, l_param: LPARAM) -> Option<LRES
 
     let key = translate_vk(vk, shift, is_caps_lock_on())?;
 
-    // CRITICAL: never block the low-level keyboard hook. If the session mutex is contended, pass through.
-    let Ok(mut session) = shared.session.try_lock() else {
-        return None;
-    };
-
-    // Ghost Inline accept on Tab when a suggestion is active.
+    // Tab accepts a suggestion only while the user can actually see it.
     if vk == VK_TAB.0
         && !shift
-        && shared.has_active_ghost.load(Ordering::Acquire)
+        && ghost_overlay::is_visible()
         && let Some(ghost) = shared.take_active_ghost()
     {
         ghost_overlay::hide();
-        if let SessionAction::Replace { backspaces, text } = session.accept_ghost(&ghost) {
-            drop(session);
-            let job = replace_job(shared, backspaces, text, profile);
-            if shared.enqueue_send(job) {
-                return consume_key(vk);
-            }
-        }
-        return None;
+        return if accept_ghost(shared, &ghost, profile) {
+            consume_key(vk)
+        } else {
+            None
+        };
     }
+
+    // CRITICAL: never block the low-level keyboard hook. If the session mutex is contended, pass through.
+    let Ok(mut session) = shared.session.try_lock() else {
+        MISSED_KEY.store(true, Ordering::Relaxed);
+        return None;
+    };
+    if MISSED_KEY.swap(false, Ordering::Relaxed) {
+        session.reset();
+    }
+    let policy = session.policy();
 
     // Accelerated Backspace when holding Backspace without modifiers.
     if is_bs_key && !shift {
@@ -622,9 +668,7 @@ fn handle_keyboard(n_code: i32, w_param: WPARAM, l_param: LPARAM) -> Option<LRES
     // Smart Enter & auto-learn completed line.
     if vk == VK_RETURN.0 && !shift {
         hide_ghost(shared);
-        let smart_enter_action = if shared.smart_enter_enabled.load(Ordering::Relaxed)
-            && matches!(profile, AppProfile::Normal | AppProfile::BrowserOmnibox)
-        {
+        let smart_enter_action = if policy.smart_enter {
             session.smart_enter()
         } else {
             SmartEnterResult::None
@@ -634,7 +678,7 @@ fn handle_keyboard(n_code: i32, w_param: WPARAM, l_param: LPARAM) -> Option<LRES
         let completed = session.take_completed_line();
         drop(session);
 
-        if shared.auto_learn_enabled.load(Ordering::Relaxed)
+        if policy.learn
             && let Some(line) = completed
         {
             shared.queue_learn_line(line);
@@ -698,7 +742,7 @@ fn handle_keyboard(n_code: i32, w_param: WPARAM, l_param: LPARAM) -> Option<LRES
 
     // Real-time word-pair learning when user finishes a word with Space.
     if key == SessionKey::Space
-        && shared.auto_learn_enabled.load(Ordering::Relaxed)
+        && policy.learn
         && let Some(line) = line_after.as_deref()
         && let Some(before_sp) = line.strip_suffix(' ')
     {
@@ -709,13 +753,12 @@ fn handle_keyboard(n_code: i32, w_param: WPARAM, l_param: LPARAM) -> Option<LRES
         }
     }
 
-    if let Some(line) = line_after {
-        update_ghost_prediction(shared, &line);
-    } else if !matches!(key, SessionKey::Tab) {
-        hide_ghost(shared);
+    let final_action = en_autocorrect_action.unwrap_or(action);
+    match line_after {
+        Some(line) if policy.ghost => update_ghost(shared, key, &final_action, line),
+        _ => hide_ghost(shared),
     }
 
-    let final_action = en_autocorrect_action.unwrap_or(action);
     dispatch_action(shared, vk, extended, shift, profile, final_action)
 }
 
@@ -771,7 +814,7 @@ pub fn on_global_mouse_click(shared: &SharedApp) {
     update_heartbeat(shared);
     hide_ghost(shared);
     if let Ok(mut session) = shared.session.try_lock() {
-        if shared.auto_learn_enabled.load(Ordering::Relaxed) {
+        if session.policy().learn {
             let line = session.current_line().trim().to_string();
             if line.chars().count() >= 6 {
                 shared.queue_learn_line(line);

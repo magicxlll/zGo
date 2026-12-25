@@ -16,8 +16,8 @@ use windows::{
     core::PCWSTR,
 };
 use zgo_core::{
-    AppConfig, AppProfile, GhostSuggestion, GrammarEngineMode, HabitStore, InputMethod, ThemeMode,
-    ToggleHotkey, TypingSession,
+    AppConfig, AppProfile, FieldHints, GhostSuggestion, GrammarEngineMode, HabitStore, InputMethod,
+    InputPolicy, ThemeMode, ToggleHotkey, TypingSession,
 };
 use zgo_search::SearchEngine;
 use zgo_translate::{TranslateConfig, TranslateEngine};
@@ -53,6 +53,7 @@ pub const WM_APP_OCR_TRANSLATE: u32 = WM_APP + 10;
 pub const WM_APP_SYNC_CLIPBOARD_LISTENER: u32 = WM_APP + 11;
 pub const WM_APP_OPEN_TRANSLATE: u32 = WM_APP + 12;
 pub const WM_APP_OPEN_SEARCH: u32 = WM_APP + 13;
+pub const WM_APP_ELEVATED_NOTICE: u32 = WM_APP + 14;
 
 /// Distinct non-zero reply returned by `WM_APP_PING` so newer builds can identify
 /// and take over from older or wedged instances that return `0` via `DefWindowProcW`.
@@ -86,13 +87,25 @@ pub enum SendJob {
         ctrl: bool,
     },
     DeleteWord,
+    /// Ends the sender thread.
+    Quit,
 }
 
 #[derive(Debug, Clone)]
 pub enum HabitMsg {
     LearnLine(String),
-    LearnWordPair { prev: Option<String>, word: String },
+    LearnWordPair {
+        prev: Option<String>,
+        word: String,
+    },
+    /// A suggestion the user saw was accepted or typed over.
+    GhostOutcome {
+        suggestion: GhostSuggestion,
+        accepted: bool,
+    },
     Save,
+    /// Writes pending changes and ends the saver thread.
+    Quit,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -118,6 +131,8 @@ pub enum WebviewEvent {
     PageLoaded,
     RevealFallback,
     PushJson(String),
+    /// Builds and pushes a fresh state snapshot on the UI thread.
+    PushSnapshot,
     QuitApp,
     Ipc(String),
 }
@@ -145,18 +160,21 @@ pub struct SharedApp {
     pub clipboard_ignore_until_ms: Arc<AtomicU64>,
 
     pub sender_tx: SyncSender<SendJob>,
-    pub config_save_tx: SyncSender<AppConfig>,
+    /// `None` ends the saver thread.
+    pub config_save_tx: SyncSender<Option<AppConfig>>,
     pub habits_save_tx: SyncSender<HabitMsg>,
     pub pending_jobs: Arc<AtomicUsize>,
+
+    /// Facts about the focused field, as last reported by `field_probe`.
+    pub field_hints: Mutex<FieldHints>,
+    /// Incremented on every focus change so late probe results can be dropped.
+    pub focus_generation: AtomicU64,
 
     // Lock-free hot-path mirrors read directly inside WH_KEYBOARD_LL.
     pub active_excluded: AtomicBool,
     pub active_use_shift_left: AtomicBool,
     pub active_profile: AtomicU8,
     pub terminal_pace_ms: AtomicU32,
-    pub ghost_enabled: AtomicBool,
-    pub auto_learn_enabled: AtomicBool,
-    pub smart_enter_enabled: AtomicBool,
     pub accel_backspace_enabled: AtomicBool,
     pub accel_backspace_speed: AtomicU8,
     pub toggle_hotkey_kind: AtomicU8,
@@ -196,7 +214,7 @@ impl SharedApp {
         secrets: SecretVault,
         search_engine: Arc<Mutex<SearchEngine>>,
         sender_tx: SyncSender<SendJob>,
-        config_save_tx: SyncSender<AppConfig>,
+        config_save_tx: SyncSender<Option<AppConfig>>,
         habits_save_tx: SyncSender<HabitMsg>,
         pending_jobs: Arc<AtomicUsize>,
         clipboard_ignore_until_ms: Arc<AtomicU64>,
@@ -231,13 +249,12 @@ impl SharedApp {
             config_save_tx,
             habits_save_tx,
             pending_jobs,
+            field_hints: Mutex::new(FieldHints::default()),
+            focus_generation: AtomicU64::new(0),
             active_excluded: AtomicBool::new(false),
             active_use_shift_left: AtomicBool::new(false),
             active_profile: AtomicU8::new(app_profile_to_u8(AppProfile::Normal)),
             terminal_pace_ms: AtomicU32::new(config.terminal_pace_ms),
-            ghost_enabled: AtomicBool::new(config.ghost_enabled),
-            auto_learn_enabled: AtomicBool::new(config.auto_learn_enabled),
-            smart_enter_enabled: AtomicBool::new(config.smart_enter_enabled),
             accel_backspace_enabled: AtomicBool::new(config.accel_backspace_enabled),
             accel_backspace_speed: AtomicU8::new(config.accel_backspace_speed),
             toggle_hotkey_kind: AtomicU8::new(toggle_hotkey_to_u8(config.toggle_hotkey)),
@@ -294,12 +311,6 @@ impl SharedApp {
         );
         self.terminal_pace_ms
             .store(config.terminal_pace_ms, Ordering::Release);
-        self.ghost_enabled
-            .store(config.ghost_enabled, Ordering::Release);
-        self.auto_learn_enabled
-            .store(config.auto_learn_enabled, Ordering::Release);
-        self.smart_enter_enabled
-            .store(config.smart_enter_enabled, Ordering::Release);
         self.accel_backspace_enabled
             .store(config.accel_backspace_enabled, Ordering::Release);
         self.accel_backspace_speed
@@ -337,14 +348,19 @@ impl SharedApp {
         }
     }
 
-    pub fn set_active_ghost(&self, ghost: Option<GhostSuggestion>) {
-        let present = ghost.is_some();
-        if let Ok(mut guard) = self.active_ghost.try_lock() {
-            *guard = ghost;
-            self.has_active_ghost.store(present, Ordering::Release);
-        } else if !present {
-            self.has_active_ghost.store(false, Ordering::Release);
-        }
+    /// Stores the suggestion without blocking, returning whether it was stored.
+    pub fn try_set_active_ghost(&self, ghost: GhostSuggestion) -> bool {
+        let Ok(mut guard) = self.active_ghost.try_lock() else {
+            return false;
+        };
+        *guard = Some(ghost);
+        self.has_active_ghost.store(true, Ordering::Release);
+        true
+    }
+
+    /// Returns a copy of the current suggestion without consuming it.
+    pub fn peek_active_ghost(&self) -> Option<GhostSuggestion> {
+        self.active_ghost.try_lock().ok().and_then(|g| g.clone())
     }
 
     pub fn take_active_ghost(&self) -> Option<GhostSuggestion> {
@@ -398,7 +414,7 @@ impl SharedApp {
     }
 
     pub fn save_config_async(&self, cfg: AppConfig) {
-        let _ = self.config_save_tx.try_send(cfg);
+        let _ = self.config_save_tx.try_send(Some(cfg));
     }
 
     pub fn queue_learn_line(&self, line: String) {
@@ -412,6 +428,35 @@ impl SharedApp {
             let _ = self
                 .habits_save_tx
                 .try_send(HabitMsg::LearnWordPair { prev, word });
+        }
+    }
+
+    pub fn queue_ghost_outcome(&self, suggestion: GhostSuggestion, accepted: bool) {
+        let _ = self.habits_save_tx.try_send(HabitMsg::GhostOutcome {
+            suggestion,
+            accepted,
+        });
+    }
+
+    /// Re-derives the input policy of the focused field from the current settings and hints.
+    ///
+    /// With `generation`, does nothing if focus moved on in the meantime. Blocks on locks, so it
+    /// must never be called from the keyboard hook.
+    pub fn refresh_input_policy(&self, generation: Option<u64>) {
+        let Ok(config) = self.engine.lock().map(|st| st.config.clone()) else {
+            return;
+        };
+        let hints = self
+            .field_hints
+            .lock()
+            .map(|h| h.clone())
+            .unwrap_or_default();
+        let profile = u8_to_app_profile(self.active_profile.load(Ordering::Acquire));
+        let policy = InputPolicy::resolve(&config, profile, &hints);
+        if let Ok(mut session) = self.session.lock()
+            && generation.is_none_or(|g| g == self.focus_generation.load(Ordering::Acquire))
+        {
+            session.set_policy(policy);
         }
     }
 
@@ -433,12 +478,10 @@ impl SharedApp {
         self.notify_state_changed();
     }
 
+    /// Refreshes the tray icon and any open window. Lock-free: only posts a message, so the
+    /// keyboard hook may call it.
     pub fn notify_state_changed(&self) {
         self.post_tray(WM_APP_REFRESH_TRAY);
-        if self.settings_open.load(Ordering::Acquire) {
-            let json = self.build_snapshot_json();
-            self.send_webview_event(WebviewEvent::PushJson(json));
-        }
     }
 
     pub fn build_snapshot_json(&self) -> String {
@@ -573,6 +616,9 @@ impl SharedApp {
             code_terminal_apps: config.code_terminal_apps,
             terminal_pace_ms: config.terminal_pace_ms,
             ghost_enabled: config.ghost_enabled,
+            ghost_in_terminal: config.ghost_in_terminal,
+            private_mode: config.private_mode,
+            banking_strip_accents: config.banking_strip_accents,
             auto_learn_enabled: config.auto_learn_enabled,
             smart_enter_enabled: config.smart_enter_enabled,
             accel_backspace_enabled: config.accel_backspace_enabled,

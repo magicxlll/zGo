@@ -30,6 +30,10 @@ fn default_target_lang() -> String {
     "vi".to_string()
 }
 
+fn default_swap_target_lang() -> String {
+    "en".to_string()
+}
+
 fn default_overlay_auto_hide_sec() -> u32 {
     8
 }
@@ -270,6 +274,9 @@ pub struct TranslateConfig {
     pub source_lang: String,
     #[serde(default = "default_target_lang")]
     pub target_lang: String,
+    /// Target used instead when the source text is already Vietnamese.
+    #[serde(default = "default_swap_target_lang")]
+    pub swap_target_lang: String,
     #[serde(default)]
     pub tone: TonePreset,
     #[serde(default)]
@@ -306,6 +313,7 @@ impl Default for TranslateConfig {
             enabled: true,
             source_lang: default_source_lang(),
             target_lang: default_target_lang(),
+            swap_target_lang: default_swap_target_lang(),
             tone: TonePreset::default(),
             auto_clipboard: false,
             show_original_in_overlay: true,
@@ -337,6 +345,9 @@ impl TranslateConfig {
         }
         if self.target_lang.trim().is_empty() || self.target_lang.eq_ignore_ascii_case("auto") {
             self.target_lang = default_target_lang();
+        }
+        if matches!(self.swap_target_lang.trim(), "" | "auto" | "vi") {
+            self.swap_target_lang = default_swap_target_lang();
         }
 
         // Preserve user order/settings while backfilling any newly introduced providers.

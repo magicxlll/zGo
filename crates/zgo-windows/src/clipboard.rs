@@ -10,11 +10,13 @@ use windows::Win32::{
     Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND},
     System::{
         DataExchange::{
-            CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, SetClipboardData,
+            CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber,
+            IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
         },
         Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock},
     },
 };
+use windows::core::{PCWSTR, w};
 use zgo_core::{CaseMode, convert_clipboard_text};
 
 const CF_UNICODETEXT_FMT: u32 = 13;
@@ -74,6 +76,38 @@ impl Drop for GlobalLockGuard {
             let _ = GlobalUnlock(self.handle);
         }
     }
+}
+
+/// Counter that changes whenever any application writes the clipboard.
+pub fn sequence_number() -> u32 {
+    unsafe { GetClipboardSequenceNumber() }
+}
+
+/// Returns whether the owner (typically a password manager) asked monitors to skip this content.
+pub fn is_marked_private() -> bool {
+    let format = |name: PCWSTR| unsafe { RegisterClipboardFormatW(name) };
+    let present = |id: u32| id != 0 && unsafe { IsClipboardFormatAvailable(id) }.is_ok();
+    if present(format(w!("ExcludeClipboardContentFromMonitorProcessing")))
+        || present(format(w!("Clipboard Viewer Ignore")))
+    {
+        return true;
+    }
+    let history = format(w!("CanIncludeInClipboardHistory"));
+    if !present(history) {
+        return false;
+    }
+    // A DWORD of zero opts out. Content that cannot be inspected is treated as private.
+    let read = || -> Result<u32, String> {
+        let _guard = ClipboardGuard::open()?;
+        let handle = unsafe { GetClipboardData(history) }.map_err(|e| e.to_string())?;
+        let hglobal = HGLOBAL(handle.0);
+        if unsafe { GlobalSize(hglobal) } < size_of::<u32>() {
+            return Ok(0);
+        }
+        let lock = GlobalLockGuard::lock(hglobal)?;
+        Ok(unsafe { ptr::read_unaligned(lock.ptr.cast::<u32>()) })
+    };
+    read().unwrap_or(0) == 0
 }
 
 pub fn read_unicode() -> Result<String, String> {

@@ -1,10 +1,11 @@
 use std::{
     cell::RefCell,
     sync::{
-        OnceLock,
-        atomic::{AtomicIsize, Ordering},
+        Arc, OnceLock,
+        atomic::{AtomicIsize, AtomicU64, Ordering},
         mpsc::{self, Receiver, SyncSender},
     },
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 use windows::{
@@ -19,24 +20,29 @@ use windows::{
             OUT_DEFAULT_PRECIS, PAINTSTRUCT, PS_SOLID, RoundRect, SelectObject, SetBkMode,
             SetTextColor, SetWindowRgn, TRANSPARENT,
         },
-        System::LibraryLoader::GetModuleHandleW,
+        System::{
+            Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize},
+            LibraryLoader::GetModuleHandleW,
+        },
         UI::{
+            Accessibility::{AccessibleObjectFromWindow, IAccessible},
             HiDpi::GetDpiForWindow,
             WindowsAndMessaging::{
                 CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GUITHREADINFO,
-                GetGUIThreadInfo, GetMessageW, HWND_TOPMOST, LWA_ALPHA, MSG, PM_NOREMOVE,
-                PeekMessageW, PostMessageW, RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE,
-                SWP_NOACTIVATE, SWP_SHOWWINDOW, SetLayeredWindowAttributes, SetWindowPos,
-                ShowWindow, TranslateMessage, WM_APP, WM_DESTROY, WM_ERASEBKGND, WM_PAINT,
-                WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-                WS_EX_TRANSPARENT, WS_POPUP,
+                GetGUIThreadInfo, GetMessageW, HWND_TOPMOST, LWA_ALPHA, MSG, OBJID_CARET,
+                PM_NOREMOVE, PeekMessageW, PostMessageW, RegisterClassW, SW_HIDE,
+                SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetLayeredWindowAttributes,
+                SetWindowPos, ShowWindow, TranslateMessage, WM_APP, WM_DESTROY, WM_ERASEBKGND,
+                WM_PAINT, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+                WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
             },
         },
     },
-    core::PCWSTR,
+    core::{Interface, PCWSTR, VARIANT},
 };
+use zgo_core::GhostSuggestion;
 
-use crate::state::to_wide_null;
+use crate::state::{SharedApp, to_wide_null};
 
 const GHOST_CLASS_NAME: &str = "zGo_GhostOverlay";
 const WM_APP_GHOST_WAKE: u32 = WM_APP + 40;
@@ -49,8 +55,24 @@ const GHOST_FADE_STEPS: [u8; 4] = [58, 120, 174, 212];
 
 #[derive(Debug, Clone)]
 pub enum GhostMsg {
-    Show { text: String, dark: bool },
+    /// Look for a completion of `line` once typing pauses.
+    Predict {
+        generation: u64,
+        line: String,
+        dark: bool,
+    },
+    /// Replace the visible text after the user typed part of it.
+    Update {
+        text: String,
+        dark: bool,
+    },
     Hide,
+}
+
+struct Pending {
+    generation: u64,
+    line: String,
+    dark: bool,
 }
 
 struct GhostRenderState {
@@ -59,12 +81,18 @@ struct GhostRenderState {
     dpi: u32,
     visible: bool,
     fade_step: u8,
-    pending: Option<(String, bool)>,
+    pending: Option<Pending>,
     rx: Option<Receiver<GhostMsg>>,
 }
 
 static GHOST_TX: OnceLock<SyncSender<GhostMsg>> = OnceLock::new();
 static GHOST_HWND: AtomicIsize = AtomicIsize::new(0);
+static SHARED: OnceLock<Arc<SharedApp>> = OnceLock::new();
+
+/// Incremented by every keystroke that changes or dismisses the suggestion.
+static GENERATION: AtomicU64 = AtomicU64::new(1);
+/// Generation whose suggestion is on screen; stale whenever it differs from [`GENERATION`].
+static VISIBLE_GENERATION: AtomicU64 = AtomicU64::new(0);
 
 thread_local! {
     static RENDER_STATE: RefCell<GhostRenderState> = const {
@@ -96,14 +124,13 @@ pub fn init_channel() -> Receiver<GhostMsg> {
     rx
 }
 
-/// Non-blocking call safe to invoke from the low-level keyboard hook.
-pub fn show(text: String, dark: bool) {
-    if text.is_empty() {
-        hide();
-        return;
-    }
+pub fn set_shared(shared: Arc<SharedApp>) {
+    let _ = SHARED.set(shared);
+}
+
+fn send(msg: GhostMsg) {
     if let Some(tx) = GHOST_TX.get() {
-        let _ = tx.try_send(GhostMsg::Show { text, dark });
+        let _ = tx.try_send(msg);
     }
     let raw = GHOST_HWND.load(Ordering::Acquire);
     if raw != 0 {
@@ -114,18 +141,32 @@ pub fn show(text: String, dark: bool) {
     }
 }
 
-/// Non-blocking call safe to invoke from the low-level keyboard hook or focus thread.
+/// Returns whether the user can see the suggestion for the text as it is now.
+pub fn is_visible() -> bool {
+    VISIBLE_GENERATION.load(Ordering::Acquire) == GENERATION.load(Ordering::Acquire)
+}
+
+/// Requests a completion of `line`. Non-blocking: prediction runs on the overlay thread.
+pub fn predict(line: String, dark: bool) {
+    let generation = GENERATION.fetch_add(1, Ordering::AcqRel) + 1;
+    send(GhostMsg::Predict {
+        generation,
+        line,
+        dark,
+    });
+}
+
+/// Shortens the visible suggestion in place. Non-blocking.
+pub fn update(text: String, dark: bool) {
+    let generation = GENERATION.fetch_add(1, Ordering::AcqRel) + 1;
+    VISIBLE_GENERATION.store(generation, Ordering::Release);
+    send(GhostMsg::Update { text, dark });
+}
+
+/// Dismisses any visible or pending suggestion. Non-blocking.
 pub fn hide() {
-    if let Some(tx) = GHOST_TX.get() {
-        let _ = tx.try_send(GhostMsg::Hide);
-    }
-    let raw = GHOST_HWND.load(Ordering::Acquire);
-    if raw != 0 {
-        let hwnd = HWND(raw as *mut core::ffi::c_void);
-        unsafe {
-            let _ = PostMessageW(hwnd, WM_APP_GHOST_WAKE, WPARAM(0), LPARAM(0));
-        }
-    }
+    GENERATION.fetch_add(1, Ordering::AcqRel);
+    send(GhostMsg::Hide);
 }
 
 pub fn quit() {
@@ -138,6 +179,37 @@ pub fn quit() {
     }
 }
 
+/// Caret position reported through MSAA, which Chromium and Electron support although they never
+/// create a Win32 caret.
+fn accessible_caret_rect(hwnd: HWND) -> Option<(RECT, u32)> {
+    let mut raw = std::ptr::null_mut();
+    let caret: IAccessible = unsafe {
+        AccessibleObjectFromWindow(hwnd, OBJID_CARET.0 as u32, &IAccessible::IID, &mut raw).ok()?;
+        if raw.is_null() {
+            return None;
+        }
+        IAccessible::from_raw(raw)
+    };
+    let (mut x, mut y, mut w, mut h) = (0, 0, 0, 0);
+    unsafe { caret.accLocation(&mut x, &mut y, &mut w, &mut h, &VARIANT::from(0i32)) }.ok()?;
+    if h <= 0 || h > 200 || (x == 0 && y == 0) {
+        return None;
+    }
+    let dpi = match unsafe { GetDpiForWindow(hwnd) } {
+        0 => 96,
+        dpi => dpi,
+    };
+    Some((
+        RECT {
+            left: x,
+            top: y,
+            right: x + w.max(1),
+            bottom: y + h,
+        },
+        dpi,
+    ))
+}
+
 fn query_caret_rect() -> Option<(RECT, u32)> {
     let mut info = GUITHREADINFO {
         cbSize: size_of::<GUITHREADINFO>() as u32,
@@ -148,7 +220,9 @@ fn query_caret_rect() -> Option<(RECT, u32)> {
     }
     let hwnd_caret = info.hwndCaret;
     if hwnd_caret.0.is_null() {
-        return None;
+        return (!info.hwndFocus.0.is_null())
+            .then(|| accessible_caret_rect(info.hwndFocus))
+            .flatten();
     }
     let rc = info.rcCaret;
     if rc.right <= rc.left && rc.bottom <= rc.top {
@@ -293,10 +367,11 @@ fn hide_overlay_window(hwnd: HWND) {
     }
 }
 
-fn show_overlay_window(hwnd: HWND, text: String, dark: bool) {
+/// Shows `text` next to the caret, returning whether a caret was found.
+fn show_overlay_window(hwnd: HWND, text: String, dark: bool) -> bool {
     let Some((caret, dpi)) = query_caret_rect() else {
         hide_overlay_window(hwnd);
-        return;
+        return false;
     };
 
     let (w, h) = measure_overlay_size(hwnd, &text, dpi);
@@ -342,6 +417,43 @@ fn show_overlay_window(hwnd: HWND, text: String, dark: bool) {
         );
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         let _ = InvalidateRect(hwnd, None, true);
+    }
+    true
+}
+
+fn predict_line(shared: &SharedApp, line: &str) -> Option<GhostSuggestion> {
+    let macros = shared.engine.lock().ok()?.config.macros.clone();
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    let habits = shared.habits.lock().ok()?;
+    habits
+        .predict_with_macros(line, &macros, now)
+        .filter(|s| !s.suffix.is_empty())
+}
+
+/// Predicts and shows the completion of `pending`, unless the user typed on in the meantime.
+fn show_prediction(hwnd: HWND, pending: Pending) {
+    let current = || GENERATION.load(Ordering::Acquire) == pending.generation;
+    let shown = SHARED.get().is_some_and(|shared| {
+        let Some(suggestion) = predict_line(shared, &pending.line).filter(|_| current()) else {
+            return false;
+        };
+        let text = suggestion.suffix.clone();
+        if let Ok(mut slot) = shared.active_ghost.lock() {
+            *slot = Some(suggestion);
+            shared.has_active_ghost.store(true, Ordering::Release);
+        }
+        if show_overlay_window(hwnd, text, pending.dark) && current() {
+            // From here on Tab accepts the suggestion.
+            VISIBLE_GENERATION.store(pending.generation, Ordering::Release);
+            return true;
+        }
+        false
+    });
+    if !shown {
+        hide_overlay_window(hwnd);
     }
 }
 
@@ -489,23 +601,30 @@ fn drain_messages_and_apply(hwnd: HWND) {
         last
     });
 
+    let stop_debounce = || unsafe {
+        let _ = windows::Win32::UI::WindowsAndMessaging::KillTimer(hwnd, TIMER_GHOST_DEBOUNCE);
+    };
     match latest {
-        Some(GhostMsg::Show { text, dark }) => {
-            let currently_visible = RENDER_STATE.with(|cell| cell.borrow().visible);
-            if currently_visible {
-                // Shrink/update in place without delay when user keeps typing matching letters.
-                unsafe {
-                    let _ = windows::Win32::UI::WindowsAndMessaging::KillTimer(
-                        hwnd,
-                        TIMER_GHOST_DEBOUNCE,
-                    );
-                }
-                show_overlay_window(hwnd, text, dark);
+        Some(GhostMsg::Update { text, dark }) => {
+            stop_debounce();
+            show_overlay_window(hwnd, text, dark);
+        }
+        Some(GhostMsg::Predict {
+            generation,
+            line,
+            dark,
+        }) => {
+            let pending = Pending {
+                generation,
+                line,
+                dark,
+            };
+            if RENDER_STATE.with(|cell| cell.borrow().visible) {
+                // Refresh in place while the user keeps typing.
+                stop_debounce();
+                show_prediction(hwnd, pending);
             } else {
-                // Wait 420ms pause before fading in ghost suggestion (Prompt #456 pacing).
-                RENDER_STATE.with(|cell| {
-                    cell.borrow_mut().pending = Some((text, dark));
-                });
+                RENDER_STATE.with(|cell| cell.borrow_mut().pending = Some(pending));
                 unsafe {
                     let _ = windows::Win32::UI::WindowsAndMessaging::SetTimer(
                         hwnd,
@@ -520,10 +639,7 @@ fn drain_messages_and_apply(hwnd: HWND) {
             RENDER_STATE.with(|cell| {
                 cell.borrow_mut().pending = None;
             });
-            unsafe {
-                let _ =
-                    windows::Win32::UI::WindowsAndMessaging::KillTimer(hwnd, TIMER_GHOST_DEBOUNCE);
-            }
+            stop_debounce();
             hide_overlay_window(hwnd);
         }
         None => {}
@@ -550,8 +666,8 @@ extern "system" fn ghost_wnd_proc(
                     );
                 }
                 let pending = RENDER_STATE.with(|cell| cell.borrow_mut().pending.take());
-                if let Some((text, dark)) = pending {
-                    show_overlay_window(hwnd, text, dark);
+                if let Some(pending) = pending {
+                    show_prediction(hwnd, pending);
                 }
             } else if w_param.0 == TIMER_GHOST_FADE {
                 let next_alpha = RENDER_STATE.with(|cell| {
@@ -616,6 +732,7 @@ extern "system" fn ghost_wnd_proc(
 }
 
 pub fn run_ghost_loop(rx: Receiver<GhostMsg>) {
+    let com_ok = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
     let mut init_msg = MSG::default();
     unsafe {
         let _ = PeekMessageW(&mut init_msg, None, 0, 0, PM_NOREMOVE);
@@ -680,4 +797,7 @@ pub fn run_ghost_loop(rx: Receiver<GhostMsg>) {
     RENDER_STATE.with(|cell| {
         cell.borrow_mut().rx = None;
     });
+    if com_ok {
+        unsafe { CoUninitialize() };
+    }
 }

@@ -1,25 +1,29 @@
 //! Core translation orchestration: preprocessing, glossary masking, LRU cache, rolling context,
-//! priority fallback chain, history ring buffer, and FFI two-phase `prepare`/`commit` API.
+//! provider health tracking, history ring buffer, and the two-phase `prepare`/`commit` API.
 
 use std::{
     collections::{HashMap, VecDeque},
-    time::{Instant, SystemTime, UNIX_EPOCH},
+    hash::{DefaultHasher, Hash, Hasher},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    chunk::{MAX_CHUNK_CHARS, split_chunks},
     config::{TranslateConfig, TranslateProviderKind},
     error::TranslateError,
     glossary::{apply_error_fixes, protect_terms, restore_terms},
+    language::looks_vietnamese,
     preprocess::preprocess_text,
-    providers::{
-        ApiKeyLookup, HttpRequest, HttpResponse, HttpTransport, parse_response, prepare_request,
-    },
+    providers::{ApiKeyLookup, HttpRequest, HttpResponse, parse_response, prepare_request},
 };
 
 const MAX_CACHE_ENTRIES: usize = 512;
 const MAX_HISTORY_ENTRIES: usize = 100;
+/// Consecutive failures after which a provider is tried last for [`COOLDOWN`].
+const FAILURES_BEFORE_COOLDOWN: u8 = 2;
+const COOLDOWN: Duration = Duration::from_secs(90);
 
 /// Caller-supplied translation request.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,14 +69,27 @@ pub struct HistoryEntry {
     pub timestamp_ms: u64,
 }
 
-/// A single prepared HTTP candidate returned to FFI hosts (e.g. macOS Swift `URLSession`).
+/// One provider ready to be called by the host network stack (`WinHTTP` / `URLSession`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PreparedCandidate {
     pub provider_id: String,
     pub provider_label: String,
     pub is_ai: bool,
-    pub request: HttpRequest,
+    /// One request per text chunk, in order.
+    pub requests: Vec<HttpRequest>,
+    /// Whitespace that followed each chunk in the source text.
+    pub separators: Vec<String>,
     pub placeholders: Vec<(String, String)>,
+}
+
+/// Request facts carried from [`TranslateEngine::prepare_plan`] to the commit step.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlanMeta {
+    pub original_text: String,
+    pub cleaned_text: String,
+    pub source_lang: String,
+    pub target_lang: String,
+    pub origin: String,
 }
 
 /// Two-phase execution plan returned by [`TranslateEngine::prepare_plan`].
@@ -83,11 +100,8 @@ pub enum PreparedPlan {
         output: TranslationOutput,
     },
     Requests {
-        original_text: String,
-        cleaned_text: String,
-        source_lang: String,
-        target_lang: String,
-        origin: String,
+        #[serde(flatten)]
+        meta: PlanMeta,
         candidates: Vec<PreparedCandidate>,
     },
 }
@@ -141,6 +155,8 @@ pub struct TranslateEngine {
     cache: LruCache,
     context: VecDeque<(String, String)>,
     history: VecDeque<HistoryEntry>,
+    /// Consecutive failures and the time of the last one, per provider id.
+    failures: HashMap<String, (u8, Instant)>,
 }
 
 impl Default for TranslateEngine {
@@ -156,7 +172,23 @@ impl TranslateEngine {
             cache: LruCache::new(MAX_CACHE_ENTRIES),
             context: VecDeque::with_capacity(8),
             history: VecDeque::with_capacity(MAX_HISTORY_ENTRIES),
+            failures: HashMap::new(),
         }
+    }
+
+    /// Records that a provider did not deliver a usable response.
+    pub fn note_failure(&mut self, provider_id: &str) {
+        let entry = self
+            .failures
+            .entry(provider_id.to_string())
+            .or_insert((0, Instant::now()));
+        *entry = (entry.0.saturating_add(1), Instant::now());
+    }
+
+    fn is_cooling_down(&self, provider_id: &str) -> bool {
+        self.failures
+            .get(provider_id)
+            .is_some_and(|(n, at)| *n >= FAILURES_BEFORE_COOLDOWN && at.elapsed() < COOLDOWN)
     }
 
     /// Clears cached translations (call when glossary, error-fix rules, or tone change).
@@ -179,9 +211,15 @@ impl TranslateEngine {
         self.history.iter().rev().cloned().collect()
     }
 
+    /// Every setting that changes the translation is part of the key, so editing the glossary or
+    /// switching providers never returns a stale result.
     fn cache_key(src: &str, tgt: &str, cleaned: &str, cfg: &TranslateConfig) -> String {
-        let tone_tag = format!("{:?}", cfg.tone);
-        format!("{src}|{tgt}|{tone_tag}|{cleaned}")
+        let mut hasher = DefaultHasher::new();
+        format!("{:?}{:?}{:?}", cfg.tone, cfg.glossary, cfg.error_fixes).hash(&mut hasher);
+        for p in cfg.enabled_providers() {
+            (p.kind, &p.endpoint, &p.model).hash(&mut hasher);
+        }
+        format!("{src}|{tgt}|{:x}|{cleaned}", hasher.finish())
     }
 
     fn now_stamps() -> (u64, u128, u64) {
@@ -253,12 +291,16 @@ impl TranslateEngine {
             .filter(|s| !s.trim().is_empty())
             .unwrap_or(&cfg.source_lang)
             .to_string();
-        let target_lang = req
+        let mut target_lang = req
             .target_lang
             .as_deref()
             .filter(|s| !s.trim().is_empty() && !s.eq_ignore_ascii_case("auto"))
             .unwrap_or(&cfg.target_lang)
             .to_string();
+        // Vietnamese into Vietnamese is never what the user wants: flip to the other direction.
+        if source_lang == "auto" && target_lang == "vi" && looks_vietnamese(&cleaned) {
+            target_lang = cfg.swap_target_lang.clone();
+        }
 
         let key = Self::cache_key(&source_lang, &target_lang, &cleaned, cfg);
         if let Some((translated, detected, pid, plabel)) = self.cache.get(&key) {
@@ -279,7 +321,8 @@ impl TranslateEngine {
             });
         }
 
-        let enabled = cfg.enabled_providers();
+        let mut enabled = cfg.enabled_providers();
+        enabled.sort_by_key(|p| self.is_cooling_down(p.kind.id()));
         if enabled.is_empty() {
             return Err(TranslateError::NoEnabledProvider);
         }
@@ -306,23 +349,35 @@ impl TranslateEngine {
             } else {
                 &[]
             };
-            match prepare_request(
-                p,
-                text_for_provider,
-                &source_lang,
-                &target_lang,
-                cfg.tone,
-                &matched_glossary,
-                ctx,
-                api_key.as_deref(),
-                now_secs,
-                now_nanos,
-            ) {
-                Ok(request) => candidates.push(PreparedCandidate {
+            let chunks = if p.kind.is_ai() {
+                vec![(text_for_provider.clone(), String::new())]
+            } else {
+                split_chunks(text_for_provider, MAX_CHUNK_CHARS)
+            };
+            let requests: Result<Vec<_>, _> = chunks
+                .iter()
+                .map(|(chunk, _)| {
+                    prepare_request(
+                        p,
+                        chunk,
+                        &source_lang,
+                        &target_lang,
+                        cfg.tone,
+                        &matched_glossary,
+                        ctx,
+                        api_key.as_deref(),
+                        now_secs,
+                        now_nanos,
+                    )
+                })
+                .collect();
+            match requests {
+                Ok(requests) => candidates.push(PreparedCandidate {
                     provider_id: p.kind.id().to_string(),
                     provider_label: p.kind.label().to_string(),
                     is_ai: p.kind.is_ai(),
-                    request,
+                    requests,
+                    separators: chunks.into_iter().map(|(_, sep)| sep).collect(),
                     placeholders: if p.kind.is_ai() {
                         Vec::new()
                     } else {
@@ -338,28 +393,25 @@ impl TranslateEngine {
         }
 
         Ok(PreparedPlan::Requests {
-            original_text: req.text.clone(),
-            cleaned_text: cleaned,
-            source_lang,
-            target_lang,
-            origin: req.origin.clone(),
+            meta: PlanMeta {
+                original_text: req.text.clone(),
+                cleaned_text: cleaned,
+                source_lang,
+                target_lang,
+                origin: req.origin.clone(),
+            },
             candidates,
         })
     }
 
-    /// Commits a raw HTTP response for one prepared candidate, restoring glossary placeholders,
-    /// applying error-fix rules, and updating cache/context/history.
-    #[allow(clippy::too_many_arguments)]
-    pub fn commit_response(
+    /// Commits the responses of one candidate (one per chunk), restoring glossary placeholders,
+    /// applying error-fix rules, and updating cache, context, and history.
+    pub fn commit_responses(
         &mut self,
         cfg: &TranslateConfig,
-        original_text: &str,
-        cleaned_text: &str,
-        source_lang: &str,
-        target_lang: &str,
-        origin: &str,
+        meta: &PlanMeta,
         candidate: &PreparedCandidate,
-        response: &HttpResponse,
+        responses: &[HttpResponse],
         latency_ms: u32,
     ) -> Result<TranslationOutput, TranslateError> {
         let kind = TranslateProviderKind::from_id(&candidate.provider_id).ok_or_else(|| {
@@ -368,79 +420,48 @@ impl TranslateEngine {
                 candidate.provider_id
             ))
         })?;
-        let (raw_translated, detected_lang) = parse_response(kind, response)?;
+        if responses.is_empty() || responses.len() != candidate.requests.len() {
+            return Err(TranslateError::InvalidResponse {
+                provider: kind.id(),
+                detail: "thiếu phản hồi của một phần văn bản".into(),
+            });
+        }
+        let mut raw_translated = String::new();
+        let mut detected_lang = None;
+        let last = responses.len() - 1;
+        for (i, response) in responses.iter().enumerate() {
+            let (part, detected) = parse_response(kind, response)?;
+            if i < last {
+                raw_translated.push_str(part.trim_end());
+                raw_translated.push_str(candidate.separators.get(i).map_or(" ", String::as_str));
+            } else {
+                raw_translated.push_str(&part);
+            }
+            detected_lang = detected_lang.or(detected);
+        }
+        self.failures.remove(&candidate.provider_id);
+
         let restored = if candidate.placeholders.is_empty() {
             raw_translated
         } else {
             restore_terms(&raw_translated, &candidate.placeholders)
         };
-        let fixed = apply_error_fixes(&restored, &cfg.error_fixes);
-
         let output = TranslationOutput {
-            original_text: original_text.to_string(),
-            cleaned_text: cleaned_text.to_string(),
-            translated_text: fixed,
-            source_lang: source_lang.to_string(),
+            original_text: meta.original_text.clone(),
+            cleaned_text: meta.cleaned_text.clone(),
+            translated_text: apply_error_fixes(&restored, &cfg.error_fixes),
+            source_lang: meta.source_lang.clone(),
             detected_lang,
-            target_lang: target_lang.to_string(),
+            target_lang: meta.target_lang.clone(),
             provider_id: candidate.provider_id.clone(),
             provider_label: candidate.provider_label.clone(),
             from_cache: false,
             latency_ms,
-            origin: origin.to_string(),
+            origin: meta.origin.clone(),
         };
 
         let (_, _, now_ms) = Self::now_stamps();
         self.record_completion(cfg, &output, now_ms);
         Ok(output)
-    }
-
-    /// Executes the full translation pipeline synchronously across priority-ordered providers.
-    pub fn translate(
-        &mut self,
-        req: &TranslationRequest,
-        cfg: &TranslateConfig,
-        keys: Option<&dyn ApiKeyLookup>,
-        transport: &dyn HttpTransport,
-    ) -> Result<TranslationOutput, TranslateError> {
-        let started = Instant::now();
-        match self.prepare_plan(req, cfg, keys)? {
-            PreparedPlan::CacheHit { output } => Ok(output),
-            PreparedPlan::Requests {
-                original_text,
-                cleaned_text,
-                source_lang,
-                target_lang,
-                origin,
-                candidates,
-            } => {
-                let mut errors = Vec::new();
-                for candidate in &candidates {
-                    let response = match transport.send(&candidate.request) {
-                        Ok(resp) => resp,
-                        Err(err) => {
-                            errors.push(format!("{}: {err}", candidate.provider_id));
-                            continue;
-                        }
-                    };
-                    let elapsed_ms = started.elapsed().as_millis().min(u32::MAX as u128) as u32;
-                    match self.commit_response(
-                        cfg,
-                        &original_text,
-                        &cleaned_text,
-                        &source_lang,
-                        &target_lang,
-                        &origin,
-                        candidate,
-                        &response,
-                        elapsed_ms,
-                    ) {
-                        Ok(output) => return Ok(output),
-                        Err(err) => errors.push(format!("{}: {err}", candidate.provider_id)),
-                    }
-                }
-                Err(TranslateError::AllProvidersFailed(errors.join(" | ")))
-            }
-        }
     }
 }

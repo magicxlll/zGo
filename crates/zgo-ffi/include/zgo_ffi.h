@@ -269,17 +269,20 @@ char* zgo_translator_prepare_json(
 );
 
 /**
- * Commits an HTTP response for one prepared candidate, restores glossary placeholders, applies
+ * Commits the HTTP responses of one prepared candidate, restores glossary placeholders, applies
  * error-fix rules, records cache/context/history, and returns a JSON `TranslationOutput`.
- * Returns NULL on invalid input or response parse failure.
+ *
+ * `plan_json` is the unmodified document returned by `zgo_translator_prepare_json`.
+ * `responses_json` is `[{"status":200,"body":"..."}]` with one entry per item of
+ * `candidates[candidate_index].requests`, in the same order.
+ * Returns NULL on invalid input or response parse failure (which also counts as a provider failure).
  * Free with `zgo_string_free`.
  */
-char* zgo_translator_commit_response_json(
+char* zgo_translator_commit_json(
     ZgoTranslator* translator,
-    const char* meta_json,
-    const char* candidate_json,
-    uint16_t status_code,
-    const char* response_body,
+    const char* plan_json,
+    uint32_t candidate_index,
+    const char* responses_json,
     uint32_t latency_ms
 );
 
@@ -354,6 +357,77 @@ void zgo_search_record_open(ZgoSearch* search, const char* path);
 
 /** Frees a C string previously returned by any `zgo_*` function. Safe on NULL. */
 void zgo_string_free(char* ptr);
+
+/* ---- Host helpers: field policy, ghost, configuration, index cache ----
+ * All returned strings are freed with `zgo_string_free`; NULL means "nothing" or invalid input. */
+
+/**
+ * Resolves the input policy of the focused field, applies it to `session`, and returns it as
+ * `{"field","compose","ghost","learn","smart_enter","strip_accents","banking"}`.
+ * `hints_json`: `{"app_id","is_password","role","label","location","multiline"}` (all optional).
+ * Set the profile first. Call `zgo_session_reset` when the application changes: equal policies
+ * keep the typing buffer.
+ */
+char* zgo_session_apply_field_json(
+    ZgoSession* session,
+    const char* config_json,
+    const char* hints_json
+);
+
+/**
+ * Call when focus moves: nothing is suggested or learned until the field is known, and a password
+ * field stays protected until `zgo_session_apply_field_json` names the new one. Safe on NULL.
+ */
+void zgo_session_set_policy_pending(ZgoSession* session);
+
+/** Takes a newly confirmed word override (`{"raw":"her","vn":"..."}`), or NULL. */
+char* zgo_session_take_learned_override_json(ZgoSession* session);
+
+/** Returns whether `text` looks like a secret. NULL or invalid UTF-8 returns true. */
+bool zgo_is_sensitive_text(const char* text);
+
+/** `zgo_habits_predict_json` that checks `macros_json` (array of macro entries) first. */
+char* zgo_habits_predict_with_macros_json(
+    const ZgoHabits* habits,
+    const char* line_before_cursor,
+    const char* macros_json,
+    uint64_t now_ms
+);
+
+/** Learns `word`, optionally as the successor of `prev` (may be NULL). Safe on NULL. */
+void zgo_habits_learn_word_pair(
+    ZgoHabits* habits,
+    const char* prev,
+    const char* word,
+    uint64_t now_ms
+);
+
+/** Records whether a suggestion that was visible got accepted or ignored. Safe on NULL. */
+void zgo_habits_note_ghost_outcome(ZgoHabits* habits, const char* suggestion_json, bool accepted);
+
+/** Shortens a visible suggestion after the user typed `typed`; NULL when it no longer matches. */
+char* zgo_ghost_shrink_json(const char* suggestion_json, const char* typed);
+
+/** Returns the part of a suggestion that accepts only its next word, or NULL. */
+char* zgo_ghost_first_word_json(const char* suggestion_json);
+
+/** Loads the user's `config.json` (or defaults), migrated and validated. */
+char* zgo_config_load_json(void);
+
+/** Validates and atomically saves the user's `config.json`. Returns false on error. */
+bool zgo_config_save_json(const char* config_json);
+
+/** Applies a JSON object patch and returns the validated configuration, or NULL if invalid. */
+char* zgo_config_apply_patch_json(const char* config_json, const char* patch_json);
+
+/** Restores the on-disk index snapshot if it matches the settings of `search`. */
+bool zgo_search_load_cache(ZgoSearch* search);
+
+/** Saves the current index of `search` for `zgo_search_load_cache`. */
+bool zgo_search_save_cache(const ZgoSearch* search);
+
+/** Reports a network failure so repeatedly failing providers move to the back. Safe on NULL. */
+void zgo_translator_note_failure(ZgoTranslator* translator, const char* provider_id);
 
 #ifdef __cplusplus
 }

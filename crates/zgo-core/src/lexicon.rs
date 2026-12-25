@@ -6,6 +6,7 @@ use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
+use crate::compounds::{accented_heads, continuations};
 use crate::config::{AppConfig, MacroEntry};
 use crate::error::CoreError;
 
@@ -18,6 +19,10 @@ const MAX_BIGRAM_VALUES: usize = 8;
 const MAX_CUSTOM_WORDS: usize = 300;
 const MAX_HABIT_LEN: usize = 200;
 const MAX_ENGLISH_CANDIDATES: usize = 8;
+/// Times a learned entry must be observed before it is ever suggested.
+const MIN_CONFIDENCE: u32 = 2;
+/// Times a visible suggestion may be typed over before it is muted.
+const MAX_IGNORES: u8 = 3;
 
 static ENGLISH_SORTED: OnceLock<Vec<&'static str>> = OnceLock::new();
 
@@ -392,7 +397,6 @@ const CURATED_BIGRAMS: &[(&str, &[&str])] = &[
         ],
     ),
     ("cargo", &["test", "clippy", "build", "fmt", "check", "run"]),
-    ("kiem", &["tra", "định", "chứng"]),
     ("trien", &["khai"]),
     ("doc", &["tài liệu", "kỹ"]),
     ("phan", &["tích"]),
@@ -467,8 +471,45 @@ pub struct HabitStore {
     pub phrases: Vec<PhraseCount>,
     pub custom_words: Vec<String>,
     pub last_updated_ms: u64,
+    /// Suggestions shown but typed over during this run, keyed by replacement text.
+    #[serde(skip)]
+    ignored: BTreeMap<String, u8>,
     #[serde(skip)]
     path: Option<PathBuf>,
+}
+
+/// Splits off the next word of a suggestion so hosts can accept it piece by piece.
+///
+/// Returns the suggestion to apply now, or `None` when it can only be accepted as a whole.
+pub fn split_first_word(current: &GhostSuggestion) -> Option<GhostSuggestion> {
+    // Macro previews show text that differs from what gets inserted.
+    let tail: String = current
+        .replacement
+        .chars()
+        .skip(current.replace_len)
+        .collect();
+    if tail != current.suffix {
+        return None;
+    }
+    let mut seen_word = false;
+    let take = current
+        .suffix
+        .chars()
+        .position(|c| {
+            let stop = seen_word && c.is_whitespace();
+            seen_word |= !c.is_whitespace();
+            stop
+        })
+        .filter(|n| *n > 0)?;
+    Some(GhostSuggestion {
+        suffix: current.suffix.chars().take(take).collect(),
+        replace_len: current.replace_len,
+        replacement: current
+            .replacement
+            .chars()
+            .take(current.replace_len + take)
+            .collect(),
+    })
 }
 
 /// Shrinks an active ghost suggestion in place when the user types ahead matching letters
@@ -617,6 +658,94 @@ fn has_long_url(s: &str) -> bool {
     false
 }
 
+fn passes_luhn(digits: &[u8]) -> bool {
+    let sum: u32 = digits
+        .iter()
+        .rev()
+        .enumerate()
+        .map(|(i, d)| {
+            let d = u32::from(*d);
+            match (i % 2, d) {
+                (0, _) => d,
+                (_, d) if d > 4 => d * 2 - 9,
+                (_, d) => d * 2,
+            }
+        })
+        .sum();
+    sum.is_multiple_of(10)
+}
+
+/// Detects payment card numbers, optionally grouped by spaces or dashes.
+fn has_card_number(s: &str) -> bool {
+    let mut digits: Vec<u8> = Vec::new();
+    for b in s.bytes().chain(std::iter::once(b'\n')) {
+        match b {
+            b'0'..=b'9' => digits.push(b - b'0'),
+            b' ' | b'-' if !digits.is_empty() => {}
+            _ => {
+                if (13..=19).contains(&digits.len()) && passes_luhn(&digits) {
+                    return true;
+                }
+                digits.clear();
+            }
+        }
+    }
+    false
+}
+
+/// Heuristic for password-shaped tokens: mixed character classes or interleaved letters/digits.
+fn is_password_like(token: &str) -> bool {
+    let len = token.chars().count();
+    if len < 8 || token.contains('/') || token.contains('\\') {
+        return false;
+    }
+    let lower = token.chars().any(char::is_lowercase);
+    let upper = token.chars().any(char::is_uppercase);
+    let digit = token.chars().any(|c| c.is_ascii_digit());
+    let symbol = token
+        .chars()
+        .any(|c| matches!(c, '@' | '#' | '$' | '%' | '^' | '&' | '*' | '!' | '?' | '='));
+    if !digit || !(lower || upper) {
+        return false;
+    }
+    if symbol || (lower && upper && len >= 10) {
+        return true;
+    }
+    let kinds: Vec<bool> = token
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .map(|c| c.is_ascii_digit())
+        .collect();
+    len >= 10 && kinds.windows(2).filter(|w| w[0] != w[1]).count() >= 3
+}
+
+/// Detects one-time codes, PINs, card numbers, and password-shaped tokens.
+fn has_credential_shape(s: &str) -> bool {
+    if has_card_number(s) {
+        return true;
+    }
+    let mut has_digit_token = false;
+    for tok in s.split_whitespace() {
+        let core = clean_token(tok);
+        if core.len() >= 6 && is_all_digits(core) {
+            return true;
+        }
+        has_digit_token |= core.bytes().filter(u8::is_ascii_digit).count() >= 3;
+        if is_password_like(tok) {
+            return true;
+        }
+    }
+    if !has_digit_token {
+        return false;
+    }
+    let folded = fold_vi(s);
+    folded.contains("mat khau")
+        || folded.contains("password")
+        || folded
+            .split(|c: char| !c.is_alphanumeric())
+            .any(|w| matches!(w, "otp" | "pin" | "cvv" | "cvc" | "pass" | "passcode"))
+}
+
 /// Returns `true` if `raw` contains secrets, tokens, keys, emails, long hex runs, or long URLs
 /// that must never be learned locally.
 pub fn is_sensitive_text(raw: &str) -> bool {
@@ -650,7 +779,7 @@ pub fn is_sensitive_text(raw: &str) -> bool {
         return true;
     }
 
-    has_long_hex_run(s, 32) || has_email(s) || has_long_url(s)
+    has_long_hex_run(s, 32) || has_email(s) || has_long_url(s) || has_credential_shape(s)
 }
 
 fn recency_decay(last_used_ms: u64, now_ms: u64) -> f64 {
@@ -723,6 +852,42 @@ fn make_suggestion(raw_match: &str, candidate: &str) -> Option<GhostSuggestion> 
             replace_len: raw_char_len,
             replacement: candidate.to_string(),
         })
+    }
+}
+
+fn curated_next(prev: &str) -> &'static [&'static str] {
+    let fold = fold_vi(prev);
+    CURATED_BIGRAMS
+        .iter()
+        .find(|(k, _)| *k == fold)
+        .map_or(&[], |(_, next)| *next)
+}
+
+/// Compound continuations after `prev `, preferring a two-word head such as `"công ty"`.
+fn compound_next(raw: &str, prev: &str) -> &'static [&'static str] {
+    let words: Vec<&str> = raw.split_whitespace().rev().take(2).collect();
+    if let [last, before] = words.as_slice() {
+        let pair = continuations(&format!("{before} {last}"));
+        if !pair.is_empty() {
+            return pair;
+        }
+    }
+    let exact = continuations(prev);
+    if !exact.is_empty() || !prev.is_ascii() || is_known_english_word(prev) {
+        return exact;
+    }
+    // Unaccented typing: only follow through when the spelling is unambiguous.
+    match accented_heads(prev) {
+        [only] => continuations(only),
+        _ => &[],
+    }
+}
+
+fn apply_first_case(typed: &str, candidate: &str) -> String {
+    let mut chars = candidate.chars();
+    match (typed.chars().next(), chars.next()) {
+        (Some(t), Some(c)) if t.is_uppercase() => c.to_uppercase().chain(chars).collect(),
+        _ => candidate.to_string(),
     }
 }
 
@@ -848,10 +1013,25 @@ impl HabitStore {
     /// Loads habits from [`Self::habits_path`], falling back to an empty store on error.
     pub fn load() -> Self {
         let path = Self::habits_path();
-        Self::load_from(&path).unwrap_or_else(|_| Self {
-            path: Some(path),
-            ..Self::default()
-        })
+        let Ok(bytes) = fs::read(&path) else {
+            return Self {
+                path: Some(path),
+                ..Self::default()
+            };
+        };
+        let raw: Self = serde_json::from_slice(&bytes).unwrap_or_default();
+        let mut clean = raw.clone();
+        clean.sanitize();
+        clean.path = Some(path);
+        // Entries the current filter considers sensitive must also disappear from disk.
+        if clean.words.len() != raw.words.len()
+            || clean.phrases.len() != raw.phrases.len()
+            || clean.custom_words.len() != raw.custom_words.len()
+            || clean.bigrams != raw.bigrams
+        {
+            let _ = clean.save();
+        }
+        clean
     }
 
     /// Loads habits from an explicit path and remembers it for [`Self::save`].
@@ -1014,6 +1194,7 @@ impl HabitStore {
         self.phrases.clear();
         self.custom_words.clear();
         self.last_updated_ms = 0;
+        self.ignored.clear();
     }
 
     /// Returns up to `limit` top words, prioritizing `custom_words` then highest-frequency `words`.
@@ -1100,14 +1281,36 @@ impl HabitStore {
         self.predict(line_before_cursor, now_ms)
     }
 
+    /// Records whether a suggestion the user actually saw was accepted or typed over.
+    ///
+    /// Suggestions ignored [`MAX_IGNORES`] times stop appearing until zGo restarts.
+    pub fn note_ghost_outcome(&mut self, suggestion: &GhostSuggestion, accepted: bool) {
+        let key = suggestion.replacement.trim().to_lowercase();
+        if accepted {
+            self.ignored.remove(&key);
+        } else if self.ignored.len() < MAX_WORDS || self.ignored.contains_key(&key) {
+            let count = self.ignored.entry(key).or_insert(0);
+            *count = count.saturating_add(1);
+        }
+    }
+
+    fn is_ignored(&self, suggestion: &GhostSuggestion) -> bool {
+        !self.ignored.is_empty()
+            && self
+                .ignored
+                .get(&suggestion.replacement.trim().to_lowercase())
+                .is_some_and(|n| *n >= MAX_IGNORES)
+    }
+
     /// Predicts an inline ghost completion for `line_before_cursor`.
+    ///
+    /// Only confident completions are returned: learned entries must have been seen twice, single
+    /// words need three typed characters, and English dictionaries stay out of Vietnamese lines.
     pub fn predict(&self, line_before_cursor: &str, now_ms: u64) -> Option<GhostSuggestion> {
         let raw = line_before_cursor;
         let trimmed_left = raw.trim_start();
-        if trimmed_left.chars().count() < 2
-            || trimmed_left.starts_with('/')
-            || trimmed_left.starts_with('!')
-        {
+        let prefix_chars = trimmed_left.chars().count();
+        if prefix_chars < 2 || trimmed_left.starts_with('/') || trimmed_left.starts_with('!') {
             return None;
         }
 
@@ -1118,139 +1321,147 @@ impl HabitStore {
             if score <= best_score {
                 return;
             }
-            if let Some(sug) = make_suggestion(raw_match, candidate) {
+            if let Some(sug) = make_suggestion(raw_match, candidate)
+                && !self.is_ignored(&sug)
+            {
                 best_score = score;
                 best_sug = Some(sug);
             }
         };
 
-        // 1) Learned full-line phrases (prioritize multi-char prefix matches over short bigrams)
-        let prefix_chars = trimmed_left.chars().count();
-        let phrase_spec_bonus = if prefix_chars >= 6 { 15.0 } else { 0.0 };
-        for p in &self.phrases {
-            let bonus = if p.text.len() < 80 { 3.0 } else { 0.0 };
-            let score = (p.count as f64) * recency_decay(p.last_used_ms, now_ms) * 18.0
-                + exact_case_bonus(trimmed_left, &p.text)
-                + bonus
-                + phrase_spec_bonus;
-            consider(trimmed_left, &p.text, score);
+        let confident_phrases = || self.phrases.iter().filter(|p| p.count >= MIN_CONFIDENCE);
+        let starts_second_word = trimmed_left.trim_end() != trimmed_left
+            || trimmed_left.split_whitespace().nth(1).is_some();
+
+        // 1) Whole-line phrases, only once the user is clearly past the first word.
+        if starts_second_word && prefix_chars >= 6 {
+            for p in confident_phrases() {
+                let bonus = if p.text.len() < 80 { 18.0 } else { 15.0 };
+                let score = (p.count as f64) * recency_decay(p.last_used_ms, now_ms) * 18.0
+                    + exact_case_bonus(trimmed_left, &p.text)
+                    + bonus;
+                consider(trimmed_left, &p.text, score);
+            }
+            for &phrase in VI_COMMON_PHRASES {
+                let adjusted = adjust_mid_sentence_case(phrase, trimmed_left);
+                let score = 12.0 + exact_case_bonus(trimmed_left, &adjusted);
+                consider(trimmed_left, &adjusted, score);
+            }
         }
 
-        // 2) Curated Vietnamese phrases
-        for &phrase in VI_COMMON_PHRASES {
-            let bonus = if phrase.chars().count() > 15 {
-                4.0
-            } else {
-                0.0
-            };
-            let score = 12.0 + exact_case_bonus(trimmed_left, phrase) + bonus;
-            consider(trimmed_left, phrase, score);
-        }
-
-        // 3) Mid-sentence tail match (last 3 words, then last 2 words)
+        // 2) Mid-sentence tail match (last 3 words, then last 2 words).
         for (n_words, tail_bonus) in [(3usize, 7.0_f64), (2usize, 5.0_f64)] {
-            if let Some(tail) = tail_slice(raw, n_words) {
-                for p in &self.phrases {
-                    if p.text.chars().count() <= tail.chars().count() {
-                        continue;
-                    }
-                    let score = (p.count as f64) * recency_decay(p.last_used_ms, now_ms) * 9.0
-                        + exact_case_bonus(tail, &p.text)
-                        + tail_bonus;
-                    consider(tail, &p.text, score);
+            let Some(tail) = tail_slice(raw, n_words) else {
+                continue;
+            };
+            let tail_chars = tail.chars().count();
+            if tail_chars < 5 {
+                continue;
+            }
+            for p in confident_phrases().filter(|p| p.text.chars().count() > tail_chars) {
+                let score = (p.count as f64) * recency_decay(p.last_used_ms, now_ms) * 9.0
+                    + exact_case_bonus(tail, &p.text)
+                    + tail_bonus;
+                consider(tail, &p.text, score);
+            }
+            for &phrase in VI_COMMON_PHRASES {
+                if phrase.chars().count() <= tail_chars {
+                    continue;
                 }
-                for &phrase in VI_COMMON_PHRASES {
-                    if phrase.chars().count() <= tail.chars().count() {
-                        continue;
-                    }
-                    let adjusted = adjust_mid_sentence_case(phrase, tail);
-                    let score = 11.0 + exact_case_bonus(tail, &adjusted) + tail_bonus;
-                    consider(tail, &adjusted, score);
-                }
+                let adjusted = adjust_mid_sentence_case(phrase, tail);
+                let score = 9.0 + exact_case_bonus(tail, &adjusted) + tail_bonus;
+                consider(tail, &adjusted, score);
             }
         }
 
-        // 4) Word bigrams after trailing space (e.g. "git ", "cargo ", "kiểm ")
+        // 3) Next word after a trailing space (`"git "`, `"cargo "`, `"kiểm "`).
         if let Some(prev) = bigram_after_space(raw) {
-            let prev_fold = fold_vi(prev);
-            if let Some(learned_next) = self.bigrams.get(&prev_fold) {
-                for item in learned_next {
-                    let score =
-                        (item.count as f64) * recency_decay(item.last_used_ms, now_ms) * 16.0
-                            + 10.0;
-                    consider("", &item.word, score);
-                }
+            for item in self.learned_next(prev) {
+                let score = (item.count as f64) * recency_decay(item.last_used_ms, now_ms) * 16.0;
+                consider("", &item.word, score);
             }
-            if let Some((_, curated_next)) = CURATED_BIGRAMS.iter().find(|(k, _)| *k == prev_fold) {
-                for (idx, &word) in curated_next.iter().enumerate() {
-                    consider("", word, 14.0 - (idx as f64) * 0.4);
-                }
+            for (idx, &word) in curated_next(prev).iter().enumerate() {
+                consider("", word, 14.0 - (idx as f64) * 0.4);
+            }
+            for (idx, &word) in compound_next(raw, prev).iter().take(3).enumerate() {
+                consider("", word, 15.0 - (idx as f64) * 0.4);
             }
             return best_sug;
         }
 
-        // 5) Word bigrams with partial current word (e.g. "git st", "sua lo")
+        // 4) Partially typed second word (`"git st"`, `"trien kh"`, `"công vi"`).
         if let Some((prev, cur)) = bigram_partial(raw) {
-            let prev_fold = fold_vi(prev);
-            if let Some(learned_next) = self.bigrams.get(&prev_fold) {
-                for item in learned_next {
-                    let score =
-                        (item.count as f64) * recency_decay(item.last_used_ms, now_ms) * 16.0
-                            + exact_case_bonus(cur, &item.word)
-                            + 12.0;
-                    consider(cur, &item.word, score);
-                }
+            for item in self.learned_next(prev) {
+                let score = (item.count as f64) * recency_decay(item.last_used_ms, now_ms) * 16.0
+                    + exact_case_bonus(cur, &item.word)
+                    + 12.0;
+                consider(cur, &item.word, score);
             }
-            if let Some((_, curated_next)) = CURATED_BIGRAMS.iter().find(|(k, _)| *k == prev_fold) {
-                for (idx, &word) in curated_next.iter().enumerate() {
-                    consider(
-                        cur,
-                        word,
-                        15.0 - (idx as f64) * 0.4 + exact_case_bonus(cur, word),
-                    );
+            for (idx, &word) in curated_next(prev).iter().enumerate() {
+                let score = 15.0 - (idx as f64) * 0.4 + exact_case_bonus(cur, word);
+                consider(cur, word, score);
+            }
+            for (idx, &word) in continuations(prev).iter().enumerate() {
+                let score = 16.0 - (idx as f64) * 0.3 + exact_case_bonus(cur, word);
+                consider(cur, word, score);
+            }
+            // Fully unaccented typing: restore the accents of both words at once.
+            if prev.is_ascii() && cur.is_ascii() && !is_known_english_word(prev) {
+                let pair = &raw[raw.len() - cur.len() - prev.len() - 1..];
+                for head in accented_heads(prev) {
+                    for (idx, tail) in continuations(head).iter().enumerate() {
+                        let full = apply_first_case(prev, &format!("{head} {tail}"));
+                        consider(pair, &full, 22.0 - (idx as f64) * 0.3);
+                    }
                 }
             }
         }
 
-        // 6) Single trailing word
-        let Some(word) = trailing_word(raw) else {
+        // 5) Single trailing word.
+        let Some(word) = trailing_word(raw).filter(|w| w.chars().count() >= 3) else {
             return best_sug;
         };
+        let before = &raw[..raw.len() - word.len()];
+        let vietnamese = !word.is_ascii() || !before.is_ascii();
 
         for custom in &self.custom_words {
-            let score = 30.0 + exact_case_bonus(word, custom);
-            consider(word, custom, score);
+            consider(word, custom, 30.0 + exact_case_bonus(word, custom));
         }
-
-        for (w, &cnt) in &self.words {
+        for (w, &cnt) in self.words.iter().filter(|(_, c)| **c >= MIN_CONFIDENCE) {
             let score = (cnt.min(200) as f64) * 1.2 + exact_case_bonus(word, w) + 6.0;
             consider(word, w, score);
         }
-
-        for &term in EN_TECH_TERMS {
-            consider(word, term, 9.0 + exact_case_bonus(word, term));
-        }
-
-        for &phrase in VI_COMMON_PHRASES {
-            let adjusted = if word != trimmed_left {
-                adjust_mid_sentence_case(phrase, word)
-            } else {
-                phrase.to_string()
-            };
-            consider(word, &adjusted, 8.0 + exact_case_bonus(word, &adjusted));
-        }
-
-        // O(log N) binary search over embedded English dictionary (ASCII alpha len >= 3).
-        if word.len() >= 3 && word.bytes().all(|b| b.is_ascii_alphabetic()) {
-            let candidates = english_dict_lookup(word, MAX_ENGLISH_CANDIDATES);
-            for (idx, cand) in candidates.into_iter().enumerate() {
-                let len_penalty = (cand.len().saturating_sub(word.len()) as f64) * 0.05;
-                let score = 7.0 - (idx as f64) * 0.02 - len_penalty + exact_case_bonus(word, cand);
-                consider(word, cand, score);
+        if vietnamese {
+            // `công` -> ` việc`: offer the most common compound of a fully accented syllable.
+            if !word.is_ascii()
+                && let Some(first) = continuations(word).first()
+            {
+                consider(word, &format!("{word} {first}"), 9.0);
+            }
+        } else if word.len() >= 4 {
+            for &term in EN_TECH_TERMS {
+                consider(word, term, 9.0 + exact_case_bonus(word, term));
+            }
+            if word.bytes().all(|b| b.is_ascii_alphabetic()) && !is_known_english_word(word) {
+                let candidates = english_dict_lookup(word, MAX_ENGLISH_CANDIDATES);
+                for (idx, cand) in candidates.into_iter().enumerate() {
+                    let len_penalty = (cand.len().saturating_sub(word.len()) as f64) * 0.05;
+                    let score =
+                        7.0 - (idx as f64) * 0.02 - len_penalty + exact_case_bonus(word, cand);
+                    consider(word, cand, score);
+                }
             }
         }
 
         best_sug
+    }
+
+    fn learned_next(&self, prev: &str) -> impl Iterator<Item = &WordCount> {
+        self.bigrams
+            .get(&fold_vi(prev))
+            .into_iter()
+            .flatten()
+            .filter(|item| item.count >= MIN_CONFIDENCE)
     }
 
     fn upsert_word(&mut self, word: &str) {

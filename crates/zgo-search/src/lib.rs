@@ -4,6 +4,7 @@
 //! (`prash-p/anything`, v0.12.0), stripped down to zero C dependencies and zero OpenGL
 //! runtime overhead so it integrates cleanly into zGo's lightweight portable binaries.
 
+pub mod cache;
 pub mod config;
 pub mod engine;
 pub mod extract;

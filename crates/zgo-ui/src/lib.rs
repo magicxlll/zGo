@@ -455,6 +455,12 @@ pub struct UiSnapshot {
     pub terminal_pace_ms: u32,
     #[serde(default = "default_true")]
     pub ghost_enabled: bool,
+    #[serde(default)]
+    pub ghost_in_terminal: bool,
+    #[serde(default)]
+    pub private_mode: bool,
+    #[serde(default)]
+    pub banking_strip_accents: bool,
     #[serde(default = "default_true")]
     pub auto_learn_enabled: bool,
     #[serde(default = "default_true")]
@@ -515,6 +521,9 @@ impl Default for UiSnapshot {
             code_terminal_apps: default_code_terminal_apps(),
             terminal_pace_ms: default_terminal_pace_ms(),
             ghost_enabled: true,
+            ghost_in_terminal: false,
+            private_mode: false,
+            banking_strip_accents: false,
             auto_learn_enabled: true,
             smart_enter_enabled: true,
             accel_backspace_enabled: true,
@@ -925,6 +934,9 @@ mod tests {
             "accel_backspace_speed",
             "smart_enter_enabled",
             "ghost_enabled",
+            "ghost_in_terminal",
+            "private_mode",
+            "banking_strip_accents",
             "auto_learn_enabled",
             "ota_auto_check",
             "update_translate_config",

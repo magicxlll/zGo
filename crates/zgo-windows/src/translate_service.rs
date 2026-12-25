@@ -8,7 +8,7 @@ use std::{
         mpsc::{self, Receiver, SyncSender},
     },
     thread,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use windows::{
@@ -22,20 +22,25 @@ use windows::{
             WinHttpReceiveResponse, WinHttpSendRequest, WinHttpSetOption, WinHttpSetTimeouts,
         },
         UI::Input::KeyboardAndMouse::{
-            INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VK_CONTROL,
+            INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY,
+            KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_CONTROL, VK_INSERT, VK_MENU, VK_SHIFT,
         },
     },
     core::{PCWSTR, PWSTR, w},
 };
+use zgo_core::{AppProfile, is_sensitive_text};
 use zgo_translate::{
-    HttpMethod, HttpRequest, HttpResponse, HttpTransport, TranslateError, TranslationRequest,
-    validate_endpoint_url,
+    HEDGE_DELAY, HttpMethod, HttpRequest, HttpResponse, HttpTransport, TranslateError,
+    TranslationRequest, translate_shared, validate_endpoint_url,
 };
 
 use crate::{
-    clipboard, diag, ocr,
+    clipboard, diag, hook, ocr,
     secrets::MapVaultLookup,
-    state::{SharedApp, WebviewEvent, ZGO_INJECTED_TAG, to_wide_null, wide_slice_to_string},
+    state::{
+        SharedApp, WebviewEvent, ZGO_INJECTED_TAG, to_wide_null, u8_to_app_profile,
+        wide_slice_to_string,
+    },
     translate_overlay::{self, OverlayContent},
     tts,
 };
@@ -55,6 +60,25 @@ impl Drop for HInternetGuard {
     }
 }
 
+/// Process-wide WinHTTP session, so consecutive requests reuse connections and TLS sessions.
+fn http_session() -> Option<*mut c_void> {
+    static SESSION: OnceLock<usize> = OnceLock::new();
+    let raw = *SESSION.get_or_init(|| {
+        let ua = to_wide_null(&format!("zGo/{}", env!("CARGO_PKG_VERSION")));
+        let session = unsafe {
+            WinHttpOpen(
+                PCWSTR(ua.as_ptr()),
+                WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+                None,
+                None,
+                0,
+            )
+        };
+        session as usize
+    });
+    (raw != 0).then_some(raw as *mut c_void)
+}
+
 pub struct WinHttpTransport;
 
 impl HttpTransport for WinHttpTransport {
@@ -62,8 +86,8 @@ impl HttpTransport for WinHttpTransport {
         validate_endpoint_url(&request.url)?;
         let wide = to_wide_null(&request.url);
         let mut host_buf = vec![0u16; 512];
-        let mut path_buf = vec![0u16; 4096];
-        let mut extra_buf = vec![0u16; 4096];
+        let mut path_buf = vec![0u16; wide.len()];
+        let mut extra_buf = vec![0u16; wide.len()];
         let mut parts = URL_COMPONENTS {
             dwStructSize: size_of::<URL_COMPONENTS>() as u32,
             lpszHostName: PWSTR(host_buf.as_mut_ptr()),
@@ -91,30 +115,10 @@ impl HttpTransport for WinHttpTransport {
         }
         path_and_query.push_str(&extra);
 
-        let ua = to_wide_null(&format!("zGo/{}", env!("CARGO_PKG_VERSION")));
-        let session_ptr = unsafe {
-            WinHttpOpen(
-                PCWSTR(ua.as_ptr()),
-                WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
-                None,
-                None,
-                0,
-            )
-        };
-        if session_ptr.is_null() {
-            return Err(TranslateError::Transport(
-                "Không khởi tạo được kết nối mạng.".into(),
-            ));
-        }
-        let session = HInternetGuard(session_ptr);
-        let timeout = request.timeout_ms.clamp(2_000, 30_000) as i32;
-        unsafe {
-            let _ = WinHttpSetTimeouts(session.0, timeout, timeout, timeout, timeout);
-        }
-
+        let session = http_session()
+            .ok_or_else(|| TranslateError::Transport("Không khởi tạo được kết nối mạng.".into()))?;
         let host_w = to_wide_null(&host);
-        let conn_ptr =
-            unsafe { WinHttpConnect(session.0, PCWSTR(host_w.as_ptr()), parts.nPort, 0) };
+        let conn_ptr = unsafe { WinHttpConnect(session, PCWSTR(host_w.as_ptr()), parts.nPort, 0) };
         if conn_ptr.is_null() {
             return Err(TranslateError::Transport(
                 "Không kết nối được tới máy chủ dịch.".into(),
@@ -149,6 +153,10 @@ impl HttpTransport for WinHttpTransport {
             ));
         }
         let req = HInternetGuard(req_ptr);
+        let timeout = request.timeout_ms.clamp(2_000, 30_000) as i32;
+        unsafe {
+            let _ = WinHttpSetTimeouts(req.0, timeout, timeout, timeout, timeout);
+        }
 
         if is_https {
             let policy: u32 = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
@@ -266,31 +274,103 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-fn send_ctrl_c() {
-    let key = |vk: u16, up: bool| INPUT {
+/// Waits until `done` holds, polling for at most `limit`.
+fn wait_until(limit: Duration, mut done: impl FnMut() -> bool) -> bool {
+    let start = Instant::now();
+    while !done() {
+        if start.elapsed() >= limit {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(15));
+    }
+    true
+}
+
+/// Sends the copy shortcut. `Ctrl+C` interrupts the running program in terminals, so those get
+/// `Ctrl+Insert`.
+fn send_copy_shortcut(terminal: bool) {
+    let key = |vk: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS| INPUT {
         r#type: INPUT_KEYBOARD,
         Anonymous: INPUT_0 {
             ki: KEYBDINPUT {
-                wVk: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY(vk),
-                dwFlags: if up {
-                    KEYEVENTF_KEYUP
-                } else {
-                    Default::default()
-                },
+                wVk: vk,
+                dwFlags: flags,
                 dwExtraInfo: ZGO_INJECTED_TAG,
                 ..Default::default()
             },
         },
     };
-    let inputs = [
-        key(VK_CONTROL.0, false),
-        key(b'C' as u16, false),
-        key(b'C' as u16, true),
-        key(VK_CONTROL.0, true),
-    ];
+    let (copy, down) = if terminal {
+        (VK_INSERT, KEYEVENTF_EXTENDEDKEY)
+    } else {
+        (VIRTUAL_KEY(b'C' as u16), KEYBD_EVENT_FLAGS(0))
+    };
+    let mut inputs = Vec::with_capacity(6);
+    // Modifiers of the triggering hotkey that are still held would change the shortcut.
+    if hook::is_shift_down() {
+        inputs.push(key(VK_SHIFT, KEYEVENTF_KEYUP));
+    }
+    if hook::is_alt_down() {
+        inputs.push(key(VK_MENU, KEYEVENTF_KEYUP));
+    }
+    inputs.extend([
+        key(VK_CONTROL, KEYBD_EVENT_FLAGS(0)),
+        key(copy, down),
+        key(copy, down | KEYEVENTF_KEYUP),
+        key(VK_CONTROL, KEYEVENTF_KEYUP),
+    ]);
     unsafe {
         let _ = SendInput(&inputs, size_of::<INPUT>() as i32);
     }
+}
+
+/// Copies the current selection, restoring the user's clipboard text afterwards.
+///
+/// Returns `None` when nothing was selected; the previous clipboard is then left untouched.
+fn copy_selection(shared: &SharedApp) -> Option<String> {
+    let ignore_clipboard_for = |ms: u64| {
+        shared
+            .clipboard_ignore_until_ms
+            .store(now_ms() + ms, Ordering::Release);
+    };
+    ignore_clipboard_for(1_500);
+    wait_until(Duration::from_millis(600), || {
+        !(hook::is_ctrl_down()
+            || hook::is_shift_down()
+            || hook::is_alt_down()
+            || hook::is_win_down())
+    });
+
+    let previous = clipboard::read_unicode().ok();
+    let before = clipboard::sequence_number();
+    let profile = u8_to_app_profile(shared.active_profile.load(Ordering::Acquire));
+    send_copy_shortcut(profile == AppProfile::CodeTerminal);
+    if !wait_until(Duration::from_millis(500), || {
+        clipboard::sequence_number() != before
+    }) {
+        return None;
+    }
+    // Owners write several formats one after another; let the text format arrive.
+    thread::sleep(Duration::from_millis(20));
+    let copied = clipboard::sequence_number();
+    let selected = clipboard::read_unicode().unwrap_or_default();
+    if let Some(old) = previous
+        && clipboard::sequence_number() == copied
+    {
+        ignore_clipboard_for(600);
+        let _ = clipboard::write_unicode(&old);
+    }
+    (!selected.trim().is_empty()).then_some(selected)
+}
+
+fn show_notice(shared: &SharedApp, header: &str, message: String) {
+    translate_overlay::show(OverlayContent {
+        header: header.into(),
+        original: None,
+        translated: message,
+        dark: shared.dark_mode_active.load(Ordering::Acquire),
+        auto_hide_sec: 5,
+    });
 }
 
 fn execute_translation(
@@ -320,11 +400,14 @@ fn execute_translation(
         origin: origin.clone(),
     };
 
-    let transport = WinHttpTransport;
-    let res = match shared.translate_engine.lock() {
-        Ok(mut engine) => engine.translate(&req, &cfg, Some(&keys), &transport),
-        Err(_) => Err(TranslateError::Transport("Lỗi khóa nội bộ bộ dịch.".into())),
-    };
+    let res = translate_shared(
+        &shared.translate_engine,
+        &req,
+        &cfg,
+        Some(&keys),
+        &Arc::new(WinHttpTransport),
+        HEDGE_DELAY,
+    );
 
     match res {
         Ok(out) => {
@@ -370,14 +453,7 @@ fn execute_translation(
             let msg = err.to_string();
             diag::log(&format!("translate failed origin={origin}: {msg}"));
             if show_overlay {
-                let dark = shared.dark_mode_active.load(Ordering::Acquire);
-                translate_overlay::show(OverlayContent {
-                    header: "zGo — Dịch thuật".into(),
-                    original: None,
-                    translated: msg.clone(),
-                    dark,
-                    auto_hide_sec: 5,
-                });
+                show_notice(shared, "zGo — Dịch thuật", msg.clone());
             }
             if notify_ui || shared.settings_open.load(Ordering::Acquire) {
                 let json = serde_json::json!({
@@ -427,7 +503,7 @@ pub fn run_translate_loop(shared: Arc<SharedApp>, rx: Receiver<TranslateJob>) {
                         .lock()
                         .map(|c| c.enabled && c.auto_clipboard)
                         .unwrap_or(false);
-                    if !enabled {
+                    if !enabled || clipboard::is_marked_private() {
                         continue;
                     }
                 }
@@ -437,7 +513,7 @@ pub fn run_translate_loop(shared: Arc<SharedApp>, rx: Receiver<TranslateJob>) {
                 if text.trim().is_empty() {
                     continue;
                 }
-                if auto_monitor && text == last_auto_clip {
+                if auto_monitor && (text == last_auto_clip || is_sensitive_text(&text)) {
                     continue;
                 }
                 if auto_monitor {
@@ -458,33 +534,22 @@ pub fn run_translate_loop(shared: Arc<SharedApp>, rx: Receiver<TranslateJob>) {
                     false,
                 );
             }
-            TranslateJob::Selection => {
-                shared
-                    .clipboard_ignore_until_ms
-                    .store(now_ms() + 800, Ordering::Release);
-                let prev = clipboard::read_unicode().ok();
-                thread::sleep(Duration::from_millis(80));
-                send_ctrl_c();
-                thread::sleep(Duration::from_millis(140));
-                let selected = clipboard::read_unicode().ok().unwrap_or_default();
-                if let Some(old) = prev {
-                    shared
-                        .clipboard_ignore_until_ms
-                        .store(now_ms() + 400, Ordering::Release);
-                    let _ = clipboard::write_unicode(&old);
-                }
-                if !selected.trim().is_empty() {
-                    execute_translation(
-                        &shared,
-                        selected,
-                        None,
-                        None,
-                        "selection".to_string(),
-                        true,
-                        false,
-                    );
-                }
-            }
+            TranslateJob::Selection => match copy_selection(&shared) {
+                Some(selected) => execute_translation(
+                    &shared,
+                    selected,
+                    None,
+                    None,
+                    "selection".to_string(),
+                    true,
+                    false,
+                ),
+                None => show_notice(
+                    &shared,
+                    "zGo — Dịch thuật",
+                    "Không có vùng chọn để dịch.".to_string(),
+                ),
+            },
             TranslateJob::OcrRegion => {
                 let Some(rect) = ocr::select_screen_region() else {
                     continue;
@@ -510,14 +575,7 @@ pub fn run_translate_loop(shared: Arc<SharedApp>, rx: Receiver<TranslateJob>) {
                     }
                     Err(err) => {
                         diag::log(&format!("OCR failed: {err}"));
-                        let dark = shared.dark_mode_active.load(Ordering::Acquire);
-                        translate_overlay::show(OverlayContent {
-                            header: "zGo — OCR".into(),
-                            original: None,
-                            translated: err,
-                            dark,
-                            auto_hide_sec: 5,
-                        });
+                        show_notice(&shared, "zGo — OCR", err);
                     }
                 }
             }

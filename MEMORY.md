@@ -255,3 +255,20 @@
   - Gỡ bỏ `guard CGPreflightListenEventAccess()` khỏi `installEventTap()` và `hasRequiredPermissions` (chỉ yêu cầu `AXIsProcessTrusted()`, khớp 100% logic `v0.0.2`).
   - Đổi badge `Input Monitoring` trong `permissions.html` thành **Khuyến nghị** và hiển thị rõ trạng thái `Bộ bắt phím đang chạy` vs lỗi tạo tap.
   - Giữ nguyên `/Applications/zGo.app` (`v0.0.5`) chưa ghi đè để không làm mất quyền `System & App Protection Override = global` người dùng vừa cấp; người dùng chỉ cần `tccutil reset ListenEvent dev.zgo.ime` + bật lại là `v0.0.5` chạy ngay, hoặc nâng lên `v0.0.6` sau khi tạo chứng chỉ `"zGo Local Code Sign"`.
+
+---
+
+## 16. Nâng cấp toàn diện gõ, bảo mật ô nhập, ghost, dịch, tìm kiếm (`v0.0.7`, `2026-12-25`)
+
+Spec, checklist và nhật ký: `docs/upgrade-v0.0.7/` (`SPEC.md`, `TASKS.md`, `HANDOFF_PROMPT.md`).
+
+- **Chính sách theo ô nhập (`zgo-core::context`):** `FieldHints` → `InputPolicy` (`compose`, `ghost`, `learn`, `smart_enter`, `strip_accents`). Ô mật khẩu: phím thô. Ngân hàng: gõ được, không học. Windows dò bằng `field_probe.rs` (UI Automation), macOS bằng `FocusProbe.swift` (AX); cả hai chạy luồng riêng, có số thế hệ để bỏ kết quả về muộn.
+- **Windows:** hook không dựng ảnh chụp trạng thái nữa (chỉ `post_tray`); dự đoán ghost chuyển sang luồng lớp phủ; Tab chỉ nhận gợi ý đang hiện; phím số phụ không thành dấu VNI; bộ gửi nhả Ctrl đang giữ trước khi xóa; thói quen ghi đĩa sau 5 s yên; WinHTTP dùng lại phiên; sửa lỗi thoát ứng dụng có thể treo ở `join()`.
+- **macOS:** `KeyboardTap.swift` giữ phiên gõ và chạy event tap trên luồng riêng, không bao giờ chờ khóa; phím thay thế chèn bằng `tapPostEvent` để đứng trước phím gõ tiếp theo; `ZgoConfig.swift` để lõi Rust đọc/ghi `config.json`, không mất trường lạ.
+- **Dịch:** `translate_shared` không giữ khóa khi chờ mạng, gọi gối đầu nguồn miễn phí sau 600 ms, nguồn trả phí chỉ khi mọi nguồn miễn phí hỏng. Dịch vùng chọn báo rõ khi không có vùng chọn.
+- **Số đo (cùng máy, cùng chương trình, `5383672` → `v0.0.7`):**
+  - Tìm nội dung, 60.000 mục / 6.000 tệp nội dung: 255 ms → 4,7 ms; từ không tồn tại 260 ms → 9,3 ms; tìm cả tên và nội dung 265 ms → 14,4 ms. Tìm theo tên không đổi (11 ms).
+  - Dự đoán ghost: 331 µs → 90 µs, 175 µs → 32 µs. Xử lý một phím trong lõi: không đổi (4,6 µs).
+  - macOS, giả lập gõ khi ba luồng khác tranh phiên: trung bình 6,4 µs mỗi phím, tệ nhất 0,17 ms.
+- **Đã kiểm:** 86 test Rust, clippy workspace và đích Windows, build Windows và macOS, giả lập chuỗi phím qua `KeyboardTap`. **Chưa kiểm:** gõ thật trong ứng dụng trên cả hai hệ (bảng T13 trong `TASKS.md`).
+- `/Applications/zGo.app` không bị ghi đè; bản mới nằm ở `dist/macos/zGo.app`.

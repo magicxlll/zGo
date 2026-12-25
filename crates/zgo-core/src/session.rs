@@ -1,12 +1,15 @@
+use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 use ngosen_bamboo::typing::{BracketMode, Key, Lists, Macros, Settings, Typing, W2uMode};
 use serde::{Deserialize, Serialize};
 
 use crate::config::{AppConfig, AppProfile, CaseMode, InputMethod};
+use crate::context::InputPolicy;
 use crate::convert::convert_clipboard_text;
 use crate::lexicon::{GhostSuggestion, is_known_english_word, is_sensitive_text};
 use crate::smart::{BackspaceAccelerator, BackspaceAction, SmartEnterResult, compute_smart_enter};
+use crate::syllable::is_valid_vn_syllable;
 
 const ENGLISH_WORDS: &str = include_str!("../../../assets/dictionaries/english-common.txt");
 const KEEP_WORDS: &str = include_str!("../../../assets/dictionaries/keep-words.txt");
@@ -15,6 +18,8 @@ const KEEP_WORDS: &str = include_str!("../../../assets/dictionaries/keep-words.t
 const MAX_WORD_CHARS: usize = 64;
 /// Maximum shadow line buffer length (in Unicode scalar values).
 const MAX_LINE_CHARS: usize = 256;
+/// Deliberate confirmations required before a Vietnamese override is remembered permanently.
+const OVERRIDE_CONFIRMATIONS: u8 = 2;
 
 static SHARED_LISTS: OnceLock<Lists> = OnceLock::new();
 
@@ -518,6 +523,14 @@ pub struct TypingSession {
     last_vn_override_applied: bool,
     /// Tracks whether `toggle_raw_composed` is currently displaying the raw form.
     toggled_raw: bool,
+    /// What the focused field allows (composition, ghost, learning, accent stripping).
+    policy: InputPolicy,
+    /// Raw word whose trailing tone key was just deleted; retyping that key forces Vietnamese.
+    tone_retry: Option<String>,
+    /// `(raw_lower, vn_lower)` override applied to the current word only.
+    forced_word: Option<(String, String)>,
+    /// How many times each raw word was forced to Vietnamese during this session.
+    force_counts: BTreeMap<String, u8>,
 }
 
 impl TypingSession {
@@ -547,7 +560,70 @@ impl TypingSession {
             pending_learned_override: None,
             last_vn_override_applied: false,
             toggled_raw: false,
+            policy: InputPolicy::default(),
+            tone_retry: None,
+            forced_word: None,
+            force_counts: BTreeMap::new(),
         }
+    }
+
+    /// Applies the policy of the newly focused field, dropping all state of the previous one.
+    pub fn set_policy(&mut self, policy: InputPolicy) {
+        if self.policy != policy {
+            if self.policy.compose != policy.compose
+                || self.policy.strip_accents != policy.strip_accents
+            {
+                self.reset();
+            }
+            self.policy = policy;
+        }
+    }
+
+    /// Returns the policy of the focused field.
+    pub fn policy(&self) -> InputPolicy {
+        self.policy
+    }
+
+    /// Whether on-screen text differs from the Unicode text tracked in `displayed`.
+    fn needs_encoding(&self) -> bool {
+        self.policy.strip_accents || !self.output_charset.eq_ignore_ascii_case("Unicode")
+    }
+
+    fn encode_for_screen(&self, text: &str) -> String {
+        if self.policy.strip_accents {
+            return convert_clipboard_text(text, "Unicode", "Unicode", CaseMode::Keep, true)
+                .unwrap_or_else(|_| text.to_string());
+        }
+        encode_for_charset(text, &self.output_charset)
+    }
+
+    /// Returns the Vietnamese form of a raw word kept as English, if it is a real syllable.
+    fn forced_vietnamese(&self, raw: &str) -> Option<String> {
+        let last = raw.chars().last()?;
+        if raw.chars().count() < 2 || !is_tone_key(self.config.input_method, last) {
+            return None;
+        }
+        compose_raw_with_tone(
+            self.config.input_method,
+            raw,
+            self.config.modern_tone,
+            self.config.w2u,
+        )
+        .filter(|vn| !vn.eq_ignore_ascii_case(raw) && is_valid_vn_syllable(vn))
+    }
+
+    /// Forces `raw` to Vietnamese for the current word and remembers it once confirmed enough.
+    fn confirm_forced_word(&mut self, raw: &str, vn: &str) {
+        let pair = (raw.to_ascii_lowercase(), vn.to_lowercase());
+        let count = self.force_counts.entry(pair.0.clone()).or_insert(0);
+        *count = count.saturating_add(1);
+        if *count >= OVERRIDE_CONFIRMATIONS {
+            self.config
+                .vn_word_overrides
+                .insert(pair.0.clone(), pair.1.clone());
+            self.pending_learned_override = Some(pair.clone());
+        }
+        self.forced_word = Some(pair);
     }
 
     /// Sets the active output charset (`"Unicode"`, `"TCVN3 (ABC)"`, `"VNI Windows"`, etc.).
@@ -582,14 +658,14 @@ impl TypingSession {
         unicode_word: &str,
         action: SessionAction,
     ) -> SessionAction {
-        if self.output_charset.eq_ignore_ascii_case("Unicode") {
+        if !self.needs_encoding() {
             return action;
         }
         match action {
             SessionAction::Replace { backspaces, text } => {
                 // Separate any trailing separator char that isn't part of the word.
                 let prev_enc = std::mem::take(&mut self.displayed_encoded);
-                let new_enc = encode_for_charset(unicode_word, &self.output_charset);
+                let new_enc = self.encode_for_screen(unicode_word);
                 let next_display =
                     if let Some(sep) = text.chars().last().filter(|c| is_word_separator(*c)) {
                         let mut with_sep = new_enc.clone();
@@ -603,7 +679,7 @@ impl TypingSession {
                         new_enc
                     };
                 if prev_enc.is_empty() && backspaces > 0 {
-                    let enc_text = encode_for_charset(&text, &self.output_charset);
+                    let enc_text = self.encode_for_screen(&text);
                     SessionAction::Replace {
                         backspaces,
                         text: enc_text,
@@ -622,7 +698,7 @@ impl TypingSession {
             }
             other => {
                 if !unicode_word.is_empty() {
-                    self.displayed_encoded = encode_for_charset(unicode_word, &self.output_charset);
+                    self.displayed_encoded = self.encode_for_screen(unicode_word);
                 } else {
                     self.displayed_encoded.clear();
                 }
@@ -637,6 +713,11 @@ impl TypingSession {
             return None;
         }
         let key = raw.to_ascii_lowercase();
+        if let Some((forced_raw, vn)) = &self.forced_word
+            && *forced_raw == key
+        {
+            return Some(apply_case_template(raw, vn));
+        }
         self.config
             .vn_word_overrides
             .get(&key)
@@ -792,6 +873,8 @@ impl TypingSession {
         self.last_vn_override_applied = false;
         self.en_word_closed = false;
         self.toggled_raw = false;
+        self.tone_retry = None;
+        self.forced_word = None;
     }
 
     /// Returns the currently displayed active preedit text tracked by this session.
@@ -806,6 +889,10 @@ impl TypingSession {
 
     /// Processes a single keystroke and returns the action to perform in the host application.
     pub fn process_key(&mut self, key: SessionKey) -> SessionAction {
+        if !self.policy.compose {
+            // Secure field: neither transform nor keep any trace of the keystroke.
+            return SessionAction::PassThrough;
+        }
         if key != SessionKey::Backspace {
             self.backspace_accel.reset();
         }
@@ -837,13 +924,24 @@ impl TypingSession {
             SessionKey::Tab => self.process_tab(),
         };
 
+        let action = match action {
+            // Paths that bypass the encoder (Tab, macros) still must not leak accents.
+            SessionAction::Replace { backspaces, text } if self.policy.strip_accents => {
+                SessionAction::Replace {
+                    backspaces,
+                    text: self.encode_for_screen(&text),
+                }
+            }
+            other => other,
+        };
         self.update_current_line(key, &action);
         action
     }
 
     fn capture_completed_line(&mut self) {
         let trimmed = self.current_line.trim();
-        if !trimmed.is_empty()
+        if self.policy.learn
+            && !trimmed.is_empty()
             && !trimmed.starts_with('/')
             && !trimmed.starts_with('!')
             && !is_sensitive_text(trimmed)
@@ -1119,7 +1217,43 @@ impl TypingSession {
         }
     }
 
+    /// Handles a tone key retyped right after it was deleted from a word kept as English.
+    fn retry_tone_key(&mut self, c: char) -> Option<SessionAction> {
+        let raw = self.tone_retry.take()?;
+        if !raw.ends_with(c) {
+            return None;
+        }
+        let vn = self.forced_vietnamese(&raw)?;
+        if !self.raw_keys.is_empty() {
+            // Active word: the regular override path renders `forced_word`.
+            if format!("{}{c}", self.raw_keys) == raw {
+                self.confirm_forced_word(&raw, &vn);
+            }
+            return None;
+        }
+        if !self.last_committed_suffix.is_empty()
+            || format!("{}{c}", self.last_committed_raw) != raw
+        {
+            return None;
+        }
+        self.confirm_forced_word(&raw, &vn);
+        self.displayed_encoded.clear();
+        let (backspaces, text) = minimal_char_diff(&self.last_committed_displayed, &vn);
+        self.last_committed_raw = raw;
+        self.last_committed_displayed = vn;
+        Some(SessionAction::Replace {
+            backspaces,
+            text: self.encode_for_screen(&text),
+        })
+    }
+
     fn process_char(&mut self, c: char) -> SessionAction {
+        if let Some(action) = self.retry_tone_key(c) {
+            return action;
+        }
+        if self.raw_keys.is_empty() {
+            self.forced_word = None;
+        }
         if self.toggled_raw {
             // User manually switched to raw text; treat subsequent typing cleanly from scratch.
             self.typing.reset();
@@ -1396,75 +1530,20 @@ impl TypingSession {
             return SessionAction::PassThrough;
         }
 
-        // Habit override learning (active word): e.g. user typed "her" (kept raw as English),
-        // then pressed Backspace to remove 'r' -> convert to "hẻ" and remember forever.
-        if self.raw_keys.chars().count() >= 2
-            && self.displayed.eq_ignore_ascii_case(&self.raw_keys)
-            && self
-                .raw_keys
-                .chars()
-                .last()
-                .is_some_and(|ch| is_tone_key(self.config.input_method, ch))
-            && let Some(learned) = compose_raw_with_tone(
-                self.config.input_method,
-                &self.raw_keys,
-                self.config.modern_tone,
-                self.config.w2u,
-            )
-            && !learned.eq_ignore_ascii_case(&self.raw_keys)
-        {
-            let raw_lower = self.raw_keys.to_ascii_lowercase();
-            let vn_lower = learned.to_lowercase();
-            self.config
-                .vn_word_overrides
-                .insert(raw_lower.clone(), vn_lower.clone());
-            self.pending_learned_override = Some((raw_lower, vn_lower));
-            let prev = self.displayed.clone();
-            let (backspaces, insert_text) = minimal_char_diff(&prev, &learned);
-            self.displayed = learned.clone();
-            self.last_vn_override_applied = true;
-            self.last_en_restored = None;
-            let raw_action = SessionAction::Replace {
-                backspaces,
-                text: insert_text,
-            };
-            return self.encode_action_if_needed(&learned, raw_action);
+        // Remember which tone key is being deleted from a word kept as English: typing the same key
+        // again right away means the Vietnamese reading was intended (`her` <BS> `r` -> `hẻ`).
+        self.forced_word = None;
+        self.tone_retry = if !self.raw_keys.is_empty() {
+            (self.displayed == self.raw_keys).then(|| self.raw_keys.clone())
+        } else if self.last_committed_suffix.is_empty() {
+            self.last_en_restored
+                .take()
+                .filter(|(raw, _)| *raw == self.last_committed_raw)
+                .map(|(raw, _)| raw)
+        } else {
+            None
         }
-
-        // Habit override learning (post-Space): e.g. user typed "her ", pressed BS to drop space,
-        // then pressed BS again on "her" -> convert to "hẻ" and remember forever.
-        if self.raw_keys.is_empty()
-            && self.last_committed_suffix.is_empty()
-            && let Some((raw, restored)) = self.last_en_restored.take()
-            && raw.chars().count() >= 2
-            && raw
-                .chars()
-                .last()
-                .is_some_and(|ch| is_tone_key(self.config.input_method, ch))
-            && let Some(learned) = compose_raw_with_tone(
-                self.config.input_method,
-                &raw,
-                self.config.modern_tone,
-                self.config.w2u,
-            )
-            && !learned.eq_ignore_ascii_case(&raw)
-        {
-            let raw_lower = raw.to_ascii_lowercase();
-            let vn_lower = learned.to_lowercase();
-            self.config
-                .vn_word_overrides
-                .insert(raw_lower.clone(), vn_lower.clone());
-            self.pending_learned_override = Some((raw_lower, vn_lower));
-            let (backspaces, insert_text) = minimal_char_diff(&restored, &learned);
-            self.last_committed_raw = raw;
-            self.last_committed_displayed = learned.clone();
-            self.displayed_encoded.clear();
-            let raw_action = SessionAction::Replace {
-                backspaces,
-                text: insert_text,
-            };
-            return self.encode_action_if_needed(&learned, raw_action);
-        }
+        .filter(|raw| self.forced_vietnamese(raw).is_some());
 
         let prev_displayed = self.displayed.clone();
         let took = self.typing.key(Key::Backspace);

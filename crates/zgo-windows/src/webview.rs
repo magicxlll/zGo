@@ -2,7 +2,7 @@ use std::{
     env, fs,
     panic::{AssertUnwindSafe, catch_unwind},
     path::PathBuf,
-    sync::{Arc, atomic::Ordering},
+    sync::{Arc, OnceLock, atomic::Ordering, mpsc},
     thread,
     time::Duration,
 };
@@ -495,15 +495,7 @@ fn handle_ipc_command(
                 category,
                 limit: 80,
             };
-            if let Ok(mut se) = shared.search_engine.lock() {
-                let resp = se.search(&req);
-                let json = serde_json::json!({
-                    "type": "search_results",
-                    "data": resp,
-                })
-                .to_string();
-                push_json(webview, &json);
-            }
+            queue_search(shared, req);
         }
         "search_open_file" => {
             let path = value.get("path").and_then(|v| v.as_str()).unwrap_or("");
@@ -629,6 +621,7 @@ fn handle_ipc_command(
                         session.set_profile(prof);
                     }
                 }
+                shared.refresh_input_policy(None);
                 shared.save_config_async(cfg);
             }
             if let Some(enable) = autostart_to_set
@@ -939,6 +932,7 @@ fn handle_ipc_command(
                     session.set_profile(prof);
                 }
             }
+            shared.refresh_input_policy(None);
             let _ = autostart::set_enabled(cfg.launch_at_login);
             shared.save_config_async(cfg.clone());
             apply_dwm_titlebar_theme(hwnd, cfg.theme);
@@ -1317,6 +1311,13 @@ pub fn run_main_loop(
                         reveal_host(h, &shared_loop, false);
                     }
                 }
+                WebviewEvent::PushSnapshot => {
+                    if let Some(ref h) = host
+                        && h.shown
+                    {
+                        push_json(&h.webview, &shared_loop.build_snapshot_json());
+                    }
+                }
                 WebviewEvent::PushJson(json) => {
                     if let Some(ref h) = host
                         && h.shown
@@ -1377,6 +1378,44 @@ pub fn run_main_loop(
     diag::log("main loop exited cleanly");
 }
 
+/// Runs `req` on the search thread. Only the newest queued query is answered.
+fn queue_search(shared: &Arc<SharedApp>, req: zgo_search::SearchRequest) {
+    static SEARCH_TX: OnceLock<mpsc::Sender<zgo_search::SearchRequest>> = OnceLock::new();
+    let tx = SEARCH_TX.get_or_init(|| {
+        let (tx, rx) = mpsc::channel::<zgo_search::SearchRequest>();
+        let shared = Arc::clone(shared);
+        let _ = thread::Builder::new()
+            .name("zgo-search".to_string())
+            .spawn(move || {
+                while let Ok(mut req) = rx.recv() {
+                    while let Ok(newer) = rx.try_recv() {
+                        req = newer;
+                    }
+                    let Ok(resp) = shared.search_engine.lock().map(|mut se| se.search(&req)) else {
+                        break;
+                    };
+                    let json = serde_json::json!({ "type": "search_results", "data": resp });
+                    shared.send_webview_event(WebviewEvent::PushJson(json.to_string()));
+                }
+            });
+        tx
+    });
+    let _ = tx.send(req);
+}
+
+/// Restores the previous run's index so searching works before the first rescan finishes.
+pub fn load_cached_search_index(shared: &SharedApp) {
+    let Ok(config) = shared.search_engine.lock().map(|se| se.config.clone()) else {
+        return;
+    };
+    let mut cached = zgo_search::SearchEngine::with_config(config);
+    if cached.load_cached_index()
+        && let Ok(mut se) = shared.search_engine.lock()
+    {
+        se.table = cached.table;
+    }
+}
+
 pub fn spawn_search_reindex(shared: Arc<SharedApp>) {
     if shared
         .search_indexing
@@ -1402,16 +1441,20 @@ pub fn spawn_search_reindex(shared: Arc<SharedApp>) {
     let _ = thread::Builder::new()
         .name("zgo-search-idx".to_string())
         .spawn(move || {
-            let (cfg, usage_path) = match shared.search_engine.lock() {
-                Ok(se) => (se.config.clone(), zgo_search::UsageTracker::default_path()),
+            let cfg = match shared.search_engine.lock() {
+                Ok(se) => se.config.clone(),
                 Err(_) => {
                     shared.search_indexing.store(false, Ordering::Release);
                     return;
                 }
             };
             let mut temp = zgo_search::SearchEngine::with_config(cfg);
+            // The snapshot lets the scan skip files that did not change.
+            temp.load_cached_index();
             let (total, contents, ms) = temp.rebuild_index();
-            let _ = usage_path;
+            if let Err(err) = temp.save_cached_index() {
+                diag::log(&format!("search index snapshot not saved: {err}"));
+            }
             if let Ok(mut se) = shared.search_engine.lock() {
                 se.table = temp.table;
                 se.last_scan_ms = ms;

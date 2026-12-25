@@ -1,0 +1,772 @@
+ai: cũng, đó, nấy
+an: toàn, ninh, tâm, ủi, bài
+anh: em, chị, ấy, hùng, trai
+áo: quần, khoác, sơ mi, dài
+ảnh: hưởng, chụp, đại diện
+ăn: uống, cơm, sáng, trưa, tối, mặc
+âm: thanh, nhạc, lượng, lịch
+ấn: tượng, độ, bản, định
+bác: sĩ, bỏ, ruột
+bài: viết, học, hát, tập, thi, báo, toán, giảng
+bán: hàng, chạy, lẻ, buôn, kính
+bàn: giao, bạc, luận, phím, ghế
+bản: thân, quyền, vẽ, đồ, sao, dịch, tin, cập nhật, chất
+bạn: bè, ơi, gái, trai, đọc, thân
+bàng: quan, hoàng
+bảng: giá, lương, điểm, hiệu, tính
+bao: gồm, giờ, nhiêu, lâu, bì, quát
+báo: cáo, giá, chí, động, thức, hiểm, lỗi
+bảo: vệ, hiểm, hành, mật, đảm, trì, tàng, dưỡng, quản
+bắt: đầu, buộc, tay, kịp
+bằng: cách, chứng, cấp, nhau, lái
+bất: ngờ, động sản, tiện, cứ, thường, kỳ, đồng
+bên: cạnh, trong, ngoài, dưới, trên, kia
+bệnh: viện, nhân, tật, lý
+bệnh viện: đa khoa, trung ương
+biên: bản, giới, tập, lai, soạn
+biến: đổi, động, mất, thành, cố
+biện: pháp, luận, minh
+biết: ơn, rồi, được, trước
+biểu: đồ, hiện, mẫu, diễn, tượng, quyết
+bình: thường, luận, tĩnh, an, đẳng, minh, chọn, quân
+bó: tay, hoa, buộc
+bỏ: qua, phiếu, lỡ, sót, túi
+bồi: thường, dưỡng
+bổ: sung, ích, nhiệm
+bộ: phận, sưu tập, nhớ, lọc, máy, trưởng, môn, gõ
+bối: cảnh, rối
+buổi: sáng, chiều, tối, trưa, họp, học
+buôn: bán, lậu
+bữa: ăn, cơm, sáng, trưa, tối, tiệc
+bức: xúc, tranh, ảnh, thư
+bước: tiến, đầu, sang, tiếp theo
+bưu: điện, kiện, phẩm
+cá: nhân, tính, cược, thể, cảnh
+các: bạn, anh chị, em, loại, bước, công ty
+cách: làm, mạng, sử dụng, thức, nhau, ly
+cải: thiện, tiến, cách, tạo
+cảm: ơn, xúc, giác, thấy, nhận, động, hứng, thông
+cam: kết, đoan
+can: thiệp, đảm
+cán: bộ, cân
+cạnh: tranh, bên
+cảnh: báo, sát, quan, giác
+cao: cấp, nhất, hơn, tốc, điểm, học
+cáo: buộc, trạng, lỗi
+căn: cứ, hộ, bản, nhà
+căng: thẳng, cơ
+cắt: giảm, bỏ, đứt, tóc
+cân: nhắc, bằng, đối, nặng
+cần: thiết, phải, thêm, làm, biết, hỗ trợ
+cẩn: thận, trọng
+cấp: độ, phép, bách, cứu, trên, dưới, quyền
+cập: nhật, bến
+cấu: hình, trúc, tạo, thành
+câu: hỏi, chuyện, trả lời, lạc bộ, lệnh
+cầu: thủ, thang, lông, nguyện, hôn
+cây: cối, xanh, xăng, trồng
+chào: bạn, mừng, anh, chị, hỏi, buổi sáng
+chạy: thử, bộ, lại, theo, xe, quảng cáo
+chăm: sóc, chỉ, lo
+chắc: chắn, là, hẳn
+chậm: trễ, nhất, chạp
+chấm: dứt, điểm, công, phẩy
+chân: thành, dung, thật, trời
+chấp: nhận, hành, thuận
+chất: lượng, liệu, lỏng, vấn
+chế: độ, biến, tạo, tác
+chênh: lệch
+chi: tiết, phí, nhánh, tiêu, trả
+chỉ: cần, đạo, số, tiêu, định, là, dẫn
+chị: em, gái, ấy
+chia: sẻ, tay, buồn, đều, nhỏ
+chiếm: đoạt, hữu, ưu thế
+chiến: lược, dịch, đấu, thắng, tranh
+chiều: nay, mai, cao, dài, rộng
+chính: xác, sách, thức, phủ, trị, là, vì vậy, chủ
+chỉnh: sửa, lý, chu
+chịu: trách nhiệm, đựng, khó, khổ
+cho: phép, biết, nên, dù, rằng, thuê, vay
+chọn: lọc, lựa, lại
+chồng: chéo, lấn
+chống: chỉ định, đối, lại, trộm
+chờ: đợi, đón, phản hồi, duyệt
+chuẩn: bị, xác, mực, đoán
+chủ: động, yếu, đề, nhật, quan, tịch, đầu tư, nhà
+chú: ý, thích, trọng, rể
+chúc: mừng, bạn, ngủ ngon, may mắn, sức khỏe
+chung: cư, kết, sức, quy
+chúng: ta, tôi, mình, em
+chứng: minh, nhận, chỉ, khoán, cứ, từ, kiến
+chuyên: môn, gia, nghiệp, đề, viên, ngành
+chuyển: khoản, đổi, tiếp, giao, sang, động, phát, nhà
+chuyến: đi, bay, xe, công tác
+chuyện: gì, này, đó, riêng
+chụp: ảnh, hình, màn hình
+chưa: có, biết, xong, được, kịp
+chức: năng, vụ, danh, sắc
+chương: trình, mục, trước
+có: thể, lẽ, nghĩa là, được không, vẻ, gì, liên quan, hiệu lực
+con: người, cái, gái, trai, đường, số
+còn: lại, nữa, thiếu, gì
+cô: gái, giáo, ấy, đơn
+cố: gắng, định, tình, vấn
+cổ: phiếu, đông, phần, điển
+công: việc, ty, nghệ, nghiệp, cụ, khai, bố, trình, an, bằng, chứng, tác, đoạn, thức
+công ty: cổ phần, trách nhiệm hữu hạn, mẹ, con
+công việc: hàng ngày, hôm nay, mới
+cộng: đồng, tác viên, hòa
+cơ: hội, bản, sở, quan, thể, cấu, chế
+cơ sở: dữ liệu, hạ tầng, vật chất
+cũ: kỹ, hơn
+cụ: thể, bà, ông
+cung: cấp, ứng, đường
+cũng: như, vậy, có, được, là
+cùng: nhau, lúc, với, kỳ, loại
+củng: cố
+cuộc: sống, họp, gọi, thi, đời, chiến
+cuối: cùng, tuần, tháng, năm, ngày
+cửa: hàng, sổ, ra vào, khẩu
+cứu: trợ, hộ, hỏa
+cứng: nhắc, rắn
+cước: phí, vận chuyển
+dài: hạn, hơn, dòng
+danh: sách, mục, tiếng, sách khách hàng, nghiệp, thiếp
+dành: cho, thời gian, riêng
+dạo: này, chơi
+dạy: học, dỗ, kèm
+dân: số, tộc, cư, dụng, sự
+dần: dần
+dấu: hiệu, chấm, vết, phẩy
+dẫn: đến, đầu, chứng, dắt
+dễ: dàng, hiểu, chịu, thương
+di: chuyển, động, sản, truyền
+dịch: vụ, bệnh, thuật, chuyển, sang tiếng Anh
+diện: tích, mạo
+diễn: ra, đàn, viên, biến, giả
+dinh: dưỡng
+dính: líu
+do: đó, dự, vậy, thám
+doanh: nghiệp, thu, số, nhân
+dòng: tiền, sông, chữ, họ
+dù: sao, vậy, cho
+du: lịch, học, khách
+dung: lượng, dịch, túng
+dùng: thử, cho, để, chung, được
+dụng: cụ, ý
+duy: trì, nhất, tâm
+duyệt: qua, chi
+dữ: liệu, dội
+dự: án, kiến, đoán, phòng, báo, thảo, toán, định, trữ
+dựa: trên, vào, theo
+dừng: lại, chân
+dược: phẩm, sĩ, liệu
+đa: dạng, số, phần, năng
+đã: được, có, xong, hoàn thành, gửi, nhận
+đá: bóng, quý
+đại: diện, học, lý, dịch, biểu, hội
+đàm: phán, thoại
+đảm: bảo, nhận, đương
+đang: làm, có, được, xử lý, chờ, sử dụng
+đánh: giá, dấu, máy, thức, mất
+đào: tạo, thải
+đáp: ứng, án, trả
+đạt: được, yêu cầu, chuẩn, mục tiêu
+đau: đầu, lòng, bụng, khổ
+đặc: biệt, điểm, trưng, sản, thù
+đăng: ký, nhập, xuất, tải, bài, tin
+đăng ký: tài khoản, kinh doanh, tham gia
+đăng nhập: vào, lại, tài khoản
+đặt: hàng, lịch, phòng, câu hỏi, cọc, vé, mua, tên
+đâu: có, đó, rồi
+đấu: thầu, giá, tranh
+đầu: tiên, tư, tháng, năm, vào, ra, óc, tuần
+đây: là, rồi, nè
+đẩy: mạnh, nhanh, lùi
+đầy: đủ, ắp
+để: lại, ý, xem, đảm bảo, làm gì, tránh
+đề: xuất, nghị, tài, cập, phòng, cương, thi
+đến: từ, nơi, hạn, khi, trước
+đi: làm, học, chơi, công tác, ngủ, lại, kèm, về
+địa: chỉ, điểm, phương, bàn, chính, lý
+điểm: số, danh, yếu, mạnh, nhấn, đến
+điện: thoại, tử, lực, áp, ảnh, máy
+điện thoại: di động, thông minh, bàn
+điều: kiện, chỉnh, khoản, hành, trị, tra, này, đó, khiển, phối
+đính: kèm, chính, hôn
+định: kỳ, hướng, dạng, nghĩa, vị, mức
+đình: chỉ, công
+đó: là, đây
+đo: lường, đạc
+đoàn: kết, viên, kiểm tra
+đoạn: văn, đường, mã
+đọc: sách, kỹ, lại, báo, hiểu
+đóng: góp, gói, cửa, băng, vai trò, phí
+đô: thị, la
+đồ: ăn, dùng, uống, chơi, họa
+đối: tác, tượng, với, diện, thủ, chiếu, phương
+đổi: mới, trả, tên, mật khẩu, lịch
+đội: ngũ, nhóm, tuyển, trưởng
+đồng: ý, thời, nghiệp, bộ, hồ, hành, bằng, phục
+động: lực, viên, cơ, vật, đất, thái
+đột: xuất, nhiên, phá, ngột
+đơn: vị, giản, hàng, giá, xin nghỉ, thuốc
+đời: sống, thường
+đúng: giờ, hạn, không, rồi, là, đắn
+đường: dây, phố, link, dẫn, bộ, sắt
+được: không, rồi, chưa, phép, sử dụng, xem, cấp
+em: gái, trai, ơi, bé
+gánh: nặng, vác
+gần: đây, nhất, như, gũi, đúng
+gặp: nhau, lỗi, khó khăn, mặt, lại, gỡ
+gây: ra, ảnh hưởng, dựng
+ghé: thăm, qua
+ghi: chú, nhận, nhớ, âm, lại, chép
+gì: vậy, đó, không, nữa
+gia: đình, hạn, tăng, nhập, công, đình bạn
+giá: trị, cả, bán, thành, rẻ, vé
+giả: mạo, định, sử, thiết, vờ
+giai: đoạn, điệu
+giải: quyết, pháp, thích, trí, thưởng, phóng, đáp, trình
+giảm: giá, bớt, thiểu, cân, đau
+gian: hàng, lận, nan
+giành: được, chiến thắng
+giao: hàng, diện, tiếp, dịch, thông, lưu, việc
+giáo: viên, dục, trình, sư
+giặt: giũ, đồ
+giấy: tờ, phép, chứng nhận, khai sinh
+giống: nhau, như, hệt
+giờ: làm việc, này, giấc, hành chính
+giới: thiệu, hạn, tính, trẻ
+giúp: đỡ, em, mình, bạn, ích
+giữ: gìn, lại, nguyên, liên lạc, chỗ
+giữa: hai, các, chừng
+gói: cước, dịch vụ, hàng, gọn
+gọi: điện, là, lại, video, món
+góp: ý, phần, vốn
+gồm: có, các
+gửi: anh, em, lại, email, tin nhắn, cho, hàng, tiền
+hạ: tầng, tầng kỹ thuật, giá, cánh
+hai: bên, người, ngày, tháng
+hài: lòng, hước, hòa
+hải: quan, sản, đảo
+ham: muốn, học
+hàng: hóa, ngày, tháng, năm, tồn kho, không, đầu
+hạng: mục, nhất, sang
+hành: động, chính, trình, khách, lý, vi, nghề
+hạnh: phúc, kiểm
+hãy: để, cho, liên hệ, thử
+hằng: ngày, năm
+hấp: dẫn, thụ
+hầu: hết, như
+hậu: quả, cần, mãi
+hẹn: gặp lại, hò, giờ
+hết: hạn, hàng, giờ, rồi, sức
+hệ: thống, điều hành, quả, số, sinh thái
+hiểm: họa, nguy
+hiện: tại, nay, đại, trạng, hữu, tượng
+hiệu: quả, suất, lực, chỉnh, trưởng, ứng
+hiểu: rõ, biết, lầm, rồi, được
+hình: ảnh, thức, thành, dung, như
+ho: khan
+hòa: bình, nhập, giải, đồng
+hoa: quả, hồng, văn
+hóa: đơn, chất, học, giá
+hoàn: thành, thiện, tất, toàn, tiền, cảnh, lại
+hoãn: lại
+hoạt: động, hình, chất
+học: tập, sinh, phí, hỏi, viên, kỳ, bổng, online
+hỏi: thăm, đáp, ý kiến
+họp: mặt, hội đồng, nhóm, báo
+hồ: sơ, chí minh, tây
+hỗ: trợ, trợ kỹ thuật
+hộ: chiếu, khẩu, gia đình, kinh doanh
+hôm: nay, qua, sau, trước, kia
+hội: nghị, đồng, thảo, thoại, viên, chợ
+hồi: phục, âm, đáp
+hơn: nữa, là, thế
+hợp: đồng, tác, lý, lệ, pháp, nhất, tác xã
+hợp đồng: lao động, thuê nhà, mua bán
+hủy: bỏ, đơn hàng, đăng ký, hợp đồng
+huy: động, hoàng
+hư: hỏng
+hứa: hẹn
+hướng: dẫn, đến, tới, đi
+hướng dẫn: sử dụng, chi tiết, cài đặt
+hữu: ích, hạn, nghị
+in: ấn, ra, màu
+ít: nhất, khi, hơn, nhiều
+kể: từ, cả, chuyện, ra
+kê: khai, đơn
+kế: hoạch, toán, tiếp, thừa
+kế hoạch: tuần, tháng, chi tiết, công việc
+kém: hơn, chất lượng
+kèm: theo, cặp
+kéo: dài, theo, xuống
+kết: quả, nối, thúc, hợp, luận, hôn, bạn
+khá: là, tốt, nhiều, ổn
+khả: năng, thi, dụng
+khác: nhau, biệt, hàng
+khách: hàng, sạn, quan, mời, du lịch
+khai: thác, báo, trương, giảng
+khám: phá, bệnh, sức khỏe
+khẳng: định
+khắc: phục, nghiệt
+khẩn: cấp, trương
+khi: nào, đó, cần, có, gặp
+khiến: cho
+khiếu: nại, kiện
+khó: khăn, chịu, hiểu, tính
+khoa: học, học kỹ thuật, nhi
+khóa: học, màn hình, tài khoản
+khoản: tiền, vay, phí, chi
+khoảng: cách, thời gian, trống
+khỏe: mạnh, không
+khỏi: bệnh, cần
+khó khăn: trong, tài chính
+không: thể, có, biết, được, cần, phải, gian, khí, sao, chỉ, còn, nên
+khởi: động, nghiệp, hành, đầu
+khu: vực, công nghiệp, đô thị, phố
+khuyến: mãi, khích, cáo, nghị
+khuya: rồi
+khủng: hoảng, bố, khiếp
+kiểm: tra, soát, thử, định, duyệt, kê
+kiến: thức, trúc, nghị, trúc sư
+kiên: nhẫn, trì, quyết, định
+kiếm: tiền, được, sống
+kiểu: dáng, chữ, như
+kinh: doanh, nghiệm, tế, phí, khủng
+kính: gửi, mời, mong, trọng, thưa, mắt
+kính gửi: anh, chị, quý khách, ban giám đốc
+ký: kết, tên, hợp đồng, hiệu, túc xá
+kỳ: vọng, nghỉ, thi, hạn, lạ
+kỷ: niệm, luật, lục, nguyên
+kỹ: thuật, năng, sư, càng, lưỡng
+là: gì, do, một, vì, sao, người, của
+làm: việc, sao, gì, ơn, quen, rõ, mới, thêm, thế nào
+lại: còn, càng, sau, nữa
+lãi: suất, lỗ
+lái: xe, buôn
+lan: tỏa, truyền
+lãnh: đạo, thổ, sự
+lao: động, đao
+lắng: nghe, đọng
+lắp: đặt, ráp
+lâu: dài, rồi, ngày, nay, lắm
+lấy: lại, ý kiến, hàng, mẫu
+lập: trình, tức, kế hoạch, luận, trường
+lần: đầu, sau, trước, này, lượt
+lẫn: nhau, lộn
+lễ: hội, tân, cưới, phép
+lên: kế hoạch, lịch, tiếng, xuống, mạng
+lịch: sử, trình, làm việc, họp, hẹn, sự
+liên: hệ, quan, kết, tục, lạc, minh, hoan
+liệt: kê, sĩ
+liệu: có, pháp, trình
+linh: hoạt, kiện, hồn
+lo: lắng, ngại, cho
+loại: bỏ, trừ, hình, này, sản phẩm
+lòng: tin, tốt, vòng
+lỗi: thời, chính tả, hệ thống, kỹ thuật, này
+lời: khuyên, mời, cảm ơn, nói, bài hát
+lợi: nhuận, ích, thế, dụng
+lớn: nhất, hơn, lên, mạnh
+luật: sư, pháp, lao động
+lúc: nào, đó, này, đầu
+luôn: luôn, là, có
+luyện: tập, thi
+lưu: ý, trữ, lại, thông, trú
+lựa: chọn
+lực: lượng, sĩ
+lượng: khách, hàng, nước
+lương: tháng, thưởng, thực, tâm
+lượt: xem, thích, truy cập
+lý: do, thuyết, lịch, luận, tưởng
+mã: nguồn, số, giảm giá, vạch, hóa, xác nhận
+mạng: xã hội, lưới, internet
+màn: hình, chiếu
+mang: lại, theo, tính, về
+mạnh: mẽ, khỏe, dạn
+màu: sắc, xanh, đỏ, trắng, đen
+may: mắn, mặc
+máy: tính, bay, móc, in, ảnh, giặt, lạnh, chủ
+mặc: dù, định, kệ, cả
+mắc: phải, kẹt, bệnh
+mặt: bằng, hàng, khác, trời, tiền
+mất: thời gian, mát, kết nối, điện
+mật: khẩu, độ, mã, thiết
+mấy: giờ, hôm nay, người, ngày
+mẹ: ơi, và bé
+mệt: mỏi, quá, lắm
+miễn: phí, là, trừ, nhiệm
+minh: bạch, họa, chứng
+mình: đang, sẽ, đã, có, cần, muốn, là
+mong: muốn, rằng, chờ, anh chị
+mọi: người, thứ, lúc, nơi, việc
+món: ăn, quà, hàng
+môi: trường, giới, trường làm việc
+mối: quan hệ, liên hệ
+mỗi: ngày, người, khi, lần, tháng
+một: số, chút, lần, ngày, cách, trong những, người
+mới: nhất, đây, được, mẻ, là
+mời: bạn, anh, tham gia, họp
+mở: rộng, cửa, đầu, khóa, ra, tài khoản
+mua: hàng, bán, sắm, nhà, vé
+mục: tiêu, đích, lục
+mùa: hè, đông, xuân, thu
+muốn: biết, làm, hỏi, mua, nói
+mức: độ, lương, giá, sống
+mưa: gió, to
+nào: đó, cũng, khác
+nay: em, đã
+năm: nay, ngoái, sau, trước, mới, học
+nắm: bắt, rõ, giữ, vững
+năng: lượng, lực, suất, động
+nặng: nề, nhọc
+nâng: cao, cấp, đỡ
+nên: làm, là, chọn, không, kinh tế
+nền: tảng, kinh tế, móng
+nếu: có, không, như, bạn, cần, được
+ngại: ngùng, gì
+ngay: lập tức, bây giờ, cả, khi, từ đầu
+ngành: nghề, công nghiệp, học
+ngày: mai, nay, hôm nay, hôm qua, càng, tháng, nghỉ, sinh
+ngắn: gọn, hạn, nhất
+ngăn: chặn, cản, nắp
+ngân: hàng, sách
+nghe: nói, nhạc, điện thoại, máy
+nghề: nghiệp, tự do
+nghỉ: ngơi, phép, việc, lễ, trưa, hè
+nghĩ: rằng, đến, ra
+nghĩa: là, vụ
+nghiên: cứu, cứu khoa học
+nghiêm: túc, trọng, cấm
+nghiệp: vụ, dư
+ngoài: ra, trời, giờ
+ngoại: ngữ, trừ, hình, tệ
+ngôn: ngữ, từ
+ngôi: nhà, sao
+ngủ: ngon, dậy, trưa
+nguồn: gốc, lực, vốn, tin, nhân lực
+nguy: hiểm, cơ
+nguyên: nhân, tắc, liệu, tắc làm việc, bản
+nguyện: vọng
+người: dùng, ta, khác, thân, yêu, quản lý, bán, lao động, Việt
+nhà: hàng, cửa, nước, trường, cung cấp, đầu tư, ở
+nhạc: sĩ, cụ, trẻ
+nhanh: chóng, nhất, hơn, gọn
+nhân: viên, sự, vật, dân, dịp, lực
+nhận: được, xét, thức, ra, hàng, định, thông báo
+nhập: khẩu, liệu, học, viện, mật khẩu
+nhất: định, là, trí, quán
+nhật: ký, bản, báo
+nhẹ: nhàng, hơn
+nhiệm: vụ, kỳ
+nhiệt: tình, độ, đới
+nhiều: người, hơn, khi, lần, năm, việc
+nhìn: chung, lại, thấy, nhận
+nhỏ: gọn, nhất, hơn, bé
+nhóm: chat, làm việc, trưởng, người
+nhớ: lại, là, rằng, nhé
+nhờ: anh, có, vào, giúp
+như: vậy, thế nào, sau, là, trên, cũ
+nhưng: mà, không, vẫn, cũng
+những: người, gì, ngày, điều, vấn đề
+nhược: điểm
+nói: chuyện, chung, rằng, về, thật, riêng
+nội: dung, bộ, thất, trợ, quy
+nội dung: chính, chuyển khoản, cuộc họp, bài viết
+nổi: tiếng, bật, giận
+nỗ: lực
+nơi: làm việc, đây, ở
+nông: nghiệp, thôn, sản
+nộp: hồ sơ, tiền, thuế, bài
+nước: ngoài, uống, ngọt, mắm
+nữa: không, là, nhé
+ô: tô, nhiễm, nhập
+ổn: định, không, thỏa
+ông: bà, ấy, chủ
+ở: đây, đâu, nhà, trên, trong, lại
+phải: không, làm, có, chăng
+phạm: vi, tội, pháp, lỗi
+phản: hồi, ánh, đối, ứng, biện
+pháp: luật, lý, nhân
+phát: triển, hiện, hành, sinh, biểu, âm, sóng, huy
+phân: tích, công, loại, biệt, phối, quyền, chia, khúc
+phần: mềm, cứng, trăm, lớn, thưởng, nào
+phẩm: chất, giá
+phê: duyệt, bình, phán
+phí: dịch vụ, vận chuyển, giao dịch
+phía: trước, sau, trên, dưới, bên
+phiên: bản, dịch, họp, làm việc, tòa
+phiền: phức, anh, em
+phim: ảnh, truyền hình, hoạt hình
+phòng: ngừa, khám, họp, ngủ, tránh, kế toán, nhân sự
+phong: cách, phú, trào, tục
+phó: giám đốc, phòng, thác
+phổ: biến, thông, cập
+phối: hợp, cảnh
+phỏng: vấn, đoán
+phù: hợp, dâu
+phụ: thuộc, huynh, nữ, kiện, trách, lục
+phục: vụ, hồi, trang
+phức: tạp
+phương: pháp, án, tiện, hướng, thức
+qua: đó, lại, điện thoại, mạng
+quá: trình, nhiều, khứ, hạn, tải, lâu
+quà: tặng, sinh nhật
+quan: trọng, hệ, tâm, điểm, sát, chức
+quán: cà phê, ăn, nước
+quản: lý, trị, lý dự án
+quảng: cáo, bá, trường, ninh
+quên: mật khẩu, mất, rằng
+quốc: gia, tế, hội, phòng
+quy: định, trình, mô, tắc, hoạch, cách
+quý: khách, vị, này, giá, trước
+quyền: lợi, truy cập, hạn, riêng tư
+quyết: định, tâm, toán, liệt
+ra: đời, mắt, ngoài, quyết định, trường
+rà: soát
+rảnh: không, rỗi
+rất: nhiều, tốt, vui, tiếc, quan trọng, mong
+riêng: tư, biệt, lẻ
+rõ: ràng, hơn, nét
+rồi: ạ, nhé, sẽ
+rủi: ro
+rút: gọn, tiền, kinh nghiệm, ra
+sai: sót, lầm, lệch, chính tả
+san: sẻ
+sản: phẩm, xuất, lượng, phẩm mới
+sang: trọng, tên, năm
+sáng: tạo, nay, mai, sớm, kiến, suốt
+sao: lưu, chép, vậy, cũng được, không
+sau: đó, khi, này, đây, cùng
+say: mê, xe
+sắp: xếp, tới, xong
+sẵn: sàng, có, lòng
+sâu: sắc, rộng
+sẽ: có, được, là, gửi, liên hệ, làm
+siêu: thị, âm, nhân
+sinh: viên, nhật, hoạt, sống, thái, học
+so: sánh, với, sánh giá
+soạn: thảo, bài
+song: song, phương
+số: lượng, điện thoại, tài khoản, tiền, liệu, nhà, dư, đông
+sống: chung, động, sót
+sở: thích, hữu, giao dịch
+suốt: ngày, thời gian
+suy: nghĩ, luận, giảm, thoái
+sử: dụng, học
+sự: kiện, cố, thật, nghiệp, việc, phát triển, khác biệt
+sửa: chữa, đổi, lỗi, lại
+sức: khỏe, mạnh, ép, lực
+tác: giả, động, phẩm, dụng, vụ, phong
+tách: rời, biệt
+tái: chế, sử dụng, cấu trúc, tạo
+tài: khoản, chính, liệu, sản, năng, xế
+tài khoản: ngân hàng, của bạn, cá nhân
+tải: xuống, lên, về, trọng
+tại: sao, đây, nhà, chỗ, vì
+tạm: thời, dừng, biệt, ứng, nghỉ
+tán: thành, gẫu
+tạo: ra, điều kiện, tài khoản, mới, nên
+tay: nghề, chân
+tăng: trưởng, cường, ca, giá, lương, tốc
+tắt: máy, nguồn, thông báo
+tâm: lý, sự, huyết, trạng, trí
+tầm: nhìn, quan trọng, trung
+tập: trung, hợp, luyện, đoàn, thể dục, tin
+tất: cả, nhiên, bật, niên
+tên: đăng nhập, miền, tệp, gọi, đầy đủ
+tệp: tin, đính kèm
+tham: gia, khảo, vọng, quan, dự
+thảm: họa, khốc
+thanh: toán, niên, lý, tra, công cụ
+thành: công, viên, phố, lập, tích, phần, phẩm
+tháng: này, sau, trước, tới, vừa rồi
+thảo: luận, dược
+thao: tác, tác lại
+thay: đổi, thế, vì, mặt
+thắc: mắc
+thăm: dò, hỏi, quan
+thẳng: thắn, đứng
+thất: bại, nghiệp, vọng, lạc
+thật: sự, ra, là, tuyệt
+thấy: rằng, vậy, không, sao
+thẩm: định, quyền, mỹ
+thân: thiện, thiết, nhân, mến, thể
+thầy: cô, giáo, thuốc
+thẻ: tín dụng, ngân hàng, căn cước, nhớ
+thế: giới, nào, hệ, mạnh, thì, chấp
+theo: dõi, đó, quy định, yêu cầu, em, kế hoạch
+thêm: vào, thông tin, nữa, mới
+thể: hiện, thao, loại, dục, chất
+thi: công, đấu, hành, cử
+thì: sao, phải, có, thôi
+thị: trường, trấn, xã, giác
+thích: hợp, nghi, thú, đáng
+thiên: nhiên, tai, vị
+thiết: kế, bị, lập, thực, yếu
+thiếu: sót, hụt, thốn, nhi
+thỉnh: thoảng, giảng
+thỏa: thuận, mãn, hiệp
+thói: quen, xấu
+thông: tin, báo, minh, qua, thường, số, cảm, dụng
+thông tin: chi tiết, liên hệ, cá nhân, sản phẩm
+thống: nhất, kê, đốc
+thời: gian, tiết, điểm, hạn, trang, sự, kỳ
+thu: nhập, hút, hoạch, hồi, thập, phí, chi
+thủ: tục, tướng, công, đô, thuật
+thú: vị, cưng, nhận
+thuận: lợi, tiện
+thuật: toán, ngữ
+thuê: nhà, xe, nhân viên, ngoài
+thuế: thu nhập, giá trị gia tăng, suất
+thuộc: tính, về, lòng
+thuyết: trình, phục, minh
+thử: nghiệm, thách, lại, xem
+thư: viện, mục, ký, giãn, mời, điện tử
+thứ: hai, ba, tư, năm, sáu, bảy, tự
+thừa: nhận, kế, thiếu
+thực: hiện, tế, sự, phẩm, đơn, trạng, hành, tập
+thương: hiệu, mại, lượng, mại điện tử, tích
+thường: xuyên, gặp, là, trực, niên
+thưởng: thức, tết
+tích: cực, hợp, lũy
+tiếc: là, quá, nuối
+tiêm: phòng, chủng
+tiềm: năng, ẩn
+tiền: mặt, lương, điện, nước, tệ, đề
+tiến: độ, hành, bộ, trình, sĩ
+tiện: lợi, ích, thể, nghi
+tiếng: Việt, Anh, ồn, nói, Nhật, Trung
+tiếp: tục, theo, cận, nhận, xúc, thị, khách
+tiết: kiệm, lộ, kiệm thời gian, học
+tiêu: chuẩn, dùng, chí, đề, thụ, cực, hủy
+tiểu: học, thuyết, sử, đường
+tìm: kiếm, hiểu, thấy, việc, ra
+tin: tưởng, nhắn, tức, học, rằng, dùng
+tín: dụng, hiệu, nhiệm
+tinh: thần, tế, gọn, hoa
+tình: trạng, hình, yêu, cảm, huống, nguyện
+tính: năng, toán, chất, cách, cả, từ, tiền
+tỉnh: thành, táo
+tò: mò
+tóm: tắt, lại, gọn
+toàn: bộ, cầu, quốc, diện, thể
+tổ: chức, trưởng, hợp, quốc
+tốc: độ, hành
+tôi: là, sẽ, muốn, nghĩ, cần, có, không, đang, đã
+tối: đa, thiểu, ưu, nay, mai, qua
+tồn: tại, kho, đọng
+tổng: hợp, cộng, quan, kết, giám đốc, số, thể
+tốt: nhất, nghiệp, hơn, đẹp, bụng
+tờ: khai, giấy, rơi
+trả: lời, lại, tiền, góp, hàng, lương
+trách: nhiệm, móc
+trái: cây, tim, phép, ngược, phiếu
+trải: nghiệm, qua, dài
+tranh: chấp, luận, thủ, cử
+tránh: xa, khỏi, trường hợp
+trao: đổi, tặng, quyền
+trang: web, bị, trí, chủ, phục, thiết bị
+trạng: thái, từ
+trân: trọng, trọng cảm ơn, quý
+trật: tự
+trễ: hạn, giờ, hẹn
+trên: cơ sở, đường, mạng, thực tế, toàn quốc
+triển: khai, vọng, lãm
+triệu: đồng, chứng, tập
+trình: bày, độ, duyệt, tự, chiếu
+trò: chơi, chuyện
+trong: khi, đó, thời gian, vòng, trường hợp, ngày, tuần
+trọng: tâm, lượng, điểm
+trở: lại, thành, nên, ngại, về
+trợ: lý, giúp, cấp, giá
+trung: tâm, bình, thực, thành, gian, quốc
+trúng: thưởng, tuyển, số
+truy: cập, vấn, cứu, xuất
+truyền: thông, thống, hình, đạt, tải
+trừ: khi, tiền
+trực: tiếp, tuyến, quan, thuộc, ban
+trước: khi, đó, mắt, đây, hết, tiên
+trường: hợp, học, đại học, dữ liệu
+trưởng: phòng, thành, nhóm, ban
+tuân: thủ, theo
+tuần: này, sau, trước, tới, hoàn
+tuyển: dụng, sinh, chọn, thủ
+tuyên: bố, truyền, dương
+tuyến: đường, tính
+tuyệt: vời, đối, vọng
+tuổi: thọ, trẻ, tác
+tùy: chỉnh, chọn, theo, ý
+từ: chối, khóa, đó, điển, vựng, trước, ngày, thiện
+tư: vấn, duy, nhân, liệu, cách, thế
+tự: động, do, nhiên, tin, học, chủ, tạo
+tức: là, giận, thì
+từng: bước, người, ngày, làm
+tương: tự, lai, đương, tác, ứng, đối
+tượng: trưng, đài
+tưởng: tượng, chừng, nhớ
+ủng: hộ
+uy: tín, quyền
+ước: tính, mơ, lượng, muốn
+ưu: tiên, đãi, điểm, việt
+ứng: dụng, viên, xử, phó, tuyển
+và: các, những, có, được
+văn: bản, phòng, hóa, học, minh, bằng
+vay: vốn, tiền, mượn
+vai: trò, diễn
+vàng: miếng, son
+vào: lúc, ngày, cuối tuần, khoảng, trong
+vắng: mặt, vẻ
+vâng: ạ, em, anh, dạ
+vấn: đề, đáp
+vẫn: còn, chưa, đang, là, có thể
+vận: chuyển, hành, động, dụng, tải
+vật: liệu, chất, dụng, lý, nuôi
+vậy: thì, nên, là, nhé, à
+vé: máy bay, xe, số
+về: nhà, việc, sau, quê, hưu, phía
+vì: vậy, thế, sao, là, lý do
+ví: dụ, tiền, điện tử
+vị: trí, khách, giác
+việc: làm, này, gì, sử dụng, nhà
+viên: chức, thuốc
+viết: bài, lại, tắt, thư, code
+Việt: Nam, kiều
+vỏ: bọc, ngoài
+vô: cùng, tình, ích, địch
+với: nhau, các, mục đích, tư cách, em
+vốn: đầu tư, có, điều lệ, lưu động
+vòng: quanh, đời, tay
+vui: vẻ, lòng, chơi, mừng
+vui lòng: liên hệ, kiểm tra, thử lại, xác nhận
+vũ: trụ, khí
+vụ: việc, án, mùa
+vừa: qua, rồi, phải, đủ, mới
+vững: chắc, bền, vàng
+vượt: qua, quá, trội
+xa: xôi, lạ
+xã: hội, viên, giao
+xác: nhận, định, minh, thực, suất
+xảy: ra
+xây: dựng, nhà
+xe: máy, hơi, đạp, buýt, tải
+xem: xét, lại, phim, thêm, trước, qua
+xếp: hạng, hàng, loại
+xin: chào, lỗi, phép, cảm ơn, nghỉ, hỏi, việc
+xinh: đẹp, xắn
+xóa: bỏ, tài khoản, đói giảm nghèo
+xoay: quanh, vòng
+xu: hướng, thế
+xuất: hiện, khẩu, phát, bản, sắc, hóa đơn
+xung: đột, quanh
+xuống: cấp, dòng, dưới
+xử: lý, phạt, lý dữ liệu
+xứng: đáng
+ý: kiến, nghĩa, tưởng, thức, định, chí
+y: tế, tá, học
+yêu: cầu, thương, thích, quý
+yếu: tố, kém, điểm
+yên: tâm, tĩnh, bình

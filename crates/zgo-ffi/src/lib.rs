@@ -1,5 +1,9 @@
 //! C ABI bridge exposing `zgo-core` typing sessions, habits, OTA verification, and charset conversion.
 
+mod host;
+
+pub use host::*;
+
 use std::collections::HashMap;
 use std::ffi::{CStr, CString, c_char};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -13,7 +17,7 @@ use zgo_core::{
 };
 use zgo_search::{SearchConfig, SearchEngine, SearchRequest};
 use zgo_translate::{
-    ApiKeyLookup, HttpResponse, LANGUAGES, PreparedCandidate, TranslateConfig, TranslateEngine,
+    ApiKeyLookup, HttpResponse, LANGUAGES, PreparedPlan, TranslateConfig, TranslateEngine,
     TranslateProviderKind, TranslationRequest,
 };
 
@@ -47,15 +51,6 @@ impl ApiKeyLookup for MapKeyLookup {
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
     }
-}
-
-#[derive(serde::Deserialize)]
-struct CommitMeta {
-    original_text: String,
-    cleaned_text: String,
-    source_lang: String,
-    target_lang: String,
-    origin: String,
 }
 
 /// Converts a C string pointer into an optional `&str`.
@@ -908,12 +903,6 @@ pub unsafe extern "C" fn zgo_translator_apply_config(
         cfg.sanitize();
         // SAFETY: Checked non-null; caller guarantees unique access.
         let handle = unsafe { &mut *translator };
-        if handle.config.glossary != cfg.glossary
-            || handle.config.error_fixes != cfg.error_fixes
-            || handle.config.tone != cfg.tone
-        {
-            handle.engine.clear_cache();
-        }
         handle.config = cfg;
         true
     }))
@@ -962,61 +951,55 @@ pub unsafe extern "C" fn zgo_translator_prepare_json(
     .unwrap_or(ptr::null_mut())
 }
 
-/// Commits an HTTP response for one prepared candidate and returns a JSON `TranslationOutput`.
+/// Commits the HTTP responses of one prepared candidate and returns a JSON `TranslationOutput`.
+///
+/// `plan_json` is the document returned by [`zgo_translator_prepare_json`]; `responses_json` is an
+/// array of `{"status": 200, "body": "..."}`, one per entry of the candidate's `requests`.
 ///
 /// # Safety
 /// `translator` must be null or uniquely accessed. String pointers must be null or valid
 /// NUL-terminated C strings.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn zgo_translator_commit_response_json(
+pub unsafe extern "C" fn zgo_translator_commit_json(
     translator: *mut ZgoTranslator,
-    meta_json: *const c_char,
-    candidate_json: *const c_char,
-    status_code: u16,
-    response_body: *const c_char,
+    plan_json: *const c_char,
+    candidate_index: u32,
+    responses_json: *const c_char,
     latency_ms: u32,
 ) -> *mut c_char {
     catch_unwind(AssertUnwindSafe(|| {
-        if translator.is_null()
-            || meta_json.is_null()
-            || candidate_json.is_null()
-            || response_body.is_null()
-        {
+        if translator.is_null() || plan_json.is_null() || responses_json.is_null() {
             return ptr::null_mut();
         }
         // SAFETY: Checked non-null; caller guarantees valid NUL-terminated C strings.
-        let (Ok(Some(meta_s)), Ok(Some(cand_s)), Ok(Some(body_s))) = (
-            unsafe { cstr_to_opt_str(meta_json) },
-            unsafe { cstr_to_opt_str(candidate_json) },
-            unsafe { cstr_to_opt_str(response_body) },
-        ) else {
+        let (Ok(Some(plan_s)), Ok(Some(responses_s))) =
+            (unsafe { (cstr_to_opt_str(plan_json), cstr_to_opt_str(responses_json)) })
+        else {
             return ptr::null_mut();
         };
-        let (Ok(meta), Ok(candidate)) = (
-            serde_json::from_str::<CommitMeta>(meta_s),
-            serde_json::from_str::<PreparedCandidate>(cand_s),
-        ) else {
+        let Ok(PreparedPlan::Requests { meta, candidates }) = serde_json::from_str(plan_s) else {
             return ptr::null_mut();
         };
-        let response = HttpResponse {
-            status: status_code,
-            body: body_s.to_string(),
+        let Ok(responses) = serde_json::from_str::<Vec<HttpResponse>>(responses_s) else {
+            return ptr::null_mut();
+        };
+        let Some(candidate) = candidates.get(candidate_index as usize) else {
+            return ptr::null_mut();
         };
         // SAFETY: Checked non-null; caller guarantees unique access.
         let handle = unsafe { &mut *translator };
-        match handle.engine.commit_response(
+        match handle.engine.commit_responses(
             &handle.config,
-            &meta.original_text,
-            &meta.cleaned_text,
-            &meta.source_lang,
-            &meta.target_lang,
-            &meta.origin,
-            &candidate,
-            &response,
+            &meta,
+            candidate,
+            &responses,
             latency_ms,
         ) {
             Ok(out) => json_to_c_string(&out),
-            Err(_) => ptr::null_mut(),
+            Err(_) => {
+                handle.engine.note_failure(&candidate.provider_id);
+                ptr::null_mut()
+            }
         }
     }))
     .unwrap_or(ptr::null_mut())
@@ -1625,26 +1608,31 @@ mod tests {
             let plan: serde_json::Value = serde_json::from_str(&plan_json).unwrap();
             assert_eq!(plan.get("kind").and_then(|v| v.as_str()), Some("requests"));
 
-            let cand_c =
-                CString::new(serde_json::to_string(&plan["candidates"][0]).unwrap()).unwrap();
-            let meta_c = CString::new(
-                serde_json::json!({
-                    "original_text": "Hello",
-                    "cleaned_text": "Hello",
-                    "source_lang": "auto",
-                    "target_lang": "vi",
-                    "origin": "manual"
-                })
+            let plan_c = CString::new(plan_json).unwrap();
+            let replies_c = CString::new(
+                serde_json::json!([
+                    { "status": 200, "body": r#"[[["Xin chào","Hello"]],null,"en"]"# }
+                ])
                 .to_string(),
             )
             .unwrap();
-            let body_c = CString::new(r#"[[["Xin chào","Hello"]],null,"en"]"#).unwrap();
-            let out_json = take_c_string(zgo_translator_commit_response_json(
+            let no_replies = CString::new("[]").unwrap();
+            for (plan, index, replies) in [
+                (&plan_c, 999, &replies_c),
+                (&bad_json, 0, &replies_c),
+                (&plan_c, 0, &bad_json),
+                (&plan_c, 0, &no_replies),
+            ] {
+                assert!(
+                    zgo_translator_commit_json(tr, plan.as_ptr(), index, replies.as_ptr(), 1)
+                        .is_null()
+                );
+            }
+            let out_json = take_c_string(zgo_translator_commit_json(
                 tr,
-                meta_c.as_ptr(),
-                cand_c.as_ptr(),
-                200,
-                body_c.as_ptr(),
+                plan_c.as_ptr(),
+                0,
+                replies_c.as_ptr(),
                 12,
             ));
             let out: serde_json::Value = serde_json::from_str(&out_json).unwrap();

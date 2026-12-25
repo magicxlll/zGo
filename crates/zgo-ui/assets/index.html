@@ -2428,10 +2428,22 @@
             <div class="row">
               <div class="row-text">
                 <div class="row-label">Gợi ý trực tiếp <span class="section-meta">Ghost Inline</span></div>
-                <div class="row-desc">Hiện phần hoàn tất mờ ngay tại con trỏ và nhấn <kbd>Tab</kbd> để chèn nhanh.</div>
+                <div class="row-desc">Hiện phần hoàn tất mờ ngay tại con trỏ và nhấn <kbd>Tab</kbd> để chèn cả cụm, hoặc <kbd>Ctrl</kbd> + <kbd>&rarr;</kbd> (macOS: <kbd>Option</kbd> + <kbd>&rarr;</kbd>) để chèn từng từ.</div>
               </div>
               <div class="row-control">
                 <button type="button" class="switch" role="switch" id="sw-ghost" aria-checked="true" aria-label="Gợi ý trực tiếp Ghost Inline">
+                  <span class="switch-thumb"></span>
+                </button>
+              </div>
+            </div>
+
+            <div class="row">
+              <div class="row-text">
+                <div class="row-label">Gợi ý trong cửa sổ dòng lệnh</div>
+                <div class="row-desc">Mặc định tắt để <kbd>Tab</kbd> luôn dành cho dòng lệnh hoàn thành lệnh.</div>
+              </div>
+              <div class="row-control">
+                <button type="button" class="switch" role="switch" id="sw-ghost-terminal" aria-checked="false" aria-label="Gợi ý trong cửa sổ dòng lệnh">
                   <span class="switch-thumb"></span>
                 </button>
               </div>
@@ -2444,6 +2456,30 @@
               </div>
               <div class="row-control">
                 <button type="button" class="switch" role="switch" id="sw-auto-learn" aria-checked="true" aria-label="Tự học từ theo thói quen">
+                  <span class="switch-thumb"></span>
+                </button>
+              </div>
+            </div>
+
+            <div class="row">
+              <div class="row-text">
+                <div class="row-label">Chế độ riêng tư</div>
+                <div class="row-desc">Tạm ngừng gợi ý và tự học ở mọi ứng dụng cho tới khi tắt. Ô mật khẩu và trang ngân hàng luôn được bỏ qua, không cần bật mục này.</div>
+              </div>
+              <div class="row-control">
+                <button type="button" class="switch" role="switch" id="sw-private-mode" aria-checked="false" aria-label="Chế độ riêng tư">
+                  <span class="switch-thumb"></span>
+                </button>
+              </div>
+            </div>
+
+            <div class="row">
+              <div class="row-text">
+                <div class="row-label">Gõ không dấu trên trang ngân hàng</div>
+                <div class="row-desc">Bỏ dấu khi gõ trên trang ngân hàng, vì nhiều nơi không nhận nội dung chuyển khoản có dấu.</div>
+              </div>
+              <div class="row-control">
+                <button type="button" class="switch" role="switch" id="sw-banking-strip" aria-checked="false" aria-label="Gõ không dấu trên trang ngân hàng">
                   <span class="switch-thumb"></span>
                 </button>
               </div>
@@ -2629,7 +2665,7 @@
             <span class="section-meta" id="vn-override-count">0 từ</span>
           </div>
           <div class="card card-pad">
-            <p class="row-desc" style="margin:0 0 10px;">Khi bạn gõ nhanh bị đổi sang tiếng Anh (vd: <code>her</code>) rồi nhấn <kbd>Backspace</kbd> xóa chữ <code>r</code>, zGo tự chuyển thành <code>hẻ</code> và ghi nhớ vĩnh viễn tại đây.</p>
+            <p class="row-desc" style="margin:0 0 10px;">Khi từ bạn gõ bị giữ nguyên dạng tiếng Anh (vd: <code>her</code>), nhấn <kbd>Backspace</kbd> rồi gõ lại <code>r</code> để thành <code>hẻ</code>. Làm lần thứ hai, zGo sẽ ghi nhớ tại đây.</p>
             <div class="app-list scroll-area" id="vn-override-list"></div>
             <div style="display:flex; justify-content:flex-end; margin-top:10px;">
               <button type="button" class="btn btn-sm btn-danger" id="btn-clear-overrides">Xóa tất cả ghi đè</button>
@@ -2901,8 +2937,8 @@
             <div class="card-pad">
               <div class="ota-head">
                 <div class="ota-version-line">
-                  <span class="ota-ver-big" id="ota-current-ver">v0.0.6</span>
-                  <span class="section-meta" id="ota-latest-ver" hidden>→ v0.0.6</span>
+                  <span class="ota-ver-big" id="ota-current-ver">v0.0.7</span>
+                  <span class="section-meta" id="ota-latest-ver" hidden>→ v0.0.7</span>
                 </div>
                 <span class="status-chip" id="ota-chip">
                   <span class="dot"></span>
@@ -2952,7 +2988,7 @@
             </div>
             <div class="kv-row">
               <span class="kv-key">Phiên bản</span>
-              <span class="kv-val" id="diag-version">0.0.6</span>
+              <span class="kv-val" id="diag-version">0.0.7</span>
             </div>
             <div class="kv-row">
               <span class="kv-key">Bộ bắt phím</span>
@@ -3014,7 +3050,7 @@
             <h2 class="section-title">Giới thiệu</h2>
           </div>
           <div class="card card-pad about-line">
-            <p style="margin:0 0 6px;"><strong id="about-ver">zGo v0.0.6</strong> — Bộ gõ tiếng Việt tối giản viết bằng Rust, hoạt động ngoại tuyến, không quảng cáo, không thu thập dữ liệu.</p>
+            <p style="margin:0 0 6px;"><strong id="about-ver">zGo v0.0.7</strong> — Bộ gõ tiếng Việt tối giản viết bằng Rust, hoạt động ngoại tuyến, không quảng cáo, không thu thập dữ liệu.</p>
             <p style="margin:0;">Phát hành theo giấy phép <strong>GPL-3.0-or-later</strong>.</p>
           </div>
         </div>
@@ -3273,14 +3309,14 @@
 
     <!-- Bottom-right update icon & version info -->
     <div class="ota-corner-fab" aria-label="Cập nhật và phiên bản">
-      <button type="button" class="ota-corner-btn" id="btn-check-update" aria-label="Kiểm tra cập nhật" title="Kiểm tra cập nhật (v0.0.6)">
+      <button type="button" class="ota-corner-btn" id="btn-check-update" aria-label="Kiểm tra cập nhật" title="Kiểm tra cập nhật (v0.0.7)">
         <svg class="icon ota-corner-svg" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
           <path d="M21 3v6h-6"/>
         </svg>
         <span class="ota-corner-dot" id="corner-ota-dot" hidden aria-hidden="true"></span>
       </button>
-      <span class="ota-corner-ver" id="corner-ota-ver">v0.0.6</span>
+      <span class="ota-corner-ver" id="corner-ota-ver">v0.0.7</span>
     </div>
   </div>
 
@@ -3383,6 +3419,9 @@
         ],
         terminal_pace_ms: 4,
         ghost_enabled: true,
+        ghost_in_terminal: false,
+        private_mode: false,
+        banking_strip_accents: false,
         auto_learn_enabled: true,
         smart_enter_enabled: true,
         accel_backspace_enabled: true,
@@ -3397,7 +3436,7 @@
         cad_apps: ["acad.exe", "acadlt.exe", "bricscad.exe", "zwcad.exe", "gstarcad.exe"],
         ota: {
           state: "idle",
-          current_version: "0.0.6",
+          current_version: "0.0.7",
           latest_version: "",
           update_available: false,
           message: "",
@@ -3437,7 +3476,7 @@
         shift_left_apps: ["chrome", "msedge", "brave", "firefox", "coccoc"],
         status: {
           engine: "zGo Core",
-          version: "0.0.6",
+          version: "0.0.7",
           hook_active: false,
           focused_app: "",
           app_profile: "normal",
@@ -3688,11 +3727,11 @@
               state.ota = {
                 ...state.ota,
                 state: "up_to_date",
-                current_version: "0.0.6",
+                current_version: "0.0.7",
                 latest_version: "",
                 update_available: false,
                 progress_percent: 0,
-                message: "Chế độ xem trước: bạn đang ở phiên bản v0.0.6."
+                message: "Chế độ xem trước: bạn đang ở phiên bản v0.0.7."
               };
               renderOta();
             }, 480);
@@ -4195,7 +4234,7 @@
       function renderOta() {
         const ota = state.ota || {};
         const otaState = ota.state || "idle";
-        const curVer = ota.current_version || (state.status && state.status.version) || "0.0.6";
+        const curVer = ota.current_version || (state.status && state.status.version) || "0.0.7";
 
         $("nav-ota-dot").hidden = !ota.update_available;
         const OTA_LABELS = {
@@ -4323,7 +4362,7 @@
 
       function renderDiagnostics() {
         const st = state.status || {};
-        const ver = st.version || "0.0.6";
+        const ver = st.version || "0.0.7";
         if ($("brand-ver")) $("brand-ver").textContent = `v${ver}`;
         if ($("about-ver")) $("about-ver").textContent = `zGo v${ver}`;
         if ($("corner-ota-ver") && !(state.ota && (state.ota.update_available || state.ota.state === "downloading" || state.ota.state === "verifying" || state.ota.state === "installing"))) {
@@ -4388,6 +4427,9 @@
         setSwitch($("sw-w-horn"), state.w_to_u_horn);
         setSwitch($("sw-brackets"), state.bracket_keys);
         setSwitch($("sw-ghost"), state.ghost_enabled);
+        setSwitch($("sw-ghost-terminal"), state.ghost_in_terminal);
+        setSwitch($("sw-private-mode"), state.private_mode);
+        setSwitch($("sw-banking-strip"), state.banking_strip_accents);
         setSwitch($("sw-auto-learn"), state.auto_learn_enabled);
         setSwitch($("sw-smart-enter"), state.smart_enter_enabled);
         setSwitch($("sw-accel-bs"), state.accel_backspace_enabled);
@@ -4513,7 +4555,7 @@
           const empty = document.createElement("span");
           empty.className = "cell-muted";
           empty.style.fontSize = "12px";
-          empty.textContent = "Chưa có từ ghi đè nào. Ví dụ: gõ her rồi nhấn Backspace xóa r sẽ tự thêm her → hẻ.";
+          empty.textContent = "Chưa có từ ghi đè nào. Ví dụ: gõ her, nhấn Backspace rồi gõ lại r hai lần để zGo nhớ her → hẻ.";
           listEl.appendChild(empty);
           return;
         }
@@ -4937,6 +4979,9 @@
         ["sw-w-horn", "w_to_u_horn"],
         ["sw-brackets", "bracket_keys"],
         ["sw-ghost", "ghost_enabled"],
+        ["sw-ghost-terminal", "ghost_in_terminal"],
+        ["sw-private-mode", "private_mode"],
+        ["sw-banking-strip", "banking_strip_accents"],
         ["sw-auto-learn", "auto_learn_enabled"],
         ["sw-smart-enter", "smart_enter_enabled"],
         ["sw-accel-bs", "accel_backspace_enabled"],

@@ -9,6 +9,8 @@ mod clipboard;
 #[cfg(windows)]
 mod diag;
 #[cfg(windows)]
+mod field_probe;
+#[cfg(windows)]
 mod focus;
 #[cfg(windows)]
 mod ghost_overlay;
@@ -340,6 +342,79 @@ fn acquire_single_instance(
     None
 }
 
+/// Applies learning messages at once and writes them to disk in batches, without holding the store
+/// while the disk is busy.
+#[cfg(windows)]
+fn run_habits_loop(
+    shared: std::sync::Arc<state::SharedApp>,
+    rx: std::sync::mpsc::Receiver<state::HabitMsg>,
+) {
+    use state::HabitMsg;
+    use std::{
+        sync::{atomic::Ordering, mpsc::RecvTimeoutError},
+        time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    };
+
+    const QUIET: Duration = Duration::from_secs(5);
+    const LONGEST: Duration = Duration::from_secs(10);
+
+    let mut dirty_since: Option<Instant> = None;
+    loop {
+        let first = match dirty_since {
+            None => rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
+            Some(since) => rx.recv_timeout(QUIET.min(LONGEST.saturating_sub(since.elapsed()))),
+        };
+        let mut save_now = matches!(first, Err(RecvTimeoutError::Timeout));
+        let mut quitting = matches!(first, Err(RecvTimeoutError::Disconnected));
+        let mut refresh_ui = false;
+
+        let now_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        if let Ok(mut store) = shared.habits.lock() {
+            for msg in first.into_iter().chain(rx.try_iter()) {
+                match msg {
+                    HabitMsg::LearnLine(line) => store.learn_text(&line, now_ms),
+                    HabitMsg::LearnWordPair { prev, word } => {
+                        store.learn_word_pair(prev.as_deref(), &word, now_ms);
+                    }
+                    HabitMsg::GhostOutcome {
+                        suggestion,
+                        accepted,
+                    } => {
+                        // Kept in memory only, so there is nothing to save.
+                        store.note_ghost_outcome(&suggestion, accepted);
+                        continue;
+                    }
+                    HabitMsg::Save => save_now = true,
+                    HabitMsg::Quit => {
+                        quitting = true;
+                        continue;
+                    }
+                }
+                refresh_ui = true;
+                dirty_since.get_or_insert_with(Instant::now);
+            }
+        }
+        if refresh_ui && shared.settings_open.load(Ordering::Acquire) {
+            shared.notify_state_changed();
+        }
+        if dirty_since.is_some_and(|since| save_now || quitting || since.elapsed() >= LONGEST) {
+            let snapshot = shared.habits.lock().map(|store| store.clone());
+            if let Ok(snapshot) = snapshot
+                && let Err(err) = snapshot.save()
+            {
+                diag::log(&format!("habits not saved: {err}"));
+            }
+            dirty_since = None;
+        }
+        if quitting {
+            break;
+        }
+    }
+}
+
 #[cfg(windows)]
 fn run_windows() {
     use std::{
@@ -350,7 +425,7 @@ fn run_windows() {
             mpsc,
         },
         thread,
-        time::{Duration, SystemTime, UNIX_EPOCH},
+        time::Duration,
     };
 
     use tao::event_loop::{DeviceEventFilter, EventLoopBuilder};
@@ -418,7 +493,7 @@ fn run_windows() {
     let search_engine = Arc::new(std::sync::Mutex::new(zgo_search::SearchEngine::load()));
 
     let (sender_tx, sender_rx) = mpsc::sync_channel::<SendJob>(256);
-    let (save_tx, save_rx) = mpsc::sync_channel::<AppConfig>(32);
+    let (save_tx, save_rx) = mpsc::sync_channel::<Option<AppConfig>>(32);
     let (habits_tx, habits_rx) = mpsc::sync_channel::<HabitMsg>(128);
     let pending_jobs = Arc::new(AtomicUsize::new(0));
     let clipboard_ignore_until_ms = Arc::new(std::sync::atomic::AtomicU64::new(0));
@@ -437,6 +512,7 @@ fn run_windows() {
     ));
     hook::set_shared(Arc::clone(&shared));
     focus::set_shared(Arc::clone(&shared));
+    ghost_overlay::set_shared(Arc::clone(&shared));
 
     let ghost_rx = ghost_overlay::init_channel();
     let ghost_thread = thread::Builder::new()
@@ -463,11 +539,17 @@ fn run_windows() {
         .spawn(move || translate_service::run_translate_loop(tr_shared, translate_rx))
         .ok();
 
-    let sender_pending = Arc::clone(&pending_jobs);
-    let sender_clip_ignore = Arc::clone(&clipboard_ignore_until_ms);
+    let sender_shared = Arc::clone(&shared);
     let sender_thread = thread::Builder::new()
         .name("zgo-sender".to_string())
-        .spawn(move || sender::run_sender_loop(sender_rx, sender_pending, sender_clip_ignore))
+        .spawn(move || sender::run_sender_loop(sender_shared, sender_rx))
+        .ok();
+
+    let probe_rx = field_probe::init_channel();
+    let probe_shared = Arc::clone(&shared);
+    let probe_thread = thread::Builder::new()
+        .name("zgo-field-probe".to_string())
+        .spawn(move || field_probe::run_probe_loop(probe_shared, probe_rx))
         .ok();
 
     let cad_shared = Arc::clone(&shared);
@@ -479,10 +561,14 @@ fn run_windows() {
     let saver_thread = thread::Builder::new()
         .name("zgo-config-saver".to_string())
         .spawn(move || {
-            while let Ok(mut cfg) = save_rx.recv() {
+            let mut quitting = false;
+            while !quitting && let Ok(Some(mut cfg)) = save_rx.recv() {
                 // Coalesce burst updates so rapid toggles only hit disk once.
                 while let Ok(newer) = save_rx.try_recv() {
-                    cfg = newer;
+                    match newer {
+                        Some(newer) => cfg = newer,
+                        None => quitting = true,
+                    }
                 }
                 let _ = cfg.save();
             }
@@ -492,49 +578,7 @@ fn run_windows() {
     let habits_shared = Arc::clone(&shared);
     let habits_saver_thread = thread::Builder::new()
         .name("zgo-habits-saver".to_string())
-        .spawn(move || {
-            while let Ok(first) = habits_rx.recv() {
-                let mut dirty = false;
-                let mut lines = Vec::new();
-                let mut pairs = Vec::new();
-                match first {
-                    HabitMsg::LearnLine(line) => lines.push(line),
-                    HabitMsg::LearnWordPair { prev, word } => pairs.push((prev, word)),
-                    HabitMsg::Save => dirty = true,
-                }
-                while let Ok(next) = habits_rx.try_recv() {
-                    match next {
-                        HabitMsg::LearnLine(line) => lines.push(line),
-                        HabitMsg::LearnWordPair { prev, word } => pairs.push((prev, word)),
-                        HabitMsg::Save => dirty = true,
-                    }
-                }
-                let now_ms = SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .map(|d| d.as_millis() as u64)
-                    .unwrap_or(0);
-                if let Ok(mut store) = habits_shared.habits.lock() {
-                    for line in &lines {
-                        store.learn_text(line, now_ms);
-                        dirty = true;
-                    }
-                    for (prev, word) in &pairs {
-                        store.learn_word_pair(prev.as_deref(), word, now_ms);
-                        dirty = true;
-                    }
-                    if dirty {
-                        let _ = store.save();
-                    }
-                }
-                if dirty
-                    && habits_shared
-                        .settings_open
-                        .load(std::sync::atomic::Ordering::Acquire)
-                {
-                    habits_shared.notify_state_changed();
-                }
-            }
-        })
+        .spawn(move || run_habits_loop(habits_shared, habits_rx))
         .ok();
 
     let hook_shared = Arc::clone(&shared);
@@ -579,6 +623,7 @@ fn run_windows() {
         let _ = thread::Builder::new()
             .name("zgo-search-delay".to_string())
             .spawn(move || {
+                webview::load_cached_search_index(&search_shared);
                 thread::sleep(Duration::from_secs(3));
                 if !search_shared.app_quitting.load(Ordering::Acquire) {
                     webview::spawn_search_reindex(search_shared);
@@ -597,12 +642,21 @@ fn run_windows() {
     tts::quit();
     shared.post_hook_thread(WM_THREAD_QUIT);
     shared.post_focus_thread(WM_THREAD_QUIT);
+    field_probe::quit();
+    // The hook and focus modules keep `shared` alive for the whole process, so these channels never
+    // close on their own: the workers need an explicit end, or the joins below wait forever.
+    let _ = shared.sender_tx.send(SendJob::Quit);
+    let _ = shared.config_save_tx.send(None);
+    let _ = shared.habits_save_tx.send(HabitMsg::Quit);
     drop(shared);
 
     if let Some(t) = hook_thread {
         let _ = t.join();
     }
     if let Some(t) = focus_thread {
+        let _ = t.join();
+    }
+    if let Some(t) = probe_thread {
         let _ = t.join();
     }
     if let Some(t) = sender_thread {
