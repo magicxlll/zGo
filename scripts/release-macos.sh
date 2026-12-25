@@ -46,7 +46,8 @@ case "${MODE}" in
     (cd "${WORK}" && shasum -a 256 -c SHA256SUMS.txt) || fail "The draft does not match its checksums."
     ditto -xk "${WORK}/${ZIP}" "${WORK}/app"
     check_signature "${WORK}/app/zGo.app"
-    gh release edit "${TAG}" --draft=false
+    # The archived v0.1 releases carry higher version numbers, so say which one is the latest.
+    gh release edit "${TAG}" --draft=false --latest
     echo "[OK] ${TAG} is public."
     exit 0
     ;;
