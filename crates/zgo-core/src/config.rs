@@ -1,0 +1,335 @@
+use std::collections::BTreeMap;
+use std::fs::{self, File};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+use ngosen_bamboo::typing::LetterCase;
+use serde::{Deserialize, Serialize};
+
+use crate::error::CoreError;
+
+/// Default excluded process names (lowercase) where Vietnamese typing is bypassed.
+pub const DEFAULT_EXCLUDED_APPS: &[&str] = &[
+    "mstsc.exe",
+    "rustdesk.exe",
+    "anydesk.exe",
+    "teamviewer.exe",
+    "parsec.exe",
+    "valorant-win64-shipping.exe",
+    "cs2.exe",
+    "dota2.exe",
+];
+
+/// Default browser process names (lowercase) that benefit from Shift+Left selection replacement.
+pub const DEFAULT_SHIFT_LEFT_APPS: &[&str] = &[
+    "chrome.exe",
+    "msedge.exe",
+    "brave.exe",
+    "firefox.exe",
+    "coccoc.exe",
+    "browser.exe",
+    "arc.exe",
+];
+
+/// UI theme preference.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ThemeMode {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+/// Supported Vietnamese input methods.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum InputMethod {
+    #[default]
+    Telex,
+    Vni,
+    SimpleTelex,
+    TelexW,
+    Viqr,
+}
+
+impl InputMethod {
+    /// Returns the exact preset name accepted by `ngosen_bamboo::typing::INPUT_METHODS`.
+    ///
+    /// Note: `ngosen-bamboo` does not expose separate `"Simple Telex"` or `"Telex W"` names in
+    /// `INPUT_METHODS`, so both map to `"Telex"` and are differentiated via `w2u` and `brackets`
+    /// settings when constructing `ngosen_bamboo::typing::Settings`.
+    pub const fn as_bamboo_name(&self) -> &'static str {
+        match self {
+            Self::Telex | Self::SimpleTelex | Self::TelexW => "Telex",
+            Self::Vni => "VNI",
+            Self::Viqr => "VIQR",
+        }
+    }
+}
+
+/// Global hotkey preset for toggling Vietnamese / English mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ToggleHotkey {
+    #[default]
+    CtrlShift,
+    AltZ,
+    AltShift,
+}
+
+/// Letter-casing mode applied during clipboard text conversion.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum CaseMode {
+    #[default]
+    Keep,
+    Upper,
+    Lower,
+    Sentence,
+    Title,
+}
+
+impl CaseMode {
+    /// Converts this casing mode into `ngosen_bamboo::typing::LetterCase`.
+    pub const fn as_bamboo_case(&self) -> LetterCase {
+        match self {
+            Self::Keep => LetterCase::Keep,
+            Self::Upper => LetterCase::Upper,
+            Self::Lower => LetterCase::Lower,
+            Self::Sentence => LetterCase::Sentence,
+            Self::Title => LetterCase::Title,
+        }
+    }
+}
+
+/// User-defined text expansion macro.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MacroEntry {
+    pub id: String,
+    pub trigger: String,
+    pub replacement: String,
+    pub enabled: bool,
+}
+
+impl Default for MacroEntry {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            trigger: String::new(),
+            replacement: String::new(),
+            enabled: true,
+        }
+    }
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_excluded_apps() -> Vec<String> {
+    DEFAULT_EXCLUDED_APPS
+        .iter()
+        .map(|s| (*s).to_string())
+        .collect()
+}
+
+fn default_shift_left_apps() -> Vec<String> {
+    DEFAULT_SHIFT_LEFT_APPS
+        .iter()
+        .map(|s| (*s).to_string())
+        .collect()
+}
+
+/// Persistent application configuration for zGo v2.
+///
+/// Every field carries a serde default so older or partial JSON files load safely.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppConfig {
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    pub input_method: InputMethod,
+    #[serde(default = "default_true")]
+    pub modern_tone: bool,
+    #[serde(default = "default_true")]
+    pub restore_non_vn: bool,
+    #[serde(default = "default_true")]
+    pub w2u: bool,
+    pub brackets: bool,
+    pub short_finals: bool,
+    pub short_onsets: bool,
+    pub teencode: bool,
+    #[serde(default = "default_true")]
+    pub smart_switch: bool,
+    pub launch_at_login: bool,
+    pub toggle_hotkey: ToggleHotkey,
+    pub theme: ThemeMode,
+    pub macros: Vec<MacroEntry>,
+    #[serde(default = "default_excluded_apps")]
+    pub excluded_apps: Vec<String>,
+    #[serde(default = "default_shift_left_apps")]
+    pub shift_left_apps: Vec<String>,
+    pub app_lang_memory: BTreeMap<String, bool>,
+}
+
+impl Default for AppConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            input_method: InputMethod::Telex,
+            modern_tone: true,
+            restore_non_vn: true,
+            w2u: true,
+            brackets: false,
+            short_finals: false,
+            short_onsets: false,
+            teencode: false,
+            smart_switch: true,
+            launch_at_login: false,
+            toggle_hotkey: ToggleHotkey::CtrlShift,
+            theme: ThemeMode::System,
+            macros: Vec::new(),
+            excluded_apps: default_excluded_apps(),
+            shift_left_apps: default_shift_left_apps(),
+            app_lang_memory: BTreeMap::new(),
+        }
+    }
+}
+
+/// Normalizes an application identifier or path to a lowercase basename.
+fn normalize_app_id(app_id: &str) -> String {
+    let trimmed = app_id.trim();
+    let basename = trimmed.rsplit(['/', '\\']).next().unwrap_or(trimmed);
+    basename.to_ascii_lowercase()
+}
+
+impl AppConfig {
+    /// Applies a partial JSON object patch onto this config atomically.
+    ///
+    /// On validation or deserialization error, `self` remains unchanged.
+    pub fn apply_patch(&mut self, patch: &serde_json::Value) -> Result<(), CoreError> {
+        let Some(patch_obj) = patch.as_object() else {
+            return Err(CoreError::InvalidConfig(
+                "config patch must be a JSON object".to_string(),
+            ));
+        };
+        let mut base = serde_json::to_value(&*self)?;
+        let Some(base_obj) = base.as_object_mut() else {
+            return Err(CoreError::InvalidConfig(
+                "failed to serialize base config as JSON object".to_string(),
+            ));
+        };
+        for (key, value) in patch_obj {
+            base_obj.insert(key.clone(), value.clone());
+        }
+        let updated: Self = serde_json::from_value(base)?;
+        *self = updated;
+        Ok(())
+    }
+
+    /// Returns `true` if `app_id` (executable name or full path) is in `excluded_apps`.
+    pub fn is_excluded_app(&self, app_id: &str) -> bool {
+        let needle = normalize_app_id(app_id);
+        if needle.is_empty() {
+            return false;
+        }
+        self.excluded_apps
+            .iter()
+            .any(|entry| normalize_app_id(entry) == needle)
+    }
+
+    /// Returns `true` if `app_id` (executable name or full path) is in `shift_left_apps`.
+    pub fn uses_shift_left(&self, app_id: &str) -> bool {
+        let needle = normalize_app_id(app_id);
+        if needle.is_empty() {
+            return false;
+        }
+        self.shift_left_apps
+            .iter()
+            .any(|entry| normalize_app_id(entry) == needle)
+    }
+
+    /// Returns the default OS-specific path for `config.json`.
+    pub fn config_path() -> PathBuf {
+        #[cfg(target_os = "windows")]
+        {
+            if let Some(base) = std::env::var_os("APPDATA") {
+                return PathBuf::from(base).join("zGo").join("config.json");
+            }
+            PathBuf::from("zGo").join("config.json")
+        }
+        #[cfg(target_os = "macos")]
+        {
+            if let Some(home) = std::env::var_os("HOME") {
+                return PathBuf::from(home)
+                    .join("Library")
+                    .join("Application Support")
+                    .join("zGo")
+                    .join("config.json");
+            }
+            PathBuf::from("config.json")
+        }
+        #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+        {
+            if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME") {
+                return PathBuf::from(xdg).join("zgo").join("config.json");
+            }
+            if let Some(home) = std::env::var_os("HOME") {
+                return PathBuf::from(home)
+                    .join(".config")
+                    .join("zgo")
+                    .join("config.json");
+            }
+            PathBuf::from("config.json")
+        }
+    }
+
+    /// Loads configuration from [`Self::config_path`], falling back to defaults if missing or invalid.
+    pub fn load() -> Self {
+        Self::load_from(&Self::config_path()).unwrap_or_default()
+    }
+
+    /// Loads configuration from an explicit path.
+    pub fn load_from(path: &Path) -> Result<Self, CoreError> {
+        let bytes = fs::read(path)?;
+        let config: Self = serde_json::from_slice(&bytes)?;
+        Ok(config)
+    }
+
+    /// Atomically saves configuration to [`Self::config_path`].
+    pub fn save(&self) -> Result<(), CoreError> {
+        self.save_to(&Self::config_path())
+    }
+
+    /// Atomically writes configuration to `path` via a sibling temp file, `sync_all`, and `rename`.
+    pub fn save_to(&self, path: &Path) -> Result<(), CoreError> {
+        let parent = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        fs::create_dir_all(parent)?;
+
+        let file_name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("config.json");
+        let tmp_path = parent.join(format!(".{file_name}.tmp.{}", std::process::id()));
+
+        let json = serde_json::to_vec_pretty(self)?;
+        let write_result = (|| -> Result<(), CoreError> {
+            let mut file = File::create(&tmp_path)?;
+            file.write_all(&json)?;
+            file.sync_all()?;
+            drop(file);
+            fs::rename(&tmp_path, path)?;
+            Ok(())
+        })();
+
+        if write_result.is_err() {
+            let _ = fs::remove_file(&tmp_path);
+        }
+        write_result
+    }
+}

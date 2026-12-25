@@ -1,0 +1,4 @@
+module ZGoFFI {
+    header "../../crates/zgo-ffi/include/zgo_ffi.h"
+    export *
+}

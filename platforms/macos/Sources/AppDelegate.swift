@@ -1,0 +1,268 @@
+import AppKit
+import ApplicationServices
+import Foundation
+
+private struct InputMethodItem {
+    let slug: String
+    let label: String
+}
+
+private let kInputMethods: [InputMethodItem] = [
+    InputMethodItem(slug: "telex", label: "Telex"),
+    InputMethodItem(slug: "vni", label: "VNI"),
+    InputMethodItem(slug: "simple_telex", label: "Simple Telex"),
+    InputMethodItem(slug: "telex_w", label: "Telex W"),
+    InputMethodItem(slug: "viqr", label: "VIQR"),
+]
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private let bridge = RustBridge()
+    private lazy var settingsController = SettingsWindowController(bridge: bridge)
+
+    private var statusItem: NSStatusItem?
+    private let statusMenu = NSMenu()
+
+    private var hookStatusItem: NSMenuItem?
+    private var toggleVietnameseItem: NSMenuItem?
+    private var inputMethodItems: [String: NSMenuItem] = [:]
+    private var accessibilityItem: NSMenuItem?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        bridge.onStateChanged = { [weak self] in
+            self?.refreshUI()
+        }
+
+        setupStatusItem()
+        bridge.start()
+        refreshUI()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        bridge.stop()
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        settingsController.showOrFocus()
+        return true
+    }
+
+    // MARK: - Menu bar setup
+
+    private func setupStatusItem() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        item.menu = statusMenu
+        self.statusItem = item
+
+        let header = NSMenuItem(title: "zGo v2.0.0", action: nil, keyEquivalent: "")
+        header.isEnabled = false
+        statusMenu.addItem(header)
+        self.hookStatusItem = header
+
+        statusMenu.addItem(.separator())
+
+        let toggleItem = NSMenuItem(
+            title: "Bật Tiếng Việt",
+            action: #selector(handleToggleVietnamese),
+            keyEquivalent: ""
+        )
+        toggleItem.target = self
+        statusMenu.addItem(toggleItem)
+        self.toggleVietnameseItem = toggleItem
+
+        statusMenu.addItem(.separator())
+
+        let methodHeader = NSMenuItem(title: "Kiểu gõ", action: nil, keyEquivalent: "")
+        methodHeader.isEnabled = false
+        statusMenu.addItem(methodHeader)
+
+        for method in kInputMethods {
+            let mItem = NSMenuItem(
+                title: method.label,
+                action: #selector(handleSelectInputMethod(_:)),
+                keyEquivalent: ""
+            )
+            mItem.target = self
+            mItem.representedObject = method.slug
+            statusMenu.addItem(mItem)
+            inputMethodItems[method.slug] = mItem
+        }
+
+        statusMenu.addItem(.separator())
+
+        let convertItem = NSMenuItem(
+            title: "Chuyển mã Clipboard sang Unicode",
+            action: #selector(handleConvertClipboard),
+            keyEquivalent: ""
+        )
+        convertItem.target = self
+        statusMenu.addItem(convertItem)
+
+        let rescueItem = NSMenuItem(
+            title: "Cứu chữ vừa gõ (Ctrl+Shift+R)",
+            action: #selector(handleRescueLastWord),
+            keyEquivalent: ""
+        )
+        rescueItem.target = self
+        statusMenu.addItem(rescueItem)
+
+        statusMenu.addItem(.separator())
+
+        let settingsItem = NSMenuItem(
+            title: "Cài đặt zGo...",
+            action: #selector(handleOpenSettings),
+            keyEquivalent: ","
+        )
+        settingsItem.target = self
+        statusMenu.addItem(settingsItem)
+
+        let reinstallItem = NSMenuItem(
+            title: "Khởi động lại Hook",
+            action: #selector(handleReinstallHook),
+            keyEquivalent: ""
+        )
+        reinstallItem.target = self
+        statusMenu.addItem(reinstallItem)
+
+        let accessItem = NSMenuItem(
+            title: "Cấp quyền Trợ năng...",
+            action: #selector(handleGrantAccessibility),
+            keyEquivalent: ""
+        )
+        accessItem.target = self
+        statusMenu.addItem(accessItem)
+        self.accessibilityItem = accessItem
+
+        statusMenu.addItem(.separator())
+
+        let quitItem = NSMenuItem(
+            title: "Thoát zGo",
+            action: #selector(handleQuit),
+            keyEquivalent: "q"
+        )
+        quitItem.target = self
+        statusMenu.addItem(quitItem)
+    }
+
+    private func refreshUI() {
+        let vietnamese = bridge.isEnabled
+        let currentMethod = bridge.config.input_method
+        let methodLabel = kInputMethods.first(where: { $0.slug == currentMethod })?.label ?? currentMethod
+
+        if let button = statusItem?.button {
+            button.image = makeMenuBarBadge(letter: vietnamese ? "V" : "E", filled: vietnamese)
+            button.imagePosition = .imageOnly
+            button.title = ""
+            button.toolTip = vietnamese
+                ? "zGo — Tiếng Việt (\(methodLabel))"
+                : "zGo — English"
+        }
+
+        if let header = hookStatusItem {
+            if bridge.hookActive {
+                header.title = "zGo — Hook đang hoạt động"
+            } else if !AXIsProcessTrusted() {
+                header.title = "zGo — Cần cấp quyền Trợ năng"
+            } else {
+                header.title = "zGo — Hook chưa kích hoạt"
+            }
+        }
+
+        toggleVietnameseItem?.state = vietnamese ? .on : .off
+
+        for (slug, item) in inputMethodItems {
+            item.state = (slug == currentMethod) ? .on : .off
+        }
+
+        accessibilityItem?.isHidden = bridge.hookActive && AXIsProcessTrusted()
+
+        if settingsController.isOpen {
+            settingsController.pushSnapshot()
+        }
+    }
+
+    private func makeMenuBarBadge(letter: String, filled: Bool) -> NSImage {
+        let size = NSSize(width: 20, height: 18)
+        let image = NSImage(size: size, flipped: false) { rect in
+            let box = NSRect(x: 1, y: 1.5, width: rect.width - 2, height: rect.height - 3)
+            let path = NSBezierPath(roundedRect: box, xRadius: 4, yRadius: 4)
+
+            if filled {
+                NSColor.black.setFill()
+                path.fill()
+            } else {
+                NSColor.black.setStroke()
+                path.lineWidth = 1.25
+                path.stroke()
+            }
+
+            let font = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .bold)
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: font,
+                .foregroundColor: NSColor.black,
+            ]
+            let text = NSAttributedString(string: letter, attributes: attrs)
+            let textSize = text.size()
+            let origin = NSPoint(
+                x: box.midX - textSize.width / 2,
+                y: box.midY - textSize.height / 2 + 0.25
+            )
+
+            if filled {
+                // Punch out the glyph cleanly so the template image adapts to light & dark menu bars.
+                NSGraphicsContext.current?.compositingOperation = .destinationOut
+                text.draw(at: origin)
+            } else {
+                text.draw(at: origin)
+            }
+
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }
+
+    // MARK: - Actions
+
+    @objc private func handleToggleVietnamese() {
+        bridge.toggleVietnamese()
+    }
+
+    @objc private func handleSelectInputMethod(_ sender: NSMenuItem) {
+        guard let slug = sender.representedObject as? String else { return }
+        bridge.setInputMethod(slug)
+    }
+
+    @objc private func handleConvertClipboard() {
+        let (ok, message) = bridge.convertClipboard(from: "tcvn3", to: "unicode", caseMode: "keep", stripDiacritics: false)
+        let alert = NSAlert()
+        alert.alertStyle = ok ? .informational : .warning
+        alert.messageText = ok ? "Chuyển mã Clipboard hoàn tất" : "Không thể chuyển mã Clipboard"
+        alert.informativeText = message
+        alert.addButton(withTitle: "Đóng")
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
+    }
+
+    @objc private func handleRescueLastWord() {
+        _ = bridge.rescueLastWord()
+    }
+
+    @objc private func handleOpenSettings() {
+        settingsController.showOrFocus()
+    }
+
+    @objc private func handleReinstallHook() {
+        bridge.reinstallHook()
+        if !bridge.hookActive && !AXIsProcessTrusted() {
+            bridge.promptAccessibilityPermission()
+        }
+    }
+
+    @objc private func handleGrantAccessibility() {
+        bridge.promptAccessibilityPermission()
+    }
+
+    @objc private func handleQuit() {
+        NSApp.terminate(nil)
+    }
+}

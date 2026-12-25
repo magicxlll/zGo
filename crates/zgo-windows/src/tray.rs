@@ -1,0 +1,480 @@
+use std::{
+    cell::RefCell,
+    sync::{Arc, OnceLock, atomic::Ordering},
+};
+
+use windows::{
+    Win32::{
+        Foundation::{HWND, LPARAM, POINT, WPARAM},
+        System::LibraryLoader::GetModuleHandleW,
+        UI::{
+            Shell::{
+                NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIM_ADD, NIM_DELETE,
+                NIM_MODIFY, NOTIFYICONDATAW, Shell_NotifyIconW,
+            },
+            WindowsAndMessaging::{
+                AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
+                DestroyWindow, DispatchMessageW, GetCursorPos, GetMessageW, GetSystemMetrics,
+                HICON, IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW, MF_CHECKED, MF_DEFAULT,
+                MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, PostMessageW, PostQuitMessage,
+                RegisterClassW, RegisterWindowMessageW, SM_CXSMICON, SM_CYSMICON,
+                SetForegroundWindow, SetMenuDefaultItem, TPM_BOTTOMALIGN, TPM_LEFTALIGN,
+                TrackPopupMenu, TranslateMessage, WM_CONTEXTMENU, WM_DESTROY, WM_LBUTTONDBLCLK,
+                WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WNDCLASSW, WS_POPUP,
+            },
+        },
+    },
+    core::PCWSTR,
+};
+use zgo_core::{CaseMode, InputMethod};
+
+use crate::{
+    autostart, clipboard,
+    state::{
+        IDI_TRAY_E, IDI_TRAY_V, SharedApp, TRAY_CLASS_NAME, WM_APP_CONVERT_CLIPBOARD,
+        WM_APP_OPEN_SETTINGS, WM_APP_QUIT, WM_APP_REFRESH_TRAY, WM_APP_TRAY_CALLBACK,
+        WM_THREAD_QUIT, WM_THREAD_REINSTALL_HOOK, WebviewEvent, input_method_label, to_wide_null,
+    },
+    webview,
+};
+
+const TRAY_ICON_ID: u32 = 1;
+
+const IDM_TOGGLE_ENABLED: usize = 1001;
+const IDM_METHOD_TELEX: usize = 1010;
+const IDM_METHOD_VNI: usize = 1011;
+const IDM_METHOD_SIMPLE_TELEX: usize = 1012;
+const IDM_METHOD_TELEX_W: usize = 1013;
+const IDM_METHOD_VIQR: usize = 1014;
+const IDM_CONVERT_CLIPBOARD: usize = 1020;
+const IDM_OPEN_SETTINGS: usize = 1021;
+const IDM_REINSTALL_HOOK: usize = 1022;
+const IDM_TOGGLE_AUTOSTART: usize = 1023;
+const IDM_QUIT: usize = 1099;
+
+static SHARED: OnceLock<Arc<SharedApp>> = OnceLock::new();
+static TASKBAR_CREATED_MSG: OnceLock<u32> = OnceLock::new();
+
+thread_local! {
+    static TRAY_ICONS: RefCell<(HICON, HICON)> = const { RefCell::new((HICON(std::ptr::null_mut()), HICON(std::ptr::null_mut()))) };
+}
+
+fn load_small_icon(resource_id: u16) -> HICON {
+    let hmod = unsafe { GetModuleHandleW(None) }.unwrap_or_default();
+    let cx = unsafe { GetSystemMetrics(SM_CXSMICON) }.max(16);
+    let cy = unsafe { GetSystemMetrics(SM_CYSMICON) }.max(16);
+    let handle = unsafe {
+        LoadImageW(
+            hmod,
+            PCWSTR(resource_id as usize as *const u16),
+            IMAGE_ICON,
+            cx,
+            cy,
+            LR_DEFAULTCOLOR,
+        )
+    };
+    match handle {
+        Ok(h) => HICON(h.0),
+        Err(_) => HICON(std::ptr::null_mut()),
+    }
+}
+
+fn copy_wide_fixed(dst: &mut [u16], text: &str) {
+    dst.fill(0);
+    for (i, unit) in text.encode_utf16().enumerate() {
+        if i + 1 >= dst.len() {
+            break;
+        }
+        dst[i] = unit;
+    }
+}
+
+fn build_nid(hwnd: HWND, shared: &SharedApp) -> NOTIFYICONDATAW {
+    let (enabled, method) = match shared.engine.lock() {
+        Ok(state) => (state.session.is_enabled(), state.config.input_method),
+        Err(_) => (true, InputMethod::Telex),
+    };
+    let hicon = TRAY_ICONS.with(|cell| {
+        let (v, e) = *cell.borrow();
+        if enabled { v } else { e }
+    });
+
+    let tip = if enabled {
+        format!("zGo — Tiếng Việt ({})", input_method_label(method))
+    } else {
+        "zGo — Tiếng Anh".to_string()
+    };
+
+    let mut nid = NOTIFYICONDATAW {
+        cbSize: size_of::<NOTIFYICONDATAW>() as u32,
+        hWnd: hwnd,
+        uID: TRAY_ICON_ID,
+        uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP,
+        uCallbackMessage: WM_APP_TRAY_CALLBACK,
+        hIcon: hicon,
+        ..Default::default()
+    };
+    copy_wide_fixed(&mut nid.szTip, &tip);
+    nid
+}
+
+fn add_tray_icon(hwnd: HWND, shared: &SharedApp) {
+    let nid = build_nid(hwnd, shared);
+    unsafe {
+        let _ = Shell_NotifyIconW(NIM_ADD, &nid);
+    }
+}
+
+fn update_tray_icon(hwnd: HWND, shared: &SharedApp) {
+    let nid = build_nid(hwnd, shared);
+    unsafe {
+        let _ = Shell_NotifyIconW(NIM_MODIFY, &nid);
+    }
+}
+
+fn remove_tray_icon(hwnd: HWND) {
+    let nid = NOTIFYICONDATAW {
+        cbSize: size_of::<NOTIFYICONDATAW>() as u32,
+        hWnd: hwnd,
+        uID: TRAY_ICON_ID,
+        ..Default::default()
+    };
+    unsafe {
+        let _ = Shell_NotifyIconW(NIM_DELETE, &nid);
+    }
+}
+
+fn show_balloon(hwnd: HWND, shared: &SharedApp, title: &str, body: &str) {
+    let mut nid = build_nid(hwnd, shared);
+    nid.uFlags |= NIF_INFO;
+    nid.dwInfoFlags = NIIF_INFO;
+    copy_wide_fixed(&mut nid.szInfoTitle, title);
+    copy_wide_fixed(&mut nid.szInfo, body);
+    unsafe {
+        let _ = Shell_NotifyIconW(NIM_MODIFY, &nid);
+    }
+}
+
+fn show_context_menu(hwnd: HWND, shared: &Arc<SharedApp>) {
+    let Ok(hmenu) = (unsafe { CreatePopupMenu() }) else {
+        return;
+    };
+
+    let (enabled, method) = match shared.engine.lock() {
+        Ok(state) => (state.session.is_enabled(), state.config.input_method),
+        Err(_) => (true, InputMethod::Telex),
+    };
+    let auto_enabled = autostart::is_enabled();
+
+    let toggle_label = if enabled {
+        "Tiếng Việt (V) — Chuyển sang Tiếng Anh"
+    } else {
+        "Tiếng Anh (E) — Chuyển sang Tiếng Việt"
+    };
+    let append =
+        |id: usize, text: &str, flags: windows::Win32::UI::WindowsAndMessaging::MENU_ITEM_FLAGS| {
+            let wide = to_wide_null(text);
+            unsafe {
+                let _ = AppendMenuW(hmenu, flags, id, PCWSTR(wide.as_ptr()));
+            }
+        };
+    let sep = || unsafe {
+        let _ = AppendMenuW(hmenu, MF_SEPARATOR, 0, PCWSTR::null());
+    };
+    let check_flag = |cond: bool| {
+        if cond {
+            MF_STRING | MF_CHECKED
+        } else {
+            MF_STRING | MF_UNCHECKED
+        }
+    };
+
+    append(IDM_TOGGLE_ENABLED, toggle_label, MF_STRING);
+    sep();
+    append(
+        IDM_METHOD_TELEX,
+        "Telex",
+        check_flag(method == InputMethod::Telex),
+    );
+    append(
+        IDM_METHOD_VNI,
+        "VNI",
+        check_flag(method == InputMethod::Vni),
+    );
+    append(
+        IDM_METHOD_SIMPLE_TELEX,
+        "Simple Telex",
+        check_flag(method == InputMethod::SimpleTelex),
+    );
+    append(
+        IDM_METHOD_TELEX_W,
+        "Telex W",
+        check_flag(method == InputMethod::TelexW),
+    );
+    append(
+        IDM_METHOD_VIQR,
+        "VIQR",
+        check_flag(method == InputMethod::Viqr),
+    );
+    sep();
+    append(
+        IDM_CONVERT_CLIPBOARD,
+        "Chuyển mã Clipboard sang Unicode",
+        MF_STRING,
+    );
+    append(IDM_OPEN_SETTINGS, "Cài đặt zGo...", MF_STRING | MF_DEFAULT);
+    append(IDM_REINSTALL_HOOK, "Khởi động lại Hook", MF_STRING);
+    append(
+        IDM_TOGGLE_AUTOSTART,
+        "Khởi động cùng Windows",
+        check_flag(auto_enabled),
+    );
+    sep();
+    append(IDM_QUIT, "Thoát", MF_STRING);
+
+    unsafe {
+        let _ = SetMenuDefaultItem(hmenu, IDM_OPEN_SETTINGS as u32, 0);
+        let mut pt = POINT::default();
+        let _ = GetCursorPos(&mut pt);
+        let _ = SetForegroundWindow(hwnd);
+        let cmd = TrackPopupMenu(
+            hmenu,
+            TPM_LEFTALIGN | TPM_BOTTOMALIGN,
+            pt.x,
+            pt.y,
+            0,
+            hwnd,
+            None,
+        );
+        let _ = PostMessageW(hwnd, WM_NULL, WPARAM(0), LPARAM(0));
+        let _ = DestroyMenu(hmenu);
+        let _ = cmd;
+    }
+}
+
+fn handle_menu_command(hwnd: HWND, shared: &Arc<SharedApp>, id: usize) {
+    match id {
+        IDM_TOGGLE_ENABLED => {
+            let mut cfg_to_save = None;
+            if let Ok(mut state) = shared.engine.lock() {
+                let next = !state.session.is_enabled();
+                state.session.set_enabled(next);
+                state.config.enabled = next;
+                state.session.reset();
+                let app_name = state.active_app.name.clone();
+                if state.config.smart_switch && !app_name.is_empty() && !state.active_app.excluded {
+                    state.config.app_lang_memory.insert(app_name, next);
+                    cfg_to_save = Some(state.config.clone());
+                }
+            }
+            if let Some(cfg) = cfg_to_save {
+                shared.save_config_async(cfg);
+            }
+            shared.notify_state_changed();
+        }
+        IDM_METHOD_TELEX
+        | IDM_METHOD_VNI
+        | IDM_METHOD_SIMPLE_TELEX
+        | IDM_METHOD_TELEX_W
+        | IDM_METHOD_VIQR => {
+            let method = match id {
+                IDM_METHOD_TELEX => InputMethod::Telex,
+                IDM_METHOD_VNI => InputMethod::Vni,
+                IDM_METHOD_SIMPLE_TELEX => InputMethod::SimpleTelex,
+                IDM_METHOD_TELEX_W => InputMethod::TelexW,
+                _ => InputMethod::Viqr,
+            };
+            let cfg_to_save = if let Ok(mut state) = shared.engine.lock() {
+                state.config.input_method = method;
+                let cfg = state.config.clone();
+                state.session.apply_config(&cfg);
+                Some(cfg)
+            } else {
+                None
+            };
+            if let Some(cfg) = cfg_to_save {
+                shared.save_config_async(cfg);
+            }
+            shared.notify_state_changed();
+        }
+        IDM_CONVERT_CLIPBOARD => {
+            run_quick_clipboard_convert(hwnd, shared);
+        }
+        IDM_OPEN_SETTINGS => {
+            webview::open_or_focus(Arc::clone(shared));
+        }
+        IDM_REINSTALL_HOOK => {
+            shared.post_hook_thread(WM_THREAD_REINSTALL_HOOK);
+            show_balloon(hwnd, shared, "zGo", "Đã gửi yêu cầu khởi động lại Hook.");
+        }
+        IDM_TOGGLE_AUTOSTART => {
+            let next = !autostart::is_enabled();
+            if let Err(err) = autostart::set_enabled(next) {
+                shared.set_last_error(Some(err.clone()));
+                show_balloon(hwnd, shared, "zGo", &err);
+                return;
+            }
+            let cfg_to_save = if let Ok(mut state) = shared.engine.lock() {
+                state.config.launch_at_login = next;
+                Some(state.config.clone())
+            } else {
+                None
+            };
+            if let Some(cfg) = cfg_to_save {
+                shared.save_config_async(cfg);
+            }
+            shared.notify_state_changed();
+        }
+        IDM_QUIT => unsafe {
+            let _ = PostMessageW(hwnd, WM_APP_QUIT, WPARAM(0), LPARAM(0));
+        },
+        _ => {}
+    }
+}
+
+fn run_quick_clipboard_convert(hwnd: HWND, shared: &SharedApp) {
+    match clipboard::convert_clipboard_now("TCVN3 (ABC)", "Unicode", CaseMode::Keep, false) {
+        Ok(msg) => show_balloon(hwnd, shared, "zGo — Chuyển mã Clipboard", &msg),
+        Err(err) => show_balloon(hwnd, shared, "zGo — Chuyển mã Clipboard", &err),
+    }
+}
+
+extern "system" fn tray_wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    w_param: WPARAM,
+    l_param: LPARAM,
+) -> windows::Win32::Foundation::LRESULT {
+    let handled = std::panic::catch_unwind(|| {
+        let shared = SHARED.get()?;
+
+        if let Some(&tb_msg) = TASKBAR_CREATED_MSG.get()
+            && tb_msg != 0
+            && msg == tb_msg
+        {
+            add_tray_icon(hwnd, shared);
+            return Some(windows::Win32::Foundation::LRESULT(0));
+        }
+
+        match msg {
+            WM_APP_TRAY_CALLBACK => {
+                let event = (l_param.0 & 0xFFFF) as u32;
+                match event {
+                    WM_LBUTTONUP | WM_LBUTTONDBLCLK => {
+                        webview::open_or_focus(Arc::clone(shared));
+                    }
+                    WM_RBUTTONUP | WM_CONTEXTMENU => {
+                        show_context_menu(hwnd, shared);
+                    }
+                    _ => {}
+                }
+                Some(windows::Win32::Foundation::LRESULT(0))
+            }
+            WM_APP_OPEN_SETTINGS => {
+                webview::open_or_focus(Arc::clone(shared));
+                Some(windows::Win32::Foundation::LRESULT(0))
+            }
+            WM_APP_REFRESH_TRAY => {
+                update_tray_icon(hwnd, shared);
+                Some(windows::Win32::Foundation::LRESULT(0))
+            }
+            WM_APP_CONVERT_CLIPBOARD => {
+                run_quick_clipboard_convert(hwnd, shared);
+                Some(windows::Win32::Foundation::LRESULT(0))
+            }
+            windows::Win32::UI::WindowsAndMessaging::WM_COMMAND => {
+                let id = w_param.0 & 0xFFFF;
+                handle_menu_command(hwnd, shared, id);
+                Some(windows::Win32::Foundation::LRESULT(0))
+            }
+            WM_APP_QUIT => {
+                shared.send_webview_event(WebviewEvent::Close);
+                remove_tray_icon(hwnd);
+                shared.post_hook_thread(WM_THREAD_QUIT);
+                shared.post_focus_thread(WM_THREAD_QUIT);
+                unsafe {
+                    let _ = DestroyWindow(hwnd);
+                    PostQuitMessage(0);
+                }
+                Some(windows::Win32::Foundation::LRESULT(0))
+            }
+            WM_DESTROY => {
+                remove_tray_icon(hwnd);
+                unsafe {
+                    PostQuitMessage(0);
+                }
+                Some(windows::Win32::Foundation::LRESULT(0))
+            }
+            _ => None,
+        }
+    });
+
+    if let Ok(Some(res)) = handled {
+        return res;
+    }
+    unsafe { DefWindowProcW(hwnd, msg, w_param, l_param) }
+}
+
+pub fn run(shared: Arc<SharedApp>) {
+    let _ = SHARED.set(Arc::clone(&shared));
+
+    let tb_name = to_wide_null("TaskbarCreated");
+    let tb_msg = unsafe { RegisterWindowMessageW(PCWSTR(tb_name.as_ptr())) };
+    let _ = TASKBAR_CREATED_MSG.set(tb_msg);
+
+    let hinstance = unsafe { GetModuleHandleW(None) }.unwrap_or_default();
+    let class_name = to_wide_null(TRAY_CLASS_NAME);
+    let wc = WNDCLASSW {
+        lpfnWndProc: Some(tray_wnd_proc),
+        hInstance: hinstance.into(),
+        lpszClassName: PCWSTR(class_name.as_ptr()),
+        ..Default::default()
+    };
+    unsafe {
+        let _ = RegisterClassW(&wc);
+    }
+
+    let hwnd = match unsafe {
+        CreateWindowExW(
+            Default::default(),
+            PCWSTR(class_name.as_ptr()),
+            PCWSTR(class_name.as_ptr()),
+            WS_POPUP,
+            0,
+            0,
+            0,
+            0,
+            None,
+            None,
+            hinstance,
+            None,
+        )
+    } {
+        Ok(h) => h,
+        Err(_) => return,
+    };
+
+    shared.tray_hwnd.store(hwnd.0 as isize, Ordering::Release);
+
+    let icon_v = load_small_icon(IDI_TRAY_V);
+    let icon_e = load_small_icon(IDI_TRAY_E);
+    TRAY_ICONS.with(|cell| {
+        *cell.borrow_mut() = (icon_v, icon_e);
+    });
+
+    add_tray_icon(hwnd, &shared);
+
+    let mut msg = MSG::default();
+    loop {
+        let ret = unsafe { GetMessageW(&mut msg, None, 0, 0) };
+        if ret.0 <= 0 {
+            break;
+        }
+        unsafe {
+            let _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+
+    shared.tray_hwnd.store(0, Ordering::Release);
+}

@@ -1,23 +1,22 @@
-# zGo Workspace Rules (AGENTS.md)
+# zGo v2 Workspace Rules (AGENTS.md)
 
-Đây là bộ quy tắc bắt buộc cho mọi tác nhân (agent) và kỹ sư làm việc trong kho mã nguồn **zGo**.
+Bộ quy tắc kỹ thuật bắt buộc khi làm việc trong kho mã nguồn **zGo v2**.
 
-## 1. Đọc Memory và Tuân thủ Rules đầu phiên
-- Đầu mỗi phiên làm việc hoặc trước khi sửa mã nguồn, **BẮT BUỘC** đọc tệp [`MEMORY.md`](MEMORY.md) để nắm ngữ cảnh mới nhất, trạng thái các Milestone và toàn bộ **RULES BẮT BUỘC** được ghim ở đầu [`MEMORY.md`](MEMORY.md).
-- Mọi thiết kế kỹ thuật mới phải đối chiếu với [`docs/specs/zgo_windows_architecture_spec.md`](docs/specs/zgo_windows_architecture_spec.md).
+## 1. Đọc Memory đầu phiên
+- Đầu mỗi phiên làm việc, đọc [`MEMORY.md`](MEMORY.md) để nắm bối cảnh mới nhất, trạng thái build/test và bài học tránh lặp lại lỗi treo máy của v0.1 (`archive/v0.1-tsf`).
 
-## 2. Kỷ luật Kiến trúc & Bảo mật
-- **Thương hiệu:** Dự án mang tên chính thức **zGo** (`zgo-core`, `zgo-tsf`, `zgo-translate`, `zgo-host`).
+## 2. Kiến trúc & Kỷ luật An toàn
+- **Giấy phép:** `GPL-3.0-or-later` (do tích hợp trực tiếp lõi Rust `ngosen-bamboo` từ `ngosen/ngosen`).
 - **Tách lớp nghiêm ngặt:**
-  - `crates/zgo-core` phải thuần Rust, độc lập hệ điều hành (OS-agnostic), zero-allocation trên hot path, không phụ thuộc Win32/HTTP/UI.
-  - `crates/zgo-tsf` là COM In-Process Server đa kiến trúc (`x64`, `x86`, `ARM64`), **cấm tuyệt đối** nhúng `tokio`, `reqwest`, TLS hay WebView2 vào DLL.
-  - Trong `ITfKeyEventSink::OnTestKeyDown`, chỉ thực hiện dry-run `peek`; tuyệt đối không làm biến đổi trạng thái `VNEngine`/`TypingBuffer`.
-  - Mọi tệp DLL và dữ liệu đọc trực tiếp từ TSF phải tuân thủ tương thích sandbox **AppContainer** (`S-1-15-2-1`).
-- **Không chi phí (Zero-Cost Policy):** Không phụ thuộc chứng chỉ ký số có phí hay dịch vụ đám mây bắt buộc trả phí. API key BYOK (Groq / OpenAI / Gemini) phải mã hóa qua **Windows DPAPI**, tuyệt đối không lưu plaintext hay commit lên Git.
-- **Không theo dõi thư mục tham chiếu:** Thư mục `xkey/` chỉ dùng để đối chiếu thuật toán macOS và luôn phải nằm trong `.gitignore`.
+  - `crates/zgo-core`: Thuần Rust edition 2024, OS-agnostic, bọc `ngosen-bamboo`, nhúng tĩnh từ điển offline qua `include_str!` (`OnceLock<Lists>`), 0 I/O trên hot path gõ phím.
+  - `crates/zgo-ui`: 1 file HTML tự chứa offline (inline CSS/JS/SVG), khóa semantic tokens Dark/Light theo [`docs/design/DESIGN.md`](docs/design/DESIGN.md) và [`docs/design/PHILOSOPHY.md`](docs/design/PHILOSOPHY.md). Cấm CDN, Inter/Roboto/Open Sans, gradient AI tím, emoji, `shadow-md`/`shadow-lg`, `window.confirm`.
+  - `crates/zgo-ffi`: C-ABI (`staticlib` + `rlib`) + `include/zgo_ffi.h`. Mọi hàm `extern "C"` phải bọc `std::panic::catch_unwind`, kiểm tra null/UTF-8, và gắn `// SAFETY:`.
+  - `crates/zgo-windows`: Binary portable 1 file (`#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]`, `+crt-static`). **CẤM** nạp COM DLL in-process vào Explorer, **CẤM** blocking lock/IPC trong hook `WH_KEYBOARD_LL` (luôn dùng `try_lock` + `try_send` + `catch_unwind`).
+  - `platforms/macos`: Vỏ Swift thuần + `WKWebView` + `CGEventTap` (`AXUIElementSetMessagingTimeout(0.1)`), liên kết tĩnh `libzgo_ffi.a`.
+- **Chính sách 0đ:** Không phụ thuộc chứng chỉ ký số trả phí hay dịch vụ đám mây bắt buộc.
+- **Không track thư mục tham chiếu / output:** `xkey/` và `dist/` luôn nằm trong `.gitignore`.
 
-## 3. Quy trình Bắt buộc sau mỗi lần Debug / Sửa lỗi
-Sau **MỖI** lần debug, sửa lỗi, hoặc hoàn tất một hạng mục công việc:
-1. **Kiểm chứng:** Chạy `cargo test --workspace` và `./scripts/check-windows.sh` (khi sửa `zgo-core` hoặc `zgo-tsf`) và ghi nhận kết quả thực tế (không đoán).
-2. **Cập nhật Memory:** Ghi lại tình trạng mới nhất, nguyên nhân lỗi đã tìm ra, cách khắc phục, kết quả kiểm thử và bước tiếp theo vào [`MEMORY.md`](MEMORY.md) (cập nhật cả phần Tình trạng hiện tại và bảng Nhật ký Debug).
-3. **Sao lưu Git định kỳ:** Thực hiện `git add` → `git commit` với thông điệp mô tả rõ ràng thông tin bản debug (khuyến nghị format `debug(<crate>): <tóm tắt lỗi/sửa> — <kết quả test>`) → `git push origin main` lên `https://github.com/magicxlll/zGo.git`.
+## 3. Quy trình kiểm chứng sau mỗi thay đổi
+1. Chạy `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`.
+2. Khi sửa UI/Windows/macOS, build lại `./scripts/build-windows.sh` và/hoặc `./scripts/build-macos.sh`.
+3. Cập nhật [`MEMORY.md`](MEMORY.md), `git commit` rõ ràng và `git push origin main`.

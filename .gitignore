@@ -3,6 +3,7 @@
 
 # Build & cache artifacts
 /target/
+/dist/
 /.xwin-cache/
 **/*.rs.bk
 *.pdb

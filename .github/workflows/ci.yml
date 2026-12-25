@@ -1,4 +1,4 @@
-name: zGo CI
+name: zGo v2 CI
 
 on:
   push:
@@ -7,7 +7,7 @@ on:
     branches: [main]
 
 jobs:
-  test-core:
+  test-workspace:
     strategy:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
@@ -21,21 +21,25 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
 
-  build-windows-targets:
+  build-windows:
     runs-on: windows-latest
     strategy:
       matrix:
         target:
           - x86_64-pc-windows-msvc
-          - i686-pc-windows-msvc
           - aarch64-pc-windows-msvc
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
-      - name: Build zgo-tsf DLL (${{ matrix.target }})
-        run: cargo build --release -p zgo-tsf --target ${{ matrix.target }}
-      - name: Build zgo-host EXE (${{ matrix.target }})
-        if: matrix.target != 'i686-pc-windows-msvc'
-        run: cargo build --release -p zgo-host --target ${{ matrix.target }}
+      - name: Build zGo Windows portable (${{ matrix.target }})
+        run: cargo build --release -p zgo-windows --target ${{ matrix.target }}
+
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build zGo.app (macOS)
+        run: ./scripts/build-macos.sh
