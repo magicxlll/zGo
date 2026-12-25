@@ -70,7 +70,7 @@ final class ZgoUpdater: NSObject, URLSessionDownloadDelegate {
             guard let self = self, !self.isBusy else { return }
             let trimmedRepo = repo.trimmingCharacters(in: .whitespacesAndNewlines)
             guard self.isValidRepoSlug(trimmedRepo),
-                  let url = URL(string: "https://api.github.com/repos/\(trimmedRepo)/releases/latest")
+                  let url = URL(string: "https://api.github.com/repos/\(trimmedRepo)/releases?per_page=15")
             else {
                 self.updateState(
                     state: "error",

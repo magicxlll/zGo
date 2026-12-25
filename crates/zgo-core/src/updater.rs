@@ -11,6 +11,8 @@ const ALLOWED_OTA_HOSTS: &[&str] = &[
     "github.com",
     "api.github.com",
     "objects.githubusercontent.com",
+    "release-assets.githubusercontent.com",
+    "github-releases.githubusercontent.com",
 ];
 
 /// Downloadable release asset metadata parsed from GitHub Releases.
@@ -135,20 +137,17 @@ struct GhRelease {
     #[serde(default)]
     body: Option<String>,
     #[serde(default)]
+    draft: bool,
+    #[serde(default)]
+    prerelease: bool,
+    #[serde(default)]
     assets: Vec<GhAsset>,
 }
 
-/// Parses a GitHub Releases API JSON response and compares against `current_version`.
-pub fn parse_github_release(json: &str, current_version: &str, preferred_asset: &str) -> OtaStatus {
-    let gh: GhRelease = match serde_json::from_str(json) {
-        Ok(r) => r,
-        Err(err) => {
-            return OtaStatus::Error {
-                message: format!("invalid release JSON: {err}"),
-            };
-        }
-    };
-
+fn parse_single_release_candidate(
+    gh: GhRelease,
+    preferred_asset: &str,
+) -> Result<OtaRelease, String> {
     let tag = gh.tag_name.trim().to_string();
     let version = tag
         .strip_prefix('v')
@@ -157,21 +156,11 @@ pub fn parse_github_release(json: &str, current_version: &str, preferred_asset: 
         .to_string();
 
     if parse_version(&version).is_none() {
-        return OtaStatus::Error {
-            message: format!("invalid release version tag: {tag:?}"),
-        };
+        return Err(format!("invalid release version tag: {tag:?}"));
     }
 
     if !gh.html_url.is_empty() && !is_allowed_ota_url(&gh.html_url) {
-        return OtaStatus::Error {
-            message: "release URL rejected: host not allowlisted".to_string(),
-        };
-    }
-
-    if !is_newer_version(current_version, &version) {
-        return OtaStatus::UpToDate {
-            current_version: current_version.trim().to_string(),
-        };
+        return Err("release URL rejected: host not allowlisted".to_string());
     }
 
     let wanted = preferred_asset.trim();
@@ -196,16 +185,95 @@ pub fn parse_github_release(json: &str, current_version: &str, preferred_asset: 
         }
     }
 
+    Ok(OtaRelease {
+        version,
+        tag,
+        release_url: gh.html_url,
+        notes: gh.body.unwrap_or_default(),
+        asset,
+        sha256sums_url,
+    })
+}
+
+/// Parses a GitHub Releases API JSON response (single release object or array of releases)
+/// and compares against `current_version`.
+///
+/// When given a JSON array (from `/releases?per_page=15`), drafts, prereleases, and releases
+/// lacking the `preferred_asset` (e.g. legacy v0.1 releases) are skipped so the newest
+/// compatible release is chosen.
+pub fn parse_github_release(json: &str, current_version: &str, preferred_asset: &str) -> OtaStatus {
+    let trimmed = json.trim_start();
+    let cur = current_version.trim();
+
+    if trimmed.starts_with('[') {
+        let list: Vec<GhRelease> = match serde_json::from_str(trimmed) {
+            Ok(items) => items,
+            Err(err) => {
+                return OtaStatus::Error {
+                    message: format!("invalid release list JSON: {err}"),
+                };
+            }
+        };
+
+        let wanted_non_empty = !preferred_asset.trim().is_empty();
+        let mut best: Option<OtaRelease> = None;
+
+        for item in list {
+            if item.draft || item.prerelease {
+                continue;
+            }
+            let Ok(candidate) = parse_single_release_candidate(item, preferred_asset) else {
+                continue;
+            };
+            if wanted_non_empty && candidate.asset.is_none() {
+                continue;
+            }
+            if !is_newer_version(cur, &candidate.version) {
+                continue;
+            }
+            let is_better = match &best {
+                None => true,
+                Some(existing) => is_newer_version(&existing.version, &candidate.version),
+            };
+            if is_better {
+                best = Some(candidate);
+            }
+        }
+
+        return match best {
+            Some(release) => OtaStatus::UpdateAvailable {
+                current_version: cur.to_string(),
+                release,
+            },
+            None => OtaStatus::UpToDate {
+                current_version: cur.to_string(),
+            },
+        };
+    }
+
+    let gh: GhRelease = match serde_json::from_str(trimmed) {
+        Ok(r) => r,
+        Err(err) => {
+            return OtaStatus::Error {
+                message: format!("invalid release JSON: {err}"),
+            };
+        }
+    };
+
+    let release = match parse_single_release_candidate(gh, preferred_asset) {
+        Ok(r) => r,
+        Err(message) => return OtaStatus::Error { message },
+    };
+
+    if !is_newer_version(cur, &release.version) {
+        return OtaStatus::UpToDate {
+            current_version: cur.to_string(),
+        };
+    }
+
     OtaStatus::UpdateAvailable {
-        current_version: current_version.trim().to_string(),
-        release: OtaRelease {
-            version,
-            tag,
-            release_url: gh.html_url,
-            notes: gh.body.unwrap_or_default(),
-            asset,
-            sha256sums_url,
-        },
+        current_version: cur.to_string(),
+        release,
     }
 }
 

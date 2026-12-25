@@ -184,3 +184,22 @@
   - `cargo xwin clippy` (`x86_64-pc-windows-msvc` & `aarch64-pc-windows-msvc`) `-- -D warnings`: **PASS (0 warnings)**
   - `cargo test --workspace`: **55/55 PASS** (`zgo-core` 23, `zgo-ffi` 7, `zgo-search` 4, `zgo-translate` 15, `zgo-ui` 6)
   - `./scripts/build-windows.sh` + PE audit: `zgo-x64.exe` **17.02 MB** (`17,848,832` B, `Subsystem=2`, `vcruntime140=False`), `zgo-arm64.exe` **14.87 MB** (`15,597,056` B, `Subsystem=2`, `vcruntime140=False`). (`harper-core 3.2` chiếm ~11 MB cho mô hình ngữ pháp offline; lazy-init 0ms khi dùng chế độ Cơ bản.)
+
+---
+
+## 11. Sửa lỗi OTA, Tăng phiên bản `v0.0.2`, Icon Cập nhật Góc phải Dưới & Kết nối `zapp-brain` (`2026-12-25`)
+
+1. **Sửa lỗi cập nhật OTA (`crates/zgo-core/src/updater.rs`, `crates/zgo-windows/src/updater.rs`, `platforms/macos/Sources/Updater.swift`):**
+   - Bổ sung CDN host redirect mới của GitHub (`release-assets.githubusercontent.com`, `github-releases.githubusercontent.com`) vào `ALLOWED_OTA_HOSTS`.
+   - Đổi endpoint từ `/releases/latest` sang `/releases?per_page=15`; bỏ qua `draft`, `prerelease`, và các release thế hệ cũ (v0.1.0, v0.1.1) thiếu asset tương thích (`zgo-x64.exe` / `zgo-arm64.exe` / `zGo-macos.zip`) để không báo lỗi giả.
+   - Windows WinHTTP: thêm header `X-GitHub-Api-Version: 2022-11-28`, tăng `MAX_BINARY_BYTES` lên 96 MB, map lỗi HTTP 404/403/429 rõ ràng, ghi log chẩn đoán vào `zgo.log`, `progress_percent = 0` khi `UpToDate`, và ghi `apply-update.ps1` bằng **UTF-8 BOM + CRLF** để PowerShell 5.1 xử lý chuẩn đường dẫn Unicode.
+2. **Tự động tăng mã phiên bản (`scripts/bump-version.sh`) & nâng lên `v0.0.2`:**
+   - Thêm `scripts/bump-version.sh` cập nhật đồng bộ `Cargo.toml`, `build.rs`, `Info.plist`, `.github/workflows/release.yml`, `scripts/build-windows.sh`, `compact.html`, `index.html`, `README.md`.
+   - Test `zgo-ui` đọc động `env!("CARGO_PKG_VERSION")`.
+3. **UI Icon cập nhật + thông tin phiên bản ở góc phải dưới (`compact.html`, `index.html`):**
+   - Xóa badge phiên bản & nút cập nhật phía trên ở cả 2 giao diện (`compact.html` & `index.html`).
+   - Thêm icon cập nhật (có chấm báo bản mới, quay khi kiểm tra/tải, đổi màu trạng thái) và mã phiên bản ngay bên dưới ở **góc phải dưới**; nhấn khi có bản mới sẽ kích hoạt tải & cập nhật ngay.
+   - Bổ sung trạng thái `installing` và tự hiển thị `ota.message` trên dòng trạng thái `compact.html`.
+4. **Kết nối an toàn vào `zapp-brain` (`$HOME/.zapp-brain`):**
+   - Đăng ký túi tri thức riêng `05-Apps-Knowledge/zgo/` (`zgo-PROFILE.md`, `zgo-LESSONS.md`, `zgo-CASES.md`).
+   - Tạo `docs/LESSONS_LEARNED.md` (6 bài học `[GLOBAL:...]`), `docs/ARCHITECTURE_DECISIONS.md` (3 `### Case:`), `GEMINI.md`, `scripts/sync_to_brain.sh` (dùng `--preserve-profile`, không đụng `.git/hooks`), và cập nhật `AGENTS.md`.

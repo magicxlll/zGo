@@ -716,15 +716,22 @@
       color: var(--danger);
     }
 
-    /* Footer Primary Action */
-    .footer-cta {
+    /* Footer Primary Action + Bottom-Right Update Icon & Version */
+    .footer-bar {
       margin-top: auto;
+      display: flex;
+      align-items: flex-end;
+      gap: 8px;
+      flex: 0 0 auto;
+    }
+
+    .footer-cta {
+      flex: 1 1 auto;
       display: flex;
       align-items: center;
       justify-content: center;
       gap: 7px;
-      width: 100%;
-      height: 34px;
+      height: 36px;
       padding: 0 14px;
       border: 1px solid var(--accent);
       border-radius: var(--radius-sm);
@@ -733,10 +740,89 @@
       font-size: 13px;
       font-weight: 600;
       letter-spacing: -0.005em;
-      flex: 0 0 34px;
       transition: background-color var(--dur-fast) var(--ease-out),
                   border-color var(--dur-fast) var(--ease-out),
                   transform var(--dur-fast) var(--ease-out);
+    }
+
+    .ota-corner {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 2px;
+      flex: 0 0 auto;
+      min-width: 44px;
+    }
+
+    .ota-icon-btn {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 26px;
+      height: 22px;
+      padding: 0;
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-sm);
+      background-color: var(--bg-surface);
+      color: var(--ink-muted);
+      transition: background-color var(--dur-fast) var(--ease-out),
+                  border-color var(--dur-fast) var(--ease-out),
+                  color var(--dur-fast) var(--ease-out),
+                  transform var(--dur-fast) var(--ease-out);
+    }
+
+    .ota-icon-btn:hover:not(:disabled):not([data-state="loading"]) {
+      background-color: var(--bg-subtle);
+      border-color: var(--border-strong);
+      color: var(--ink-primary);
+    }
+
+    .ota-icon-btn:active:not(:disabled):not([data-state="loading"]) {
+      transform: translateY(1px);
+    }
+
+    .ota-icon-btn[data-state="loading"] {
+      pointer-events: none;
+      color: var(--accent);
+      border-color: var(--accent);
+    }
+
+    .ota-icon-btn[data-state="loading"] .ota-icon-svg {
+      animation: spin 720ms linear infinite;
+    }
+
+    .ota-icon-btn[data-state="success"] {
+      border-color: var(--accent);
+      background-color: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .ota-icon-btn[data-state="error"] {
+      border-color: var(--danger);
+      background-color: var(--danger-soft);
+      color: var(--danger);
+    }
+
+    .ota-icon-btn .ota-dot {
+      position: absolute;
+      top: -2px;
+      right: -2px;
+      width: 6px;
+      height: 6px;
+      border-radius: var(--radius-pill);
+      background-color: var(--accent);
+      border: 1px solid var(--bg-canvas);
+    }
+
+    .ota-corner-ver {
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      line-height: 1.1;
+      color: var(--ink-muted);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
     }
 
     .footer-cta:hover {
@@ -779,10 +865,6 @@
           <path d="M19 25 H45 V29.6 L26.9 46.8 H45.5 V52 H18.5 V47.4 L36.6 30.2 H19 Z" fill="#F7F6F3"/>
         </svg>
         <span class="brand-name">zGo</span>
-        <span class="ver-wrap">
-          <span id="compact-ver">v0.0.1</span>
-          <span class="ota-dot" id="ota-dot" hidden title="Có bản cập nhật mới" aria-label="Có bản cập nhật mới"></span>
-        </span>
       </div>
 
       <div class="theme-seg" role="group" aria-label="Giao diện màu">
@@ -895,33 +977,37 @@
     </div>
 
     <!-- Quick Utility Row -->
-    <div class="util-row">
+    <div class="util-row" style="grid-template-columns: 1fr;">
       <button type="button" class="btn" id="btn-convert">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
           <rect x="8" y="3" width="8" height="4" rx="1"/>
           <path d="M16 5h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2"/>
           <path d="M9 13h6M12 10l3 3-3 3"/>
         </svg>
-        <span id="btn-convert-text">Chuyển mã</span>
-      </button>
-
-      <button type="button" class="btn" id="btn-check-ota">
-        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
-          <path d="M21 3v6h-6"/>
-        </svg>
-        <span id="btn-ota-text">Kiểm tra cập nhật</span>
+        <span id="btn-convert-text">Chuyển mã Clipboard (TCVN3 → Unicode)</span>
       </button>
     </div>
 
     <!-- Reserved inline status line -->
-    <div class="inline-status" id="inline-status" role="status" aria-live="polite">zGo v0.0.1 — Sẵn sàng</div>
+    <div class="inline-status" id="inline-status" role="status" aria-live="polite">zGo v0.0.2 — Sẵn sàng</div>
 
-    <!-- Footer Primary CTA -->
-    <button type="button" class="footer-cta" id="btn-open-advanced">
-      <span>Thiết lập chuyên sâu</span>
-      <span class="arrow" aria-hidden="true">&rarr;</span>
-    </button>
+    <!-- Footer Primary CTA + Bottom-Right Update Icon & Version -->
+    <div class="footer-bar">
+      <button type="button" class="footer-cta" id="btn-open-advanced">
+        <span>Thiết lập chuyên sâu</span>
+        <span class="arrow" aria-hidden="true">&rarr;</span>
+      </button>
+      <div class="ota-corner">
+        <button type="button" class="ota-icon-btn" id="btn-check-ota" aria-label="Kiểm tra cập nhật" title="Kiểm tra cập nhật (v0.0.2)">
+          <svg class="icon ota-icon-svg" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
+            <path d="M21 3v6h-6"/>
+          </svg>
+          <span class="ota-dot" id="ota-dot" hidden aria-hidden="true"></span>
+        </button>
+        <span class="ota-corner-ver" id="compact-ver">v0.0.2</span>
+      </div>
+    </div>
   </main>
 
   <script>
@@ -967,7 +1053,7 @@
         },
         ota: {
           state: "idle",
-          current_version: "0.0.1",
+          current_version: "0.0.2",
           latest_version: "",
           update_available: false,
           message: "",
@@ -975,7 +1061,7 @@
         },
         status: {
           engine: "zGo Core",
-          version: "0.0.1",
+          version: "0.0.2",
           hook_active: false,
           focused_app: "",
           app_profile: "normal",
@@ -1001,6 +1087,7 @@
 
       let state = cloneObj(DEFAULT_STATE);
       let statusTimer = null;
+      let lastOtaKey = "";
 
       const $ = (id) => document.getElementById(id);
 
@@ -1014,7 +1101,7 @@
         el.className = level ? `inline-status is-${level}` : "inline-status";
         if (level) {
           statusTimer = window.setTimeout(() => {
-            const ver = (state.status && state.status.version) || "0.0.1";
+            const ver = (state.status && state.status.version) || "0.0.2";
             el.className = "inline-status";
             el.textContent = state.ota && state.ota.update_available && state.ota.latest_version
               ? `Có bản mới v${state.ota.latest_version}`
@@ -1062,13 +1149,17 @@
               state.ota = {
                 ...state.ota,
                 state: "up_to_date",
-                current_version: "0.0.1",
+                current_version: "0.0.2",
                 update_available: false,
-                message: "Bạn đang dùng bản mới nhất (v0.0.1)."
+                message: "Bạn đang dùng bản mới nhất (v0.0.2)."
               };
               render();
-              setInlineStatus("Đã ở bản mới nhất v0.0.1", "success");
+              setInlineStatus("Đã ở bản mới nhất v0.0.2", "success");
             }, 420);
+            break;
+          case "install_update":
+            state.ota = { ...state.ota, state: "downloading", progress_percent: 45, message: "Đang tải bản cập nhật..." };
+            render();
             break;
           case "open_advanced":
             setInlineStatus("Đang mở thiết lập chuyên sâu...", "success");
@@ -1122,32 +1213,50 @@
 
       function renderOta() {
         const ota = state.ota || {};
+        const st = state.status || {};
+        const curVer = ota.current_version || st.version || "0.0.2";
         const btn = $("btn-check-ota");
-        const label = $("btn-ota-text");
         const dot = $("ota-dot");
+        const verEl = $("compact-ver");
+        const pct = Math.max(0, Math.min(100, Number(ota.progress_percent) || 0));
 
         dot.hidden = !ota.update_available;
-        const oldSpinner = btn.querySelector(".spinner");
-        if (oldSpinner) oldSpinner.remove();
         btn.removeAttribute("data-state");
         btn.disabled = false;
 
-        if (ota.state === "checking") {
+        if (ota.state === "checking" || ota.state === "downloading" || ota.state === "verifying" || ota.state === "installing") {
           btn.setAttribute("data-state", "loading");
           btn.disabled = true;
-          const sp = document.createElement("span");
-          sp.className = "spinner";
-          sp.setAttribute("aria-hidden", "true");
-          btn.prepend(sp);
-          label.textContent = "Đang kiểm tra...";
+          btn.title = ota.message || "Đang xử lý cập nhật...";
+          btn.setAttribute("aria-label", btn.title);
+          verEl.textContent = (ota.state === "downloading" || ota.state === "verifying") ? `${pct}%` : `v${curVer}`;
         } else if (ota.update_available && ota.latest_version) {
           btn.setAttribute("data-state", "success");
-          label.textContent = `Có bản v${ota.latest_version}`;
+          btn.title = `Cập nhật ngay lên v${ota.latest_version}`;
+          btn.setAttribute("aria-label", btn.title);
+          verEl.textContent = `v${ota.latest_version}`;
         } else if (ota.state === "error") {
           btn.setAttribute("data-state", "error");
-          label.textContent = "Thử lại cập nhật";
+          btn.title = ota.message || "Lỗi cập nhật — nhấn để thử lại";
+          btn.setAttribute("aria-label", btn.title);
+          verEl.textContent = `v${curVer}`;
         } else {
-          label.textContent = "Kiểm tra cập nhật";
+          btn.title = `Kiểm tra cập nhật (v${curVer})`;
+          btn.setAttribute("aria-label", btn.title);
+          verEl.textContent = `v${curVer}`;
+        }
+
+        const key = `${ota.state || ""}|${ota.message || ""}`;
+        if (key !== lastOtaKey) {
+          lastOtaKey = key;
+          if (ota.message && ota.state && ota.state !== "idle") {
+            const level = ota.state === "error"
+              ? "error"
+              : (ota.state === "up_to_date" || ota.state === "available")
+                ? "success"
+                : "warning";
+            setInlineStatus(ota.message, level);
+          }
         }
       }
 
@@ -1155,7 +1264,7 @@
         applyTheme(state.theme || "system");
 
         const st = state.status || {};
-        const ver = st.version || "0.0.1";
+        const ver = st.version || "0.0.2";
         $("compact-ver").textContent = `v${ver}`;
 
         // Hero V/E
@@ -1259,11 +1368,14 @@
       });
 
       $("btn-check-ota").addEventListener("click", () => {
-        if (state.ota && state.ota.update_available) {
-          post({ cmd: "open_advanced" });
+        if (state.ota && state.ota.update_available && state.ota.state === "available") {
+          state.ota = { ...(state.ota || {}), state: "downloading", message: "Đang tải bản cập nhật..." };
+          renderOta();
+          setInlineStatus("Đang tải bản cập nhật...", "warning");
+          post({ cmd: "install_update" });
           return;
         }
-        state.ota = { ...(state.ota || {}), state: "checking" };
+        state.ota = { ...(state.ota || {}), state: "checking", message: "Đang kiểm tra bản cập nhật mới..." };
         renderOta();
         setInlineStatus("Đang kiểm tra bản cập nhật mới...");
         post({ cmd: "check_update" });

@@ -1,4 +1,4 @@
-//! Self-contained offline dual-UI bundle and Host <-> UI IPC contracts for zGo v0.0.1.
+//! Self-contained offline dual-UI bundle and Host <-> UI IPC contracts for zGo.
 //!
 //! Aesthetic specification: `docs/design/PHILOSOPHY.md` & `docs/design/DESIGN.md`.
 //! Movement: *Warm Paper & Matte Ink*.
@@ -869,7 +869,7 @@ mod tests {
         assert_eq!(parsed.status.engine, "zGo Core");
         assert_eq!(parsed.status.app_profile, "normal");
         assert_eq!(parsed.ota.state, "idle");
-        assert_eq!(parsed.ota.current_version, "0.0.1");
+        assert_eq!(parsed.ota.current_version, env!("CARGO_PKG_VERSION"));
         assert_eq!(parsed.accel_backspace_speed, 3);
         assert_eq!(parsed.terminal_pace_ms, 4);
     }
@@ -878,16 +878,18 @@ mod tests {
     fn compact_html_satisfies_invariants_and_ipc() {
         assert_common_design_invariants("COMPACT_HTML", COMPACT_HTML);
         for needle in [
-            "0.0.1",
+            env!("CARGO_PKG_VERSION"),
             "open_advanced",
             "convert_clipboard",
             "check_update",
+            "install_update",
             "capture_ocr_translate",
             "translate_clipboard",
             "code_terminal",
             "code_mode",
             "ghost_enabled",
             "Thiết lập chuyên sâu",
+            "ota-corner",
         ] {
             assert!(
                 COMPACT_HTML.contains(needle),
@@ -901,7 +903,7 @@ mod tests {
         assert_common_design_invariants("SETTINGS_HTML", SETTINGS_HTML);
         for needle in [
             "Hallmark · pre-emit critique:",
-            "0.0.1",
+            env!("CARGO_PKG_VERSION"),
             "zGo Core",
             "bindAutoHideScrollbar",
             "is-scrolling",
@@ -911,6 +913,7 @@ mod tests {
             "convert_clipboard",
             "check_update",
             "install_update",
+            "ota-corner-fab",
             "add_learned_word",
             "remove_learned_word",
             "clear_learned_words",

@@ -440,8 +440,97 @@
       height: 100vh;
       overflow-y: auto;
       overflow-x: clip;
-      padding: var(--space-6) var(--space-6) var(--space-8);
+      padding: var(--space-6) var(--space-6) 68px;
       min-width: 0;
+    }
+
+    /* Bottom-right floating update icon & version info */
+    .ota-corner-fab {
+      position: fixed;
+      right: 16px;
+      bottom: 12px;
+      z-index: 40;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+    }
+
+    .ota-corner-btn {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 32px;
+      height: 32px;
+      padding: 0;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-md);
+      background-color: var(--bg-surface);
+      color: var(--ink-muted);
+      transition: background-color var(--dur-fast) var(--ease-out),
+                  border-color var(--dur-fast) var(--ease-out),
+                  color var(--dur-fast) var(--ease-out),
+                  transform var(--dur-fast) var(--ease-out);
+    }
+
+    .ota-corner-btn:hover:not(:disabled):not([data-state="loading"]) {
+      background-color: var(--bg-subtle);
+      color: var(--ink-primary);
+    }
+
+    .ota-corner-btn:active:not(:disabled):not([data-state="loading"]) {
+      transform: translateY(1px);
+    }
+
+    .ota-corner-btn[data-state="loading"] {
+      pointer-events: none;
+      color: var(--accent);
+      border-color: var(--accent);
+    }
+
+    .ota-corner-btn[data-state="loading"] .ota-corner-svg {
+      animation: spin 720ms linear infinite;
+    }
+
+    .ota-corner-btn[data-state="success"] {
+      border-color: var(--accent);
+      background-color: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .ota-corner-btn[data-state="error"] {
+      border-color: var(--danger);
+      background-color: var(--danger-soft);
+      color: var(--danger);
+    }
+
+    .ota-corner-dot {
+      position: absolute;
+      top: -2px;
+      right: -2px;
+      width: 7px;
+      height: 7px;
+      border-radius: var(--radius-pill);
+      background-color: var(--accent);
+      border: 1.5px solid var(--bg-canvas);
+    }
+
+    .ota-corner-ver {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      line-height: 1.1;
+      color: var(--ink-muted);
+      background-color: var(--bg-canvas);
+      padding: 1px 5px;
+      border-radius: var(--radius-xs);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .ota-corner-ver.is-update {
+      color: var(--accent);
+      font-weight: 600;
     }
 
     .pane {
@@ -2072,7 +2161,6 @@
           <path d="M19 25 H45 V29.6 L26.9 46.8 H45.5 V52 H18.5 V47.4 L36.6 30.2 H19 Z" fill="#F7F6F3"/>
         </svg>
         <span class="brand-name">zGo</span>
-        <span class="brand-ver" id="brand-ver">v0.0.1</span>
       </div>
 
       <div class="mode-switch" role="group" aria-label="Chế độ gõ nhanh">
@@ -2813,8 +2901,8 @@
             <div class="card-pad">
               <div class="ota-head">
                 <div class="ota-version-line">
-                  <span class="ota-ver-big" id="ota-current-ver">v0.0.1</span>
-                  <span class="section-meta" id="ota-latest-ver" hidden>→ v0.0.1</span>
+                  <span class="ota-ver-big" id="ota-current-ver">v0.0.2</span>
+                  <span class="section-meta" id="ota-latest-ver" hidden>→ v0.0.2</span>
                 </div>
                 <span class="status-chip" id="ota-chip">
                   <span class="dot"></span>
@@ -2826,12 +2914,9 @@
                 <div class="progress-fill" id="ota-progress-fill"></div>
               </div>
 
-              <p class="row-desc" id="ota-message" style="margin: 8px 0 14px;">Nhấn "Kiểm tra cập nhật" để xem có phiên bản zGo mới hơn hay không.</p>
+              <p class="row-desc" id="ota-message" style="margin: 8px 0 14px;">Nhấn biểu tượng cập nhật ở góc phải dưới để kiểm tra phiên bản zGo mới.</p>
 
               <div class="action-bar">
-                <button type="button" class="btn" id="btn-check-update">
-                  <span id="btn-check-update-label">Kiểm tra cập nhật</span>
-                </button>
                 <button type="button" class="btn btn-primary" id="btn-install-update" hidden>
                   <span id="btn-install-update-label">Tải &amp; Cập nhật</span>
                 </button>
@@ -2867,7 +2952,7 @@
             </div>
             <div class="kv-row">
               <span class="kv-key">Phiên bản</span>
-              <span class="kv-val" id="diag-version">0.0.1</span>
+              <span class="kv-val" id="diag-version">0.0.2</span>
             </div>
             <div class="kv-row">
               <span class="kv-key">Bộ bắt phím</span>
@@ -2929,7 +3014,7 @@
             <h2 class="section-title">Giới thiệu</h2>
           </div>
           <div class="card card-pad about-line">
-            <p style="margin:0 0 6px;"><strong>zGo v0.0.1</strong> — Bộ gõ tiếng Việt tối giản viết bằng Rust, hoạt động ngoại tuyến, không quảng cáo, không thu thập dữ liệu.</p>
+            <p style="margin:0 0 6px;"><strong id="about-ver">zGo v0.0.2</strong> — Bộ gõ tiếng Việt tối giản viết bằng Rust, hoạt động ngoại tuyến, không quảng cáo, không thu thập dữ liệu.</p>
             <p style="margin:0;">Phát hành theo giấy phép <strong>GPL-3.0-or-later</strong>.</p>
           </div>
         </div>
@@ -3185,6 +3270,18 @@
         </div>
       </section>
     </main>
+
+    <!-- Bottom-right update icon & version info -->
+    <div class="ota-corner-fab" aria-label="Cập nhật và phiên bản">
+      <button type="button" class="ota-corner-btn" id="btn-check-update" aria-label="Kiểm tra cập nhật" title="Kiểm tra cập nhật (v0.0.2)">
+        <svg class="icon ota-corner-svg" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
+          <path d="M21 3v6h-6"/>
+        </svg>
+        <span class="ota-corner-dot" id="corner-ota-dot" hidden aria-hidden="true"></span>
+      </button>
+      <span class="ota-corner-ver" id="corner-ota-ver">v0.0.2</span>
+    </div>
   </div>
 
   <!-- Floating Toast (supports Undo) -->
@@ -3300,7 +3397,7 @@
         cad_apps: ["acad.exe", "acadlt.exe", "bricscad.exe", "zwcad.exe", "gstarcad.exe"],
         ota: {
           state: "idle",
-          current_version: "0.0.1",
+          current_version: "0.0.2",
           latest_version: "",
           update_available: false,
           message: "",
@@ -3340,7 +3437,7 @@
         shift_left_apps: ["chrome", "msedge", "brave", "firefox", "coccoc"],
         status: {
           engine: "zGo Core",
-          version: "0.0.1",
+          version: "0.0.2",
           hook_active: false,
           focused_app: "",
           app_profile: "normal",
@@ -3591,11 +3688,11 @@
               state.ota = {
                 ...state.ota,
                 state: "up_to_date",
-                current_version: "0.0.1",
+                current_version: "0.0.2",
                 latest_version: "",
                 update_available: false,
                 progress_percent: 0,
-                message: "Chế độ xem trước: bạn đang ở phiên bản v0.0.1."
+                message: "Chế độ xem trước: bạn đang ở phiên bản v0.0.2."
               };
               renderOta();
             }, 480);
@@ -4098,7 +4195,7 @@
       function renderOta() {
         const ota = state.ota || {};
         const otaState = ota.state || "idle";
-        const curVer = ota.current_version || (state.status && state.status.version) || "0.0.1";
+        const curVer = ota.current_version || (state.status && state.status.version) || "0.0.2";
 
         $("nav-ota-dot").hidden = !ota.update_available;
         const OTA_LABELS = {
@@ -4108,6 +4205,7 @@
           up_to_date: "mới nhất",
           downloading: "đang tải",
           verifying: "đang xác minh",
+          installing: "đang cài đặt",
           ready_to_restart: "sẵn sàng khởi động lại",
           error: "lỗi",
         };
@@ -4133,6 +4231,7 @@
           up_to_date: ["is-vi", "Đã mới nhất"],
           downloading: ["is-warn", "Đang tải về"],
           verifying: ["is-warn", "Đang xác minh"],
+          installing: ["is-warn", "Đang cài đặt"],
           ready_to_restart: ["is-vi", "Sẵn sàng khởi động lại"],
           error: ["is-err", "Lỗi cập nhật"]
         };
@@ -4145,6 +4244,7 @@
         const showProgress =
           otaState === "downloading" ||
           otaState === "verifying" ||
+          otaState === "installing" ||
           otaState === "ready_to_restart" ||
           (Number(ota.progress_percent) > 0 && Number(ota.progress_percent) < 100);
         progTrack.hidden = !showProgress;
@@ -4152,25 +4252,42 @@
         progFill.style.width = `${otaState === "ready_to_restart" ? 100 : pct}%`;
 
         $("ota-message").textContent =
-          ota.message || 'Nhấn "Kiểm tra cập nhật" để xem có phiên bản zGo mới hơn hay không.';
+          ota.message || "Nhấn biểu tượng cập nhật ở góc phải dưới để kiểm tra phiên bản zGo mới.";
 
         const checkBtn = $("btn-check-update");
-        const checkLabel = $("btn-check-update-label");
-        const oldCheckSp = checkBtn.querySelector(".spinner");
-        if (oldCheckSp) oldCheckSp.remove();
-        checkBtn.removeAttribute("data-state");
-        checkBtn.disabled = false;
-
-        if (otaState === "checking") {
-          checkBtn.setAttribute("data-state", "loading");
-          checkBtn.disabled = true;
-          const sp = document.createElement("span");
-          sp.className = "spinner";
-          sp.setAttribute("aria-hidden", "true");
-          checkBtn.prepend(sp);
-          checkLabel.textContent = "Đang kiểm tra...";
-        } else {
-          checkLabel.textContent = "Kiểm tra cập nhật";
+        const cornerDot = $("corner-ota-dot");
+        const cornerVer = $("corner-ota-ver");
+        if (cornerDot) cornerDot.hidden = !ota.update_available;
+        if (checkBtn) {
+          checkBtn.removeAttribute("data-state");
+          checkBtn.disabled = false;
+          if (otaState === "checking" || otaState === "downloading" || otaState === "verifying" || otaState === "installing") {
+            checkBtn.setAttribute("data-state", "loading");
+            checkBtn.disabled = true;
+            checkBtn.title = ota.message || "Đang xử lý cập nhật...";
+            checkBtn.setAttribute("aria-label", checkBtn.title);
+          } else if (ota.update_available && ota.latest_version) {
+            checkBtn.setAttribute("data-state", "success");
+            checkBtn.title = `Cập nhật ngay lên v${ota.latest_version}`;
+            checkBtn.setAttribute("aria-label", checkBtn.title);
+          } else if (otaState === "error") {
+            checkBtn.setAttribute("data-state", "error");
+            checkBtn.title = ota.message || "Lỗi cập nhật — nhấn để thử lại";
+            checkBtn.setAttribute("aria-label", checkBtn.title);
+          } else {
+            checkBtn.title = `Kiểm tra cập nhật (v${curVer})`;
+            checkBtn.setAttribute("aria-label", checkBtn.title);
+          }
+        }
+        if (cornerVer) {
+          cornerVer.classList.toggle("is-update", Boolean(ota.update_available && ota.latest_version));
+          if (otaState === "downloading" || otaState === "verifying" || otaState === "installing") {
+            cornerVer.textContent = `${pct}%`;
+          } else if (ota.update_available && ota.latest_version) {
+            cornerVer.textContent = `v${ota.latest_version}`;
+          } else {
+            cornerVer.textContent = `v${curVer}`;
+          }
         }
 
         const installBtn = $("btn-install-update");
@@ -4183,7 +4300,7 @@
         if (otaState === "available") {
           installBtn.hidden = false;
           installLabel.textContent = "Tải & Cập nhật";
-        } else if (otaState === "downloading" || otaState === "verifying") {
+        } else if (otaState === "downloading" || otaState === "verifying" || otaState === "installing") {
           installBtn.hidden = false;
           installBtn.setAttribute("data-state", "loading");
           installBtn.disabled = true;
@@ -4191,7 +4308,11 @@
           sp.className = "spinner";
           sp.setAttribute("aria-hidden", "true");
           installBtn.prepend(sp);
-          installLabel.textContent = otaState === "verifying" ? "Đang xác minh..." : `Đang tải ${pct}%`;
+          installLabel.textContent = otaState === "verifying"
+            ? "Đang xác minh..."
+            : otaState === "installing"
+              ? "Đang cài đặt..."
+              : `Đang tải ${pct}%`;
         } else if (otaState === "ready_to_restart") {
           installBtn.hidden = false;
           installLabel.textContent = "Khởi động lại để cập nhật";
@@ -4202,8 +4323,12 @@
 
       function renderDiagnostics() {
         const st = state.status || {};
-        const ver = st.version || "0.0.1";
-        $("brand-ver").textContent = `v${ver}`;
+        const ver = st.version || "0.0.2";
+        if ($("brand-ver")) $("brand-ver").textContent = `v${ver}`;
+        if ($("about-ver")) $("about-ver").textContent = `zGo v${ver}`;
+        if ($("corner-ota-ver") && !(state.ota && (state.ota.update_available || state.ota.state === "downloading" || state.ota.state === "verifying" || state.ota.state === "installing"))) {
+          $("corner-ota-ver").textContent = `v${ver}`;
+        }
         $("diag-engine").textContent = st.engine || "zGo Core";
         $("diag-version").textContent = ver;
         $("diag-profile").textContent = APP_PROFILE_LABELS[st.app_profile] || "Thông thường";
@@ -5150,10 +5275,16 @@
         });
       }
 
-      // OTA Actions
+      // OTA Actions (bottom-right icon button)
       $("btn-check-update").addEventListener("click", () => {
+        if (state.ota && state.ota.update_available && state.ota.state === "available") {
+          showToast("Đang tải bản cập nhật...");
+          post({ cmd: "install_update" });
+          return;
+        }
         state.ota = { ...(state.ota || {}), state: "checking", message: "Đang kiểm tra cập nhật..." };
         renderOta();
+        showToast("Đang kiểm tra bản cập nhật mới...");
         post({ cmd: "check_update" });
       });
 

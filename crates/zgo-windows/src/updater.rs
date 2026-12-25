@@ -12,9 +12,10 @@ use std::{
 
 use windows::{
     Win32::Networking::WinHttp::{
-        URL_COMPONENTS, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_FLAG_SECURE,
-        WINHTTP_OPTION_REDIRECT_POLICY, WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP,
-        WINHTTP_QUERY_CONTENT_LENGTH, WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE,
+        URL_COMPONENTS, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_ADDREQ_FLAG_ADD,
+        WINHTTP_ADDREQ_FLAG_REPLACE, WINHTTP_FLAG_SECURE, WINHTTP_OPTION_REDIRECT_POLICY,
+        WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP, WINHTTP_QUERY_CONTENT_LENGTH,
+        WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE, WinHttpAddRequestHeaders,
         WinHttpCloseHandle, WinHttpConnect, WinHttpCrackUrl, WinHttpOpen, WinHttpOpenRequest,
         WinHttpQueryDataAvailable, WinHttpQueryHeaders, WinHttpReadData, WinHttpReceiveResponse,
         WinHttpSendRequest, WinHttpSetOption, WinHttpSetTimeouts,
@@ -27,11 +28,14 @@ use zgo_core::updater::{
 };
 use zgo_ui::OtaSnapshot;
 
-use crate::state::{SharedApp, WM_APP_QUIT, to_wide_null, wide_slice_to_string};
+use crate::{
+    diag,
+    state::{SharedApp, WM_APP_QUIT, to_wide_null, wide_slice_to_string},
+};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const MAX_METADATA_BYTES: usize = 2 * 1024 * 1024;
-const MAX_BINARY_BYTES: usize = 64 * 1024 * 1024;
+const MAX_BINARY_BYTES: usize = 96 * 1024 * 1024;
 const METADATA_TIMEOUT_MS: i32 = 15_000;
 const DOWNLOAD_TIMEOUT_MS: i32 = 60_000;
 const INTERNET_SCHEME_HTTPS: i32 = 2;
@@ -205,6 +209,17 @@ where
         );
     }
 
+    if parsed.host.eq_ignore_ascii_case("api.github.com") {
+        let api_hdr = to_wide_null("X-GitHub-Api-Version: 2022-11-28\r\n");
+        unsafe {
+            let _ = WinHttpAddRequestHeaders(
+                request.0,
+                &api_hdr[..api_hdr.len() - 1],
+                WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE,
+            );
+        }
+    }
+
     unsafe {
         WinHttpSendRequest(request.0, None, None, 0, 0, 0)
             .map_err(|e| format!("Gửi yêu cầu cập nhật thất bại: {e}"))?;
@@ -226,7 +241,13 @@ where
         .map_err(|e| format!("Không đọc được mã trạng thái HTTP: {e}"))?;
     }
     if status_code != 200 {
-        return Err(format!("Máy chủ cập nhật trả về mã HTTP {status_code}."));
+        return Err(match status_code {
+            404 => "Chưa có bản phát hành nào trên máy chủ cập nhật.".to_string(),
+            403 | 429 => {
+                "Đang vượt giới hạn truy vấn GitHub, vui lòng thử lại sau ít phút.".to_string()
+            }
+            _ => format!("Máy chủ cập nhật trả về mã HTTP {status_code}."),
+        });
     }
 
     let mut content_len: u32 = 0;
@@ -295,7 +316,7 @@ fn fetch_latest_release(repo: &str) -> Result<OtaStatus, String> {
     if repo.is_empty() || !repo.contains('/') {
         return Err("Chưa cấu hình kho phát hành cập nhật hợp lệ.".to_string());
     }
-    let url = format!("https://api.github.com/repos/{repo}/releases/latest");
+    let url = format!("https://api.github.com/repos/{repo}/releases?per_page=15");
     let bytes = http_get_https(
         &url,
         "application/vnd.github+json",
@@ -352,9 +373,11 @@ pub fn spawn_check_update(shared: Arc<SharedApp>) {
             ));
 
             let current = env!("CARGO_PKG_VERSION");
+            diag::log(&format!("ota check started repo={repo} current={current}"));
             match fetch_latest_release(&repo) {
                 Ok(OtaStatus::UpdateAvailable { release, .. }) => {
                     if release.asset.is_some() {
+                        diag::log(&format!("ota update available version={}", release.version));
                         shared.set_ota_snapshot(make_snapshot(
                             "available",
                             release.version.clone(),
@@ -363,25 +386,30 @@ pub fn spawn_check_update(shared: Arc<SharedApp>) {
                             0,
                         ));
                     } else {
+                        let msg =
+                            format!("Phát hiện bản mới nhưng thiếu tệp {}.", target_asset_name());
+                        diag::log(&format!("ota check missing asset: {msg}"));
                         shared.set_ota_snapshot(make_snapshot(
                             "error",
                             release.version,
                             false,
-                            format!("Phát hiện bản mới nhưng thiếu tệp {}.", target_asset_name()),
+                            msg,
                             0,
                         ));
                     }
                 }
                 Ok(OtaStatus::UpToDate { .. }) => {
+                    diag::log(&format!("ota up to date current={current}"));
                     shared.set_ota_snapshot(make_snapshot(
                         "up_to_date",
                         current.to_string(),
                         false,
                         format!("Bạn đang dùng phiên bản mới nhất (v{current})."),
-                        100,
+                        0,
                     ));
                 }
                 Ok(OtaStatus::Error { message }) => {
+                    diag::log(&format!("ota check parse error: {message}"));
                     shared.set_ota_snapshot(make_snapshot(
                         "error",
                         String::new(),
@@ -391,6 +419,7 @@ pub fn spawn_check_update(shared: Arc<SharedApp>) {
                     ));
                 }
                 Err(err) => {
+                    diag::log(&format!("ota check failed: {err}"));
                     shared.set_ota_snapshot(make_snapshot("error", String::new(), false, err, 0));
                 }
             }
@@ -462,9 +491,13 @@ if ($replaced) {{
         sums_file = ps_quote(&sums_path.display().to_string()),
     );
 
+    let script_crlf = script.replace("\r\n", "\n").replace('\n', "\r\n");
     let mut file = File::create(script_path)
         .map_err(|e| format!("Không tạo được tệp kịch bản cập nhật: {e}"))?;
-    file.write_all(script.as_bytes())
+    // UTF-8 BOM guarantees Windows PowerShell 5.1 preserves Unicode paths.
+    file.write_all(&[0xEF, 0xBB, 0xBF])
+        .map_err(|e| format!("Không ghi được tệp kịch bản cập nhật: {e}"))?;
+    file.write_all(script_crlf.as_bytes())
         .map_err(|e| format!("Không ghi được tệp kịch bản cập nhật: {e}"))?;
     let _ = file.sync_all();
     Ok(())
@@ -485,6 +518,7 @@ pub fn spawn_install_update(shared: Arc<SharedApp>) {
                 .unwrap_or_default();
 
             let result: Result<String, String> = (|| {
+                diag::log(&format!("ota install started repo={repo}"));
                 shared.set_ota_snapshot(make_snapshot(
                     "downloading",
                     String::new(),
@@ -496,6 +530,9 @@ pub fn spawn_install_update(shared: Arc<SharedApp>) {
                 let release = match fetch_latest_release(&repo)? {
                     OtaStatus::UpdateAvailable { release, .. } => release,
                     OtaStatus::UpToDate { current_version } => {
+                        diag::log(&format!(
+                            "ota install skipped; already up to date v{current_version}"
+                        ));
                         return Ok(format!(
                             "Bạn đang dùng phiên bản mới nhất (v{current_version})."
                         ));
@@ -512,6 +549,7 @@ pub fn spawn_install_update(shared: Arc<SharedApp>) {
                     "Bản phát hành thiếu tệp kiểm tra toàn vẹn SHA256SUMS.txt.".to_string()
                 })?;
 
+                diag::log(&format!("ota downloading v{latest} asset={asset_name}"));
                 let dir = updates_dir()?;
                 let new_exe_path = dir.join(format!("{asset_name}.new"));
                 let sums_path = dir.join("SHA256SUMS.txt");
@@ -572,10 +610,12 @@ pub fn spawn_install_update(shared: Arc<SharedApp>) {
                     .map_err(|e| format!("Không tính được mã băm SHA-256: {e}"))?;
                 if !verify_sha256_hex(&actual_hash, &expected_hash) {
                     let _ = fs::remove_file(&new_exe_path);
+                    diag::log(&format!("ota sha256 mismatch for v{latest}"));
                     return Err(
                         "Mã băm SHA-256 không khớp — đã hủy cập nhật vì lý do an toàn.".to_string(),
                     );
                 }
+                diag::log(&format!("ota sha256 verified for v{latest}"));
 
                 let target_exe = env::current_exe()
                     .map_err(|e| format!("Không xác định được đường dẫn ứng dụng hiện tại: {e}"))?;
@@ -610,11 +650,15 @@ pub fn spawn_install_update(shared: Arc<SharedApp>) {
                     .spawn()
                     .map_err(|e| format!("Không khởi chạy được trình cài đặt bản cập nhật: {e}"))?;
 
+                diag::log(&format!(
+                    "ota apply script launched for v{latest}; exiting for swap"
+                ));
                 shared.post_tray(WM_APP_QUIT);
                 Ok(format!("Đang cập nhật lên v{latest}..."))
             })();
 
             if let Err(err) = result {
+                diag::log(&format!("ota install failed: {err}"));
                 shared.set_ota_snapshot(make_snapshot("error", String::new(), false, err, 0));
             }
             shared.ota_busy.store(false, Ordering::Release);

@@ -1,0 +1,28 @@
+# Bài học Xương máu — zGo (`zgo`)
+
+> Tự động đồng bộ về `$HOME/.zapp-brain/05-Apps-Knowledge/zgo/zgo-LESSONS.md` qua `bash scripts/sync_to_brain.sh`.
+> Gắn nhãn `[GLOBAL:security|uiux|audio|git]` cho các bài học dùng chung toàn hệ sinh thái **zApp**.
+
+1. **Con trỏ treo từ `Vec<u16>` rỗng trong Win32 `DrawTextW` (`0xC0000005` / `0xC000041D`) [GLOBAL:security]:**
+   - Trong Rust, `.as_ptr()` của `Vec<u16>` rỗng trả về địa chỉ căn chỉnh khác null (`0x2`), khiến `user32.dll!DrawTextW` đọc bộ nhớ rác và sập ngay `WM_PAINT` đầu tiên.
+   - Quy tắc: Mọi hàm vẽ GDI (`DrawTextW`, `GetTextExtentPoint32W`) phải đi qua wrapper `draw_text_safe` bỏ qua khi chuỗi rỗng hoặc cửa sổ ẩn.
+
+2. **Chặn chuột `WH_MOUSE_LL` gây giật lag hệ thống khi khởi động [GLOBAL:uiux]:**
+   - `WH_MOUSE_LL` chặn đồng bộ mọi `WM_MOUSEMOVE` (125–1000+ Hz); khi luồng hook tranh chấp CPU lúc mới mở app sẽ làm chuột giật cà giật.
+   - Quy tắc: Không cài `WH_MOUSE_LL`; dùng Raw Input bất đồng bộ (`RegisterRawInputDevices` + `RIDEV_INPUTSINK` + `WM_INPUT` chỉ lọc sự kiện click chuột) và gọi `DefWindowProcW` đúng chuẩn.
+
+3. **Edge WebView2 kẹt màn hình trắng khi ẩn cả cửa sổ con `WRY_WEBVIEW` [GLOBAL:uiux]:**
+   - Gọi `with_visible(false)` đồng thời trên cả `tao::Window` và child WebView2 khiến Chromium trì hoãn compositor, dẫn đến cửa sổ trắng trơn sau khi hiện.
+   - Quy tắc: Giữ child WebView2 `with_visible(true)` bên trong parent HWND ẩn, chủ động đồng bộ `WM_SIZE` / bounds sau `ShowWindow` (`InvalidateRect` + `UpdateWindow`), và retry `load_html` một lần nếu fallback timer bắn trước `PageLoaded`.
+
+4. **Win32 `OpenClipboard(HWND(null))` làm lỗi `SetClipboardData` & AutoCAD `vi?t` [GLOBAL:uiux]:**
+   - Theo MSDN, `EmptyClipboard()` sau `OpenClipboard(NULL)` đặt owner là `NULL` và có thể khiến `SetClipboardData` thất bại, làm fallback `KEYEVENTF_UNICODE` biến ký tự ngoài Windows-1252 (`ệ`) thành `?` trong AutoCAD Enhanced Attribute Editor.
+   - Quy tắc: Luôn truyền HWND thật của tiến trình (`tray_hwnd`) cho `OpenClipboard`, ưu tiên `SendMessageTimeoutW(WM_PASTE)` đồng bộ cho control Unicode `Edit`/`RichEdit`, và fallback `Ctrl+V` kèm scan code `MapVirtualKeyW`.
+
+5. **GitHub Releases OTA: redirect CDN mới, lọc asset tương thích & PowerShell BOM [GLOBAL:git]:**
+   - GitHub hiện chuyển hướng tải asset sang `release-assets.githubusercontent.com` (và `github-releases.githubusercontent.com`). Dùng `/releases/latest` dễ mắc kẹt ở tag thế hệ cũ thiếu asset mới.
+   - Quy tắc: Đưa đủ CDN host của GitHub vào allowlist HTTPS, truy vấn `/releases?per_page=15` lọc bỏ `draft`/`prerelease`/release thiếu `preferred_asset`, tăng `MAX_BINARY_BYTES` lên 96 MB, và ghi script PowerShell 5.1 bằng **UTF-8 BOM + CRLF** để giữ nguyên đường dẫn Unicode.
+
+6. **Single-instance takeover bị rò rỉ mutex handle & thiếu ACK ping [GLOBAL:security]:**
+   - Khi tiến trình mới thấy `ERROR_ALREADY_EXISTS` từ `CreateMutexW`, phải đóng ngay handle trùng trước khi kết thúc tiến trình cũ, nếu không chính tiến trình mới sẽ giữ named mutex sống mãi.
+   - Quy tắc: Kết hợp `WM_APP_PING` trả ACK đặc trưng (`ZGO_PING_ACK`) để phân biệt bản cũ/bản treo/bản khác đường dẫn và tự takeover sạch sẽ.

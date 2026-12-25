@@ -835,6 +835,12 @@ fn ota_url_semver_release_parse_and_sha256_verification() {
     assert!(is_allowed_ota_url(
         "https://objects.githubusercontent.com/some/blob"
     ));
+    assert!(is_allowed_ota_url(
+        "https://release-assets.githubusercontent.com/github-production-release-asset/123"
+    ));
+    assert!(is_allowed_ota_url(
+        "https://github-releases.githubusercontent.com/123/zgo-x64.exe"
+    ));
     assert!(!is_allowed_ota_url("http://github.com/magicxlll/zGo"));
     assert!(!is_allowed_ota_url(
         "https://github.com@evil.example/zgo.exe"
@@ -879,6 +885,95 @@ fn ota_url_semver_release_parse_and_sha256_verification() {
     }
     assert!(matches!(
         parse_github_release(payload, "0.0.2", "zgo-x64.exe"),
+        OtaStatus::UpToDate { .. }
+    ));
+
+    // Array parsing skips drafts, prereleases, and legacy v0.1 releases lacking preferred_asset.
+    let list_payload = r#"[
+        {
+            "tag_name": "v0.1.1",
+            "html_url": "https://github.com/magicxlll/zGo/releases/tag/v0.1.1",
+            "body": "Legacy v0.1",
+            "draft": false,
+            "prerelease": false,
+            "assets": [
+                {
+                    "name": "zgo-host-0.1.1-windows-x64.exe",
+                    "browser_download_url": "https://github.com/magicxlll/zGo/releases/download/v0.1.1/zgo-host-0.1.1-windows-x64.exe",
+                    "size": 999
+                }
+            ]
+        },
+        {
+            "tag_name": "v0.0.9",
+            "html_url": "https://github.com/magicxlll/zGo/releases/tag/v0.0.9",
+            "draft": true,
+            "prerelease": false,
+            "assets": [
+                {
+                    "name": "zgo-x64.exe",
+                    "browser_download_url": "https://github.com/magicxlll/zGo/releases/download/v0.0.9/zgo-x64.exe",
+                    "size": 100
+                }
+            ]
+        },
+        {
+            "tag_name": "v0.0.8-beta.1",
+            "html_url": "https://github.com/magicxlll/zGo/releases/tag/v0.0.8-beta.1",
+            "draft": false,
+            "prerelease": true,
+            "assets": [
+                {
+                    "name": "zgo-x64.exe",
+                    "browser_download_url": "https://github.com/magicxlll/zGo/releases/download/v0.0.8-beta.1/zgo-x64.exe",
+                    "size": 100
+                }
+            ]
+        },
+        {
+            "tag_name": "v0.0.3",
+            "html_url": "https://github.com/magicxlll/zGo/releases/tag/v0.0.3",
+            "body": "v2 release",
+            "draft": false,
+            "prerelease": false,
+            "assets": [
+                {
+                    "name": "zgo-x64.exe",
+                    "browser_download_url": "https://github.com/magicxlll/zGo/releases/download/v0.0.3/zgo-x64.exe",
+                    "size": 2048
+                },
+                {
+                    "name": "SHA256SUMS.txt",
+                    "browser_download_url": "https://release-assets.githubusercontent.com/123/SHA256SUMS.txt",
+                    "size": 128
+                }
+            ]
+        }
+    ]"#;
+    match parse_github_release(list_payload, "0.0.2", "zgo-x64.exe") {
+        OtaStatus::UpdateAvailable { release, .. } => {
+            assert_eq!(release.version, "0.0.3");
+            assert_eq!(release.asset.unwrap().name, "zgo-x64.exe");
+            assert!(release.sha256sums_url.is_some());
+        }
+        other => panic!("expected UpdateAvailable v0.0.3, got {other:?}"),
+    }
+    assert!(matches!(
+        parse_github_release(list_payload, "0.0.3", "zgo-x64.exe"),
+        OtaStatus::UpToDate { .. }
+    ));
+
+    let legacy_only = r#"[{
+        "tag_name": "v0.1.1",
+        "html_url": "https://github.com/magicxlll/zGo/releases/tag/v0.1.1",
+        "assets": [{
+            "name": "zgo-host-0.1.1-windows-x64.exe",
+            "browser_download_url": "https://github.com/magicxlll/zGo/releases/download/v0.1.1/zgo-host-0.1.1-windows-x64.exe",
+            "size": 999
+        }]
+    }]"#;
+    assert!(matches!(
+        parse_github_release(legacy_only, "0.0.2", "zgo-x64.exe"),
         OtaStatus::UpToDate { .. }
     ));
 
