@@ -16,6 +16,7 @@ COMPACT_HTML_SRC="${ROOT_DIR}/crates/zgo-ui/assets/compact.html"
 INDEX_HTML_SRC="${ROOT_DIR}/crates/zgo-ui/assets/index.html"
 TRANSLATE_HTML_SRC="${ROOT_DIR}/crates/zgo-ui/assets/translate.html"
 SEARCH_HTML_SRC="${ROOT_DIR}/crates/zgo-ui/assets/search.html"
+PERMISSIONS_HTML_SRC="${ROOT_DIR}/crates/zgo-ui/assets/permissions.html"
 PLIST_SRC="${MACOS_DIR}/Info.plist"
 LIB_FFI="${ROOT_DIR}/target/release/libzgo_ffi.a"
 
@@ -66,6 +67,7 @@ cp "${COMPACT_HTML_SRC}" "${RESOURCES_DIR}/compact.html"
 cp "${INDEX_HTML_SRC}" "${RESOURCES_DIR}/index.html"
 cp "${TRANSLATE_HTML_SRC}" "${RESOURCES_DIR}/translate.html"
 cp "${SEARCH_HTML_SRC}" "${RESOURCES_DIR}/search.html"
+cp "${PERMISSIONS_HTML_SRC}" "${RESOURCES_DIR}/permissions.html"
 cp "${ICON_ICNS}" "${RESOURCES_DIR}/AppIcon.icns"
 
 swiftc -O -swift-version 5 \

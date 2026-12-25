@@ -42,7 +42,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         bridge.start()
         refreshUI()
 
-        if isFirstLaunch {
+        if !bridge.hasRequiredPermissions {
+            settingsController.showPermissions()
+        } else if isFirstLaunch {
             settingsController.showCompact()
         }
     }
@@ -186,7 +188,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusMenu.addItem(refreshItem)
 
         let accessItem = NSMenuItem(
-            title: "Cấp quyền Trợ năng...",
+            title: "Cấp quyền hệ thống...",
             action: #selector(handleGrantAccessibility),
             keyEquivalent: ""
         )
@@ -222,8 +224,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let header = listenerStatusItem {
             if bridge.listenerActive {
                 header.title = "zGo — Bộ bắt phím đang hoạt động"
-            } else if !AXIsProcessTrusted() {
-                header.title = "zGo — Cần cấp quyền Trợ năng"
+            } else if !bridge.hasRequiredPermissions {
+                header.title = "zGo — Cần cấp quyền hệ thống"
             } else {
                 header.title = "zGo — Bộ bắt phím chưa kích hoạt"
             }
@@ -236,7 +238,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item.state = (slug == currentMethod) ? .on : .off
         }
 
-        accessibilityItem?.isHidden = bridge.listenerActive && AXIsProcessTrusted()
+        accessibilityItem?.isHidden = false
 
         if settingsController.isAnyOpen {
             settingsController.pushSnapshot()
@@ -347,7 +349,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func handleGrantAccessibility() {
-        bridge.promptAccessibilityPermission()
+        settingsController.showPermissions()
     }
 
     @objc private func handleQuit() {

@@ -526,12 +526,60 @@ final class RustBridge {
         translateService.applyTheme(theme)
     }
 
+    var isMacOS27OrLater: Bool {
+        ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27
+    }
+
+    var macOSVersionString: String {
+        let v = ProcessInfo.processInfo.operatingSystemVersion
+        return "\(v.majorVersion).\(v.minorVersion)"
+    }
+
+    var hasRequiredPermissions: Bool {
+        AXIsProcessTrusted() && CGPreflightListenEventAccess()
+    }
+
+    func permissionsStatusDict() -> [String: Any] {
+        [
+            "accessibility": AXIsProcessTrusted(),
+            "input_monitoring": CGPreflightListenEventAccess(),
+            "screen_recording": CGPreflightScreenCaptureAccess(),
+            "listener_active": listenerActive,
+            "macos_version": macOSVersionString,
+            "is_macos_27_or_later": isMacOS27OrLater,
+            "app_path": Bundle.main.bundleURL.path,
+        ]
+    }
+
     func promptAccessibilityPermission() {
         let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         _ = AXIsProcessTrustedWithOptions(options)
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+        // On macOS 27+, Accessibility is reserved for screen readers; third-party IMEs must be
+        // added under Privacy & Security > System & App Protection Override.
+        let urlStr = isMacOS27OrLater
+            ? "x-apple.systempreferences:com.apple.preference.security"
+            : "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+        if let url = URL(string: urlStr) {
             NSWorkspace.shared.open(url)
         }
+    }
+
+    func promptInputMonitoringPermission() {
+        _ = CGRequestListenEventAccess()
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    func promptScreenRecordingPermission() {
+        _ = CGRequestScreenCaptureAccess()
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    func revealAppInFinder() {
+        NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
     }
 
     func setVietnameseEnabled(_ enabled: Bool, rememberForApp: Bool = true) {
@@ -1058,9 +1106,16 @@ final class RustBridge {
     private func installEventTap() {
         guard eventTap == nil else { return }
 
-        guard AXIsProcessTrusted() else {
+        if !AXIsProcessTrusted() {
             listenerActive = false
-            lastError = "Chưa cấp quyền Trợ năng (Accessibility). Mở System Settings > Privacy & Security > Accessibility để bật zGo."
+            lastError = isMacOS27OrLater
+                ? "Chưa cấp quyền Điều khiển hệ thống. Mở System Settings > Privacy & Security > System & App Protection Override để thêm zGo."
+                : "Chưa cấp quyền Trợ năng (Accessibility). Mở System Settings > Privacy & Security > Accessibility để bật zGo."
+            return
+        }
+        guard CGPreflightListenEventAccess() else {
+            listenerActive = false
+            lastError = "Chưa cấp quyền Giám sát Bàn phím (Input Monitoring). Mở System Settings > Privacy & Security > Input Monitoring để bật zGo."
             return
         }
 

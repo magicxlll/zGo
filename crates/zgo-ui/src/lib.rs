@@ -18,6 +18,9 @@ pub const TRANSLATE_HTML: &str = include_str!("../assets/translate.html");
 /// Standalone instant file & content search interface HTML (`780x540`).
 pub const SEARCH_HTML: &str = include_str!("../assets/search.html");
 
+/// First-launch macOS permissions onboarding sheet HTML (`560x500`).
+pub const PERMISSIONS_HTML: &str = include_str!("../assets/permissions.html");
+
 /// Official vector brand glyph (`#1B6B5A` lacquer jade + `#F7F6F3` roman `z` & acute mark).
 pub const APP_ICON_SVG: &str = include_str!("../../../assets/icons/zgo-logo.svg");
 
@@ -976,6 +979,22 @@ mod tests {
             assert!(
                 SEARCH_HTML.contains(needle),
                 "SEARCH_HTML missing: {needle}"
+            );
+        }
+
+        assert_common_design_invariants("PERMISSIONS_HTML", PERMISSIONS_HTML);
+        for needle in [
+            "open_perm_accessibility",
+            "open_perm_input",
+            "open_perm_screen",
+            "reveal_app_in_finder",
+            "refresh_permissions",
+            "finish_permissions",
+            "System &amp; App Protection Override",
+        ] {
+            assert!(
+                PERMISSIONS_HTML.contains(needle),
+                "PERMISSIONS_HTML missing: {needle}"
             );
         }
     }

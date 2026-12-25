@@ -46,7 +46,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
     private let advancedSlot = ManagedWebWindow()
     private let translateSlot = ManagedWebWindow()
     private let searchSlot = ManagedWebWindow()
+    private let permissionsSlot = ManagedWebWindow()
     private var pendingTranslatePrefill: String?
+    private var permissionsPollTimer: Timer?
 
     init(bridge: RustBridge) {
         self.bridge = bridge
@@ -71,7 +73,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
     }
 
     var isAnyOpen: Bool {
-        compactSlot.isOpen || advancedSlot.isOpen || translateSlot.isOpen || searchSlot.isOpen
+        compactSlot.isOpen || advancedSlot.isOpen || translateSlot.isOpen || searchSlot.isOpen || permissionsSlot.isOpen
     }
 
     func showCompact() {
@@ -166,12 +168,62 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
         )
     }
 
+    func showPermissions() {
+        if let existing = permissionsSlot.window {
+            applyThemeAppearance(bridge.config.theme)
+            existing.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            pushPermissionsStatus()
+            startPermissionsPoll()
+            return
+        }
+
+        let size = NSSize(width: 580, height: 520)
+        openWindow(
+            slot: permissionsSlot,
+            title: "zGo — Cấp quyền hệ thống",
+            resourceName: "permissions",
+            size: size,
+            minSize: NSSize(width: 520, height: 480),
+            resizable: true
+        )
+        startPermissionsPoll()
+    }
+
+    private func startPermissionsPoll() {
+        permissionsPollTimer?.invalidate()
+        permissionsPollTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            guard let self = self, self.permissionsSlot.isOpen else {
+                self?.permissionsPollTimer?.invalidate()
+                self?.permissionsPollTimer = nil
+                return
+            }
+            if self.bridge.hasRequiredPermissions && !self.bridge.listenerActive {
+                self.bridge.refreshListener()
+            }
+            self.pushPermissionsStatus()
+        }
+    }
+
+    private func stopPermissionsPoll() {
+        permissionsPollTimer?.invalidate()
+        permissionsPollTimer = nil
+    }
+
+    private func pushPermissionsStatus() {
+        pushObject([
+            "type": "permissions_status",
+            "data": bridge.permissionsStatusDict(),
+        ], to: permissionsSlot)
+    }
+
     func pushSnapshot() {
         let json = bridge.buildSnapshotJSON()
         pushJSON(json, to: compactSlot)
         pushJSON(json, to: advancedSlot)
         pushJSON(json, to: translateSlot)
         pushJSON(json, to: searchSlot)
+        pushJSON(json, to: permissionsSlot)
     }
 
     func applyThemeAppearance(_ theme: String) {
@@ -189,6 +241,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
         advancedSlot.window?.appearance = appearance
         translateSlot.window?.appearance = appearance
         searchSlot.window?.appearance = appearance
+        permissionsSlot.window?.appearance = appearance
         bridge.applyOverlayTheme(theme)
     }
 
@@ -268,6 +321,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
         if advancedSlot.window === window { return advancedSlot }
         if translateSlot.window === window { return translateSlot }
         if searchSlot.window === window { return searchSlot }
+        if permissionsSlot.window === window { return permissionsSlot }
         return nil
     }
 
@@ -277,6 +331,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
         if advancedSlot.webView === webView { return advancedSlot }
         if translateSlot.webView === webView { return translateSlot }
         if searchSlot.webView === webView { return searchSlot }
+        if permissionsSlot.webView === webView { return permissionsSlot }
         return nil
     }
 
@@ -316,6 +371,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
         else {
             return
         }
+        if closedSlot === permissionsSlot {
+            stopPermissionsPoll()
+        }
         closedSlot.release()
     }
 
@@ -327,6 +385,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
         pushSnapshot(to: loadedSlot)
         if loadedSlot === searchSlot {
             pushJSON("{\"type\":\"search_status\",\"data\":\(bridge.currentSearchStatusJSON())}", to: searchSlot)
+        } else if loadedSlot === permissionsSlot {
+            pushPermissionsStatus()
         } else if loadedSlot === translateSlot, let prefill = pendingTranslatePrefill {
             pendingTranslatePrefill = nil
             pushObject([
@@ -388,6 +448,33 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
 
         case "open_search":
             showSearch()
+
+        case "permissions_status":
+            pushPermissionsStatus()
+
+        case "open_perm_accessibility":
+            bridge.promptAccessibilityPermission()
+            pushPermissionsStatus()
+
+        case "open_perm_input":
+            bridge.promptInputMonitoringPermission()
+            pushPermissionsStatus()
+
+        case "open_perm_screen":
+            bridge.promptScreenRecordingPermission()
+            pushPermissionsStatus()
+
+        case "reveal_app_in_finder":
+            bridge.revealAppInFinder()
+
+        case "refresh_permissions":
+            bridge.refreshListener()
+            pushPermissionsStatus()
+
+        case "finish_permissions":
+            stopPermissionsPoll()
+            permissionsSlot.window?.close()
+            showCompact()
 
         case "copy_text":
             let text = (payload["text"] as? String) ?? ""

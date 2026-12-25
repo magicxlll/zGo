@@ -30,3 +30,7 @@
 7. **macOS ad-hoc signing làm mất hiệu lực quyền Accessibility khi nâng cấp [GLOBAL:uiux]:**
    - Khi đóng gói lại bằng `codesign --sign -`, `cdhash` thay đổi khiến macOS `tccd` từ chối `kTCCServiceAccessibility` (`Failed to match existing code requirement`, `authValue=0`) dù công tắc trong System Settings vẫn hiển thị **ON**.
    - Quy tắc: Tự động chọn chứng chỉ cục bộ cố định (`zGo Local Code Sign` / `ZGO_CODESIGN_IDENTITY`) trong `scripts/build-macos.sh` nếu có, tự động gọi lại `installEventTap()` khi chuyển app và `AXIsProcessTrusted() == true`, và reset entry cũ bằng `tccutil reset Accessibility dev.zgo.ime` nếu dùng ad-hoc.
+
+8. **macOS 27.3 tách Accessibility khỏi `System & App Protection Override` [GLOBAL:uiux]:**
+   - Trên macOS 27.3+, mục **Privacy & Security → Accessibility** chỉ dành cho công cụ trợ năng có entitlement riêng của Apple (không còn nút `+` thêm bộ gõ). Ứng dụng IME/phím tắt bên thứ ba phải thêm vào **Privacy & Security → System & App Protection Override** và chọn **Bypass System Protections**, đồng thời bật **Input Monitoring**.
+   - Quy tắc: Luôn mở bảng hướng dẫn cấp quyền trực quan (`permissions.html`) tự động khi thiếu `AXIsProcessTrusted()` hoặc `CGPreflightListenEventAccess()`, kèm polling 1s, nút **Hiện zGo trong Finder** để kéo-thả nhanh và mở đúng nhánh Settings theo phiên bản OS.

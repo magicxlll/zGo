@@ -230,3 +230,14 @@
   - `RustBridge.swift`: Tự gắn lại `installEventTap()` trong `didActivateApplicationNotification` ngay khi `!listenerActive && AXIsProcessTrusted()`.
   - `scripts/build-macos.sh`: Hỗ trợ `ZGO_CODESIGN_IDENTITY` và tự ưu tiên chứng chỉ cố định `"zGo Local Code Sign"` nếu có trong keychain (fallback ad-hoc `-` khi chưa tạo).
   - Tăng phiên bản `v0.0.4` và cài sẵn `/Applications/zGo.app` để người dùng chỉ cần cấp lại Accessibility **1 lần**.
+
+---
+
+## 14. Bảng Kích hoạt Quyền macOS 27.3 (`permissions.html`, `v0.0.5`, `2026-12-25`)
+
+- **Xác minh chênh lệch `v0.0.2` → `v0.0.3`/`v0.0.4`:**
+  - `git diff 265b7cd..b0243e0` xác nhận lõi gõ Telex/VNI và `emitReplacement` không đổi.
+  - Log `tccd` trên PID `20839`: `kTCCServiceListenEvent` (`authValue=2`), nhưng `kTCCServiceAccessibility` (`authValue=1`, `records=0`, `event=trusted result=0 access=none`) — do `v0.0.3` đổi ad-hoc `cdhash` làm mất quyền cũ, sau đó macOS 27.3 đã tách mục **Accessibility** cũ (chỉ dành cho trình đọc màn hình) sang **System & App Protection Override**.
+- **Giải pháp:**
+  - Thêm `crates/zgo-ui/assets/permissions.html` (`PERMISSIONS_HTML`, `580×520`, *Warm Paper & Matte Ink*, Dark/Light, invariant test PASS) tự động mở khi khởi chạy mà thiếu quyền bắt buộc (`AXIsProcessTrusted()` hoặc `CGPreflightListenEventAccess()`).
+  - Polling trực tiếp mỗi `1s`, tự gắn lại `CGEventTap` khi đủ quyền, nút mở từng mục System Settings (nhận diện `macOS >= 27` để không đẩy nhầm vào pane Accessibility bị khóa), nút **Hiện zGo trong Finder** để kéo-thả vào danh sách quyền, và mục menu **Cấp quyền hệ thống...** luôn hiển thị.
