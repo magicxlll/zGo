@@ -1385,6 +1385,16 @@ fn ghost_is_confident_language_aware_and_learns_from_rejection() {
         replacement: "xin chào".into(),
     };
     assert_eq!(split_first_word(&macro_preview), None);
+
+    // The last word is accepted whole, whether it completes a typed word or follows a space.
+    for (suffix, replacement, replace_len) in [("tra", "tra", 0), ("ình", "trình", 2)] {
+        let last = GhostSuggestion {
+            suffix: suffix.into(),
+            replacement: replacement.into(),
+            replace_len,
+        };
+        assert_eq!(split_first_word(&last), Some(last));
+    }
 }
 
 #[test]

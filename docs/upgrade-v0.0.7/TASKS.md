@@ -252,14 +252,14 @@ Ghi kết quả thật: đạt / hỏng / chưa chạy. Cần người dùng ho�
 | Ca | Windows | macOS |
 |---|---|---|
 | Telex và VNI, gõ nhanh 60 giây, không rơi chữ | chưa chạy | Telex: đạt (người dùng gõ thật 336 và 407 phím). VNI: đạt khi mô phỏng, chưa gõ thật |
-| Terminal: gõ lệnh, Tab hoàn thành lệnh vẫn chạy | chưa chạy | gõ lệnh và chữ có dấu: đạt; Tab hoàn thành: chưa chạy |
+| Terminal: gõ lệnh, Tab hoàn thành lệnh vẫn chạy | chưa chạy | gõ lệnh và chữ có dấu, Tab tới được chương trình: đạt |
 | Trình soạn mã: vùng soạn thảo và terminal tích hợp | chưa chạy | chưa chạy |
-| Ô chat/prompt AI trên trình duyệt: Enter gửi bình thường | chưa chạy | đạt trên Chrome (trang thử); Safari chưa chạy |
-| Ô mật khẩu: ra phím thô, không ghost, từ đã học không tăng | chưa chạy | phím thô: đạt trên Chrome; phần học: chưa đo riêng |
+| Ô chat/prompt AI trên trình duyệt: Enter gửi bình thường | chưa chạy | đạt trên Chrome và Safari (trang thử) |
+| Ô mật khẩu: ra phím thô, không ghost, từ đã học không tăng | chưa chạy | đạt trên Chrome và Safari; mật khẩu thử không có trong dữ liệu đã học |
 | Trang ngân hàng: ô nội dung có và không bỏ dấu | chưa chạy | có dấu, không ghost: đạt trên Chrome (trang mô phỏng); không dấu: đạt khi mô phỏng |
 | `her`, Backspace, `r` → `hẻ`; lần hai được nhớ sau khi khởi động lại | chưa chạy | `hẻ`: đạt khi mô phỏng; nhớ sau khởi động lại: chưa chạy |
-| Ghost: Tab, nhận từng từ, Esc | chưa chạy | Tab: đạt; nhận từng từ và Esc: chưa chạy |
-| Dịch vùng chọn: có chọn, không chọn, trong terminal | chưa chạy | chưa chạy |
+| Ghost: Tab, nhận từng từ, Esc | chưa chạy | đạt (nhận từng từ: sửa ở v0.0.15) |
+| Dịch vùng chọn: có chọn, không chọn, trong terminal | chưa chạy | có chọn (TextEdit), không chọn: đạt; trong terminal: chưa chạy |
 | Tìm kiếm có kết quả ngay sau khi mở lại ứng dụng | chưa chạy | chưa chạy |
 | Cửa sổ chạy quyền quản trị: có thông báo, không kẹt phím | chưa chạy | không áp dụng |
 
@@ -292,3 +292,4 @@ Agent nào dừng giữa chừng thì thêm một dòng ở đây: ngày, task, 
 - 2026-12-26 — Bản v0.0.11: `kas␣⌫` ra `ká`, tự sửa phím đảo (MEMORY.md mục 19). Gõ phím thật 40/40 lượt đúng khi tắt tự sửa chính tả của macOS.
 - 2026-12-26 — Bản v0.0.13: sửa ba lỗi người dùng báo (MEMORY.md mục 20). Gõ phím thật 20/20 lượt đúng.
 - 2026-12-26 — Bản v0.0.14: nhận diện trang ngân hàng và gợi ý chạy thật trong Chrome trên macOS (MEMORY.md mục 21). **Còn mở:** Safari, Windows, xác nhận trong Orca, tạo Release.
+- 2026-12-26 — Bản v0.0.15: nhận từng từ (`Option+→`, Windows `Ctrl+→`) không hoạt động với từ cuối của gợi ý. Thử thật thêm Safari, dịch vùng chọn, Esc, Tab trong Terminal: đạt. **Còn mở:** xác nhận trong Orca, Windows, tạo Release.

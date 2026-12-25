@@ -480,7 +480,8 @@ pub struct HabitStore {
 
 /// Splits off the next word of a suggestion so hosts can accept it piece by piece.
 ///
-/// Returns the suggestion to apply now, or `None` when it can only be accepted as a whole.
+/// Returns the suggestion to apply now, or `None` when its text differs from what gets
+/// inserted, as with macros.
 pub fn split_first_word(current: &GhostSuggestion) -> Option<GhostSuggestion> {
     // Macro previews show text that differs from what gets inserted.
     let tail: String = current
@@ -500,7 +501,10 @@ pub fn split_first_word(current: &GhostSuggestion) -> Option<GhostSuggestion> {
             seen_word |= !c.is_whitespace();
             stop
         })
-        .filter(|n| *n > 0)?;
+        .unwrap_or_else(|| current.suffix.chars().count());
+    if !seen_word {
+        return None;
+    }
     Some(GhostSuggestion {
         suffix: current.suffix.chars().take(take).collect(),
         replace_len: current.replace_len,

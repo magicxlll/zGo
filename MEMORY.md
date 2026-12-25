@@ -326,3 +326,10 @@ Người dùng gõ thật 407 phím với `tools/key-trace` và báo ba lỗi:
 - **Sửa:** `FocusProbe` đọc `AXRole` và hỏi lại tối đa 2 giây; trong trình duyệt, chưa biết ô thì giữ chính sách thận trọng (gõ được, không học, không gợi ý).
 - **Vị trí gợi ý:** Chrome chỉ trả tọa độ con trỏ khi bật `AXEnhancedUserInterface` (chế độ trình đọc màn hình, ảnh hưởng toàn ứng dụng) nên không dùng. Gợi ý đặt dưới ô nhập. Hỏi ô đang chọn ở cấp hệ thống bị từ chối (`-25204`) nên hỏi thẳng ứng dụng.
 - **Đã kiểm bằng phím thật:** trang thường có gợi ý và Tab nhận được; `ebank.tpb.vn` trỏ về máy thì gõ dấu được, mật khẩu giữ nguyên, không có gợi ý.
+
+---
+
+## 22. Nhận gợi ý từng từ và thử nốt trên macOS (`v0.0.15`, `2026-12-26`)
+
+- **Lỗi:** `split_first_word` trả `None` khi gợi ý chỉ còn một từ, nên `Option+→` (Windows `Ctrl+→`) không chèn gì với phần lớn gợi ý. Nay từ cuối được nhận trọn.
+- **Đã thử bằng phím thật trên macOS:** Safari (ô văn bản, mật khẩu, chat, gợi ý), dịch vùng chọn trong TextEdit (clipboard được trả lại), báo "Không có vùng chọn", Esc, Tab trong Terminal.
