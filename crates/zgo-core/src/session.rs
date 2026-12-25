@@ -61,7 +61,7 @@ fn sorted_lines_contain(text: &str, line: &str) -> bool {
             .iter()
             .position(|b| *b == b'\n')
             .map_or(high, |at| middle + at);
-        match bytes[start..end].cmp(line.as_bytes()) {
+        match bytes[start..end].trim_ascii_end().cmp(line.as_bytes()) {
             Ordering::Equal => return true,
             Ordering::Less => low = end + 1,
             Ordering::Greater => high = start,
@@ -1875,6 +1875,13 @@ mod tests {
         );
         for word in ["", "kas", "nawgn", "zzzzzzzz", "\u{1}"] {
             assert!(!sorted_lines_contain(KEEP_WORDS, word), "{word}");
+        }
+        // A Windows checkout may end the lines with CRLF.
+        for word in ["github", "vim", "zalo"] {
+            assert!(
+                sorted_lines_contain("github\r\nvim\r\nzalo\r\n", word),
+                "{word}"
+            );
         }
         assert!(is_listed_word("GitHub") && is_listed_word("windows"));
     }

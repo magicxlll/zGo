@@ -307,3 +307,4 @@ Spec, checklist và nhật ký: `docs/upgrade-v0.0.7/` (`SPEC.md`, `TASKS.md`, `
 - **Không mở rộng sang phím dấu/`w`:** bản đầu cho phép mọi cặp phím đã biến `tmux`, `lsof`, `cron`, `href` thành chữ Việt.
 - **Không phải lỗi zGo:** TextEdit bật tự sửa chính tả đổi `tmux` thành `tux`, `nhà` thành `nhá` (đã hỏi thẳng `NSSpellChecker`). Kiểm bằng cửa sổ tắt tự sửa.
 - **Đã cân nhắc bỏ:** bộ sửa có sẵn trong `ngosen-bamboo` (`set_store`/`Fixing`) cần thêm bảng ngôn ngữ và luồng `take_change`.
+- **`v0.0.12`:** Git trên Windows đổi danh sách từ sang CRLF, làm phép tìm nhị phân không nhận ra tên riêng (CI Windows bắt được). Phép tìm bỏ qua `\r`, và `.gitattributes` giữ LF cho `assets/dictionaries`.
