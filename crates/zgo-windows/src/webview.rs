@@ -10,12 +10,10 @@ use std::{
 use tao::{
     dpi::LogicalSize,
     event::{Event, WindowEvent},
-    event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy},
+    event_loop::{ControlFlow, EventLoop, EventLoopProxy, EventLoopWindowTarget},
     platform::{
         run_return::EventLoopExtRunReturn,
-        windows::{
-            EventLoopBuilderExtWindows, IconExtWindows, WindowBuilderExtWindows, WindowExtWindows,
-        },
+        windows::{IconExtWindows, WindowBuilderExtWindows, WindowExtWindows},
     },
     window::{Icon, Window, WindowBuilder},
 };
@@ -26,7 +24,6 @@ use windows::{
             Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute},
             Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint},
         },
-        System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize},
         UI::{
             Shell::ShellExecuteW,
             WindowsAndMessaging::{
@@ -38,7 +35,9 @@ use windows::{
     },
     core::{PCWSTR, w},
 };
-use wry::{Theme as WryTheme, WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows};
+use wry::{
+    PageLoadEvent, Theme as WryTheme, WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows,
+};
 use zgo_core::{AppConfig, AppProfile, CaseMode, ThemeMode, TypingSession};
 
 use crate::{
@@ -109,37 +108,58 @@ fn show_ui_runtime_missing_dialog(err: &str) {
     }
 }
 
-struct SettingsGuard {
-    shared: Arc<SharedApp>,
+struct SettingsHost {
+    window: Window,
+    hwnd: HWND,
+    _web_context: WebContext,
+    webview: WebView,
+    mode: WindowMode,
+    shown: bool,
+    fallback_dir: Option<PathBuf>,
 }
 
-impl Drop for SettingsGuard {
+impl Drop for SettingsHost {
     fn drop(&mut self) {
-        if let Ok(mut slot) = self.shared.webview_proxy.lock() {
-            *slot = None;
-        }
-        self.shared.settings_hwnd.store(0, Ordering::Release);
-        self.shared.settings_open.store(false, Ordering::Release);
-    }
-}
-
-struct ComGuard(bool);
-
-impl ComGuard {
-    fn init_sta() -> Self {
-        let ok = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
-        Self(ok)
-    }
-}
-
-impl Drop for ComGuard {
-    fn drop(&mut self) {
-        if self.0 {
-            unsafe {
-                CoUninitialize();
-            }
+        if let Some(dir) = self.fallback_dir.take() {
+            let _ = fs::remove_dir_all(dir);
         }
     }
+}
+
+fn reveal_host(host: &mut SettingsHost, shared: &Arc<SharedApp>, force_focus: bool) {
+    let was_shown = host.shown;
+    host.shown = true;
+    shared.settings_open.store(true, Ordering::Release);
+    let _ = host.webview.set_visible(true);
+    host.window.set_visible(true);
+    unsafe {
+        let _ = ShowWindow(
+            host.hwnd,
+            if was_shown { SW_RESTORE } else { SW_SHOWNORMAL },
+        );
+        if force_focus || !was_shown {
+            let _ = BringWindowToTop(host.hwnd);
+            let _ = SetForegroundWindow(host.hwnd);
+        }
+    }
+    if force_focus || !was_shown {
+        host.window.set_focus();
+    }
+    push_json(&host.webview, &shared.build_snapshot_json());
+    if !was_shown {
+        diag::log(&format!(
+            "settings window shown mode={:?} hwnd=0x{:x}",
+            host.mode, host.hwnd.0 as usize
+        ));
+    }
+}
+
+fn hide_host(host: &mut SettingsHost, shared: &Arc<SharedApp>) {
+    host.shown = false;
+    shared.settings_open.store(false, Ordering::Release);
+    let _ = host.webview.set_visible(false);
+    host.window.set_visible(false);
+    diag::log("settings window hidden");
 }
 
 fn center_on_primary_monitor(hwnd: HWND) {
@@ -190,12 +210,19 @@ fn build_webview_with_dir(
         (0xF7, 0xF6, 0xF3, 0xFF)
     };
     let ipc_proxy = proxy.clone();
+    let page_proxy = proxy.clone();
     let webview = WebViewBuilder::new_with_web_context(&mut web_context)
         .with_html(initial_html)
         .with_theme(resolve_wry_theme(theme))
         .with_background_color(bg_color)
+        .with_visible(false)
         .with_browser_accelerator_keys(cfg!(debug_assertions))
         .with_devtools(cfg!(debug_assertions))
+        .with_on_page_load_handler(move |ev, _url| {
+            if matches!(ev, PageLoadEvent::Finished) {
+                let _ = page_proxy.send_event(WebviewEvent::PageLoaded);
+            }
+        })
         .with_ipc_handler(move |req| {
             let _ = ipc_proxy.send_event(WebviewEvent::Ipc(req.body().clone()));
         })
@@ -324,6 +351,14 @@ fn handle_ipc_command(
     match cmd {
         "ready" => {
             push_json(webview, &shared.build_snapshot_json());
+        }
+        "ui_error" => {
+            let raw_err = value
+                .get("message")
+                .and_then(|v| v.as_str())
+                .unwrap_or("unknown");
+            let truncated: String = raw_err.chars().take(400).collect();
+            diag::log(&format!("ui js error: {truncated}"));
         }
         "open_advanced" => {
             return IpcOutcome::SwitchMode(WindowMode::Advanced);
@@ -621,77 +656,38 @@ fn handle_ipc_command(
     IpcOutcome::Continue
 }
 
-pub fn open_or_focus(shared: Arc<SharedApp>, mode: WindowMode) {
-    if shared.settings_open.swap(true, Ordering::AcqRel) {
-        let current_mode = shared.window_mode.load(Ordering::Acquire);
-        if current_mode != mode as u8 {
-            shared.send_webview_event(WebviewEvent::SwitchMode(mode));
+fn create_settings_host(
+    shared: &Arc<SharedApp>,
+    target: &EventLoopWindowTarget<WebviewEvent>,
+    proxy: &EventLoopProxy<WebviewEvent>,
+    initial_mode: WindowMode,
+) -> Option<SettingsHost> {
+    diag::log(&format!("creating settings host mode={initial_mode:?}"));
+    shared
+        .window_mode
+        .store(initial_mode as u8, Ordering::Release);
+
+    match wry::webview_version() {
+        Ok(ver) => diag::log(&format!("webview2 runtime version={ver}")),
+        Err(err) => {
+            let detail = format!("Không phát hiện thành phần hiển thị giao diện hệ thống: {err}");
+            diag::log(&detail);
+            shared.set_last_error(Some(detail.clone()));
+            show_ui_runtime_missing_dialog(&detail);
+            return None;
         }
-        let raw_hwnd = shared.settings_hwnd.load(Ordering::Acquire);
-        if raw_hwnd != 0 {
-            let hwnd = HWND(raw_hwnd as *mut core::ffi::c_void);
-            unsafe {
-                let _ = ShowWindow(hwnd, SW_RESTORE);
-                let _ = BringWindowToTop(hwnd);
-                let _ = SetForegroundWindow(hwnd);
-            }
-        }
-        shared.send_webview_event(WebviewEvent::Focus);
-        return;
     }
-
-    shared.window_mode.store(mode as u8, Ordering::Release);
-    if let Err(err) = thread::Builder::new()
-        .name("zgo-settings".to_string())
-        .spawn(move || {
-            run_settings_window(shared, mode);
-        })
-    {
-        diag::log(&format!("failed to spawn zgo-settings thread: {err}"));
-    }
-}
-
-fn run_settings_window(shared: Arc<SharedApp>, initial_mode: WindowMode) {
-    let _guard = SettingsGuard {
-        shared: Arc::clone(&shared),
-    };
-    let _com = ComGuard::init_sta();
-
-    let res = catch_unwind(AssertUnwindSafe(|| {
-        run_settings_window_inner(&shared, initial_mode);
-    }));
-    if let Err(payload) = res {
-        let msg = if let Some(s) = payload.downcast_ref::<&str>() {
-            (*s).to_string()
-        } else if let Some(s) = payload.downcast_ref::<String>() {
-            s.clone()
-        } else {
-            "Lỗi không xác định khi mở cửa sổ giao diện.".to_string()
-        };
-        diag::log(&format!("settings window panicked: {msg}"));
-        diag::show_error_dialog(
-            "zGo — Lỗi mở giao diện",
-            &format!(
-                "Cửa sổ giao diện gặp sự cố đột ngột.\n\nChi tiết: {msg}\nNhật ký: {}",
-                diag::log_path().display()
-            ),
-        );
-    }
-}
-
-fn run_settings_window_inner(shared: &Arc<SharedApp>, initial_mode: WindowMode) {
-    diag::log(&format!("opening settings window mode={initial_mode:?}"));
-
-    let mut event_loop = EventLoopBuilder::<WebviewEvent>::with_user_event()
-        .with_any_thread(true)
-        .build();
-    let proxy = event_loop.create_proxy();
 
     let current_theme = shared
         .engine
         .lock()
         .map(|s| s.config.theme)
         .unwrap_or(ThemeMode::System);
+    let bg_color = if resolve_is_dark(current_theme) {
+        (0x12, 0x12, 0x10, 0xFF)
+    } else {
+        (0xF7, 0xF6, 0xF3, 0xFF)
+    };
 
     let icon = Icon::from_resource(IDI_APP, None).ok();
     let (title, size, min_size, resizable, initial_html) = match initial_mode {
@@ -716,10 +712,11 @@ fn run_settings_window_inner(shared: &Arc<SharedApp>, initial_mode: WindowMode) 
         .with_inner_size(size)
         .with_min_inner_size(min_size)
         .with_resizable(resizable)
-        .with_visible(true)
+        .with_visible(false)
+        .with_background_color(bg_color)
         .with_drag_and_drop(false)
         .with_window_icon(icon)
-        .build(&event_loop)
+        .build(target)
     {
         Ok(w) => w,
         Err(err) => {
@@ -730,7 +727,7 @@ fn run_settings_window_inner(shared: &Arc<SharedApp>, initial_mode: WindowMode) 
                 "zGo — Không thể mở cửa sổ",
                 &format!("{msg}\n\nNhật ký: {}", diag::log_path().display()),
             );
-            return;
+            return None;
         }
     };
 
@@ -740,17 +737,17 @@ fn run_settings_window_inner(shared: &Arc<SharedApp>, initial_mode: WindowMode) 
     apply_dwm_titlebar_theme(hwnd, current_theme);
     center_on_primary_monitor(hwnd);
     diag::log(&format!(
-        "settings window created hwnd=0x{:x}",
+        "settings window created (hidden) hwnd=0x{:x}",
         raw_hwnd as usize
     ));
 
     let mut fallback_dir_to_cleanup: Option<PathBuf> = None;
-    let (_web_context, webview) = match build_webview_with_dir(
+    let (web_context, webview) = match build_webview_with_dir(
         webview_data_dir(),
         &window,
         initial_html,
         current_theme,
-        &proxy,
+        proxy,
     ) {
         Ok(pair) => {
             diag::log("webview initialized with primary data dir");
@@ -767,7 +764,7 @@ fn run_settings_window_inner(shared: &Arc<SharedApp>, initial_mode: WindowMode) 
                 &window,
                 initial_html,
                 current_theme,
-                &proxy,
+                proxy,
             ) {
                 Ok(pair) => {
                     diag::log("webview initialized with fallback data dir");
@@ -780,62 +777,149 @@ fn run_settings_window_inner(shared: &Arc<SharedApp>, initial_mode: WindowMode) 
                     }
                     let detail = format!("{second_err} (lần đầu: {first_err})");
                     diag::log(&format!("webview init failed completely: {detail}"));
+                    shared.settings_hwnd.store(0, Ordering::Release);
                     drop(window);
                     show_ui_runtime_missing_dialog(&detail);
-                    return;
+                    return None;
                 }
             }
         }
     };
 
-    if let Ok(mut slot) = shared.webview_proxy.lock() {
-        *slot = Some(proxy);
+    let fallback_proxy = proxy.clone();
+    let _ = thread::Builder::new()
+        .name("zgo-ui-reveal".to_string())
+        .spawn(move || {
+            thread::sleep(Duration::from_millis(900));
+            let _ = fallback_proxy.send_event(WebviewEvent::RevealFallback);
+        });
+
+    Some(SettingsHost {
+        window,
+        hwnd,
+        _web_context: web_context,
+        webview,
+        mode: initial_mode,
+        shown: false,
+        fallback_dir: fallback_dir_to_cleanup,
+    })
+}
+
+pub fn run_main_loop(
+    shared: Arc<SharedApp>,
+    event_loop: &mut EventLoop<WebviewEvent>,
+    proxy: EventLoopProxy<WebviewEvent>,
+    initial_window: Option<WindowMode>,
+) {
+    if let Some(mode) = initial_window {
+        diag::log(&format!("queueing initial window open mode={mode:?}"));
+        let _ = proxy.send_event(WebviewEvent::Open(mode));
     }
 
-    unsafe {
-        let _ = ShowWindow(hwnd, SW_SHOWNORMAL);
-        let _ = BringWindowToTop(hwnd);
-        let _ = SetForegroundWindow(hwnd);
-    }
-    window.set_focus();
+    let mut host: Option<SettingsHost> = None;
+    let shared_loop = Arc::clone(&shared);
+    let proxy_loop = proxy.clone();
 
-    let shared_loop = Arc::clone(shared);
-    event_loop.run_return(move |event, _target, control_flow| {
+    event_loop.run_return(move |event, target, control_flow| {
         *control_flow = ControlFlow::Wait;
         match event {
             Event::WindowEvent {
                 event: WindowEvent::CloseRequested,
                 ..
             } => {
-                *control_flow = ControlFlow::Exit;
+                if let Some(ref mut h) = host {
+                    hide_host(h, &shared_loop);
+                }
             }
             Event::UserEvent(user_event) => match user_event {
-                WebviewEvent::Focus => {
-                    unsafe {
-                        let _ = ShowWindow(hwnd, SW_RESTORE);
-                        let _ = BringWindowToTop(hwnd);
-                        let _ = SetForegroundWindow(hwnd);
+                WebviewEvent::Open(mode) => {
+                    if let Some(ref mut h) = host {
+                        if h.mode != mode {
+                            apply_window_mode(&shared_loop, &h.window, &h.webview, h.hwnd, mode);
+                            h.mode = mode;
+                            center_on_primary_monitor(h.hwnd);
+                        }
+                        reveal_host(h, &shared_loop, true);
+                    } else {
+                        let created = catch_unwind(AssertUnwindSafe(|| {
+                            create_settings_host(&shared_loop, target, &proxy_loop, mode)
+                        }));
+                        match created {
+                            Ok(Some(h)) => host = Some(h),
+                            Ok(None) => {}
+                            Err(payload) => {
+                                let msg = if let Some(s) = payload.downcast_ref::<&str>() {
+                                    (*s).to_string()
+                                } else if let Some(s) = payload.downcast_ref::<String>() {
+                                    s.clone()
+                                } else {
+                                    "Lỗi không xác định khi mở cửa sổ giao diện.".to_string()
+                                };
+                                diag::log(&format!("settings host creation panicked: {msg}"));
+                                diag::show_error_dialog(
+                                    "zGo — Lỗi mở giao diện",
+                                    &format!(
+                                        "Cửa sổ giao diện gặp sự cố đột ngột.\n\nChi tiết: {msg}\nNhật ký: {}",
+                                        diag::log_path().display()
+                                    ),
+                                );
+                            }
+                        }
                     }
-                    window.set_focus();
+                }
+                WebviewEvent::PageLoaded => {
+                    if let Some(ref mut h) = host
+                        && !h.shown
+                    {
+                        diag::log("webview page load finished; revealing window");
+                        reveal_host(h, &shared_loop, false);
+                    }
+                }
+                WebviewEvent::RevealFallback => {
+                    if let Some(ref mut h) = host
+                        && !h.shown
+                    {
+                        diag::log("reveal fallback timer fired; revealing window");
+                        reveal_host(h, &shared_loop, false);
+                    }
                 }
                 WebviewEvent::PushJson(json) => {
-                    push_json(&webview, &json);
-                }
-                WebviewEvent::SwitchMode(mode) => {
-                    apply_window_mode(&shared_loop, &window, &webview, hwnd, mode);
+                    if let Some(ref h) = host
+                        && h.shown
+                    {
+                        push_json(&h.webview, &json);
+                    }
                 }
                 WebviewEvent::Ipc(raw) => {
-                    match handle_ipc_command(&shared_loop, &webview, hwnd, &raw) {
-                        IpcOutcome::Continue => {}
-                        IpcOutcome::SwitchMode(mode) => {
-                            apply_window_mode(&shared_loop, &window, &webview, hwnd, mode);
-                        }
-                        IpcOutcome::CloseWindow => {
-                            *control_flow = ControlFlow::Exit;
+                    if let Some(ref mut h) = host {
+                        let is_ready = serde_json::from_str::<serde_json::Value>(&raw)
+                            .ok()
+                            .and_then(|v| v.get("cmd").and_then(|c| c.as_str()).map(|s| s == "ready"))
+                            .unwrap_or(false);
+                        match handle_ipc_command(&shared_loop, &h.webview, h.hwnd, &raw) {
+                            IpcOutcome::Continue => {
+                                if is_ready && !h.shown {
+                                    diag::log("webview IPC ready received; revealing window");
+                                    reveal_host(h, &shared_loop, false);
+                                }
+                            }
+                            IpcOutcome::SwitchMode(mode) => {
+                                apply_window_mode(&shared_loop, &h.window, &h.webview, h.hwnd, mode);
+                                h.mode = mode;
+                                center_on_primary_monitor(h.hwnd);
+                                push_json(&h.webview, &shared_loop.build_snapshot_json());
+                            }
+                            IpcOutcome::CloseWindow => {
+                                hide_host(h, &shared_loop);
+                            }
                         }
                     }
                 }
-                WebviewEvent::Close => {
+                WebviewEvent::QuitApp => {
+                    diag::log("main loop received QuitApp");
+                    shared_loop.settings_hwnd.store(0, Ordering::Release);
+                    shared_loop.settings_open.store(false, Ordering::Release);
+                    drop(host.take());
                     *control_flow = ControlFlow::Exit;
                 }
             },
@@ -843,8 +927,11 @@ fn run_settings_window_inner(shared: &Arc<SharedApp>, initial_mode: WindowMode) 
         }
     });
 
-    if let Some(dir) = fallback_dir_to_cleanup {
-        let _ = fs::remove_dir_all(dir);
+    if let Ok(mut slot) = shared.webview_proxy.lock() {
+        *slot = None;
     }
-    diag::log("settings window closed");
+    shared.settings_hwnd.store(0, Ordering::Release);
+    shared.settings_open.store(false, Ordering::Release);
+    drop(proxy);
+    diag::log("main loop exited cleanly");
 }

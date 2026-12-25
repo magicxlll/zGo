@@ -9,8 +9,11 @@ use std::{
 use windows::Win32::{
     Foundation::{LPARAM, LRESULT, WPARAM},
     System::{
-        LibraryLoader::GetModuleHandleW, SystemInformation::GetTickCount64,
-        Threading::GetCurrentThreadId,
+        LibraryLoader::GetModuleHandleW,
+        SystemInformation::GetTickCount64,
+        Threading::{
+            GetCurrentThread, GetCurrentThreadId, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL,
+        },
     },
     UI::{
         Input::KeyboardAndMouse::{
@@ -24,15 +27,14 @@ use windows::Win32::{
         WindowsAndMessaging::{
             CallNextHookEx, DispatchMessageW, GetMessageW, HHOOK, KBDLLHOOKSTRUCT, LLKHF_EXTENDED,
             LLKHF_INJECTED, MSG, PM_NOREMOVE, PeekMessageW, SetWindowsHookExW, TranslateMessage,
-            UnhookWindowsHookEx, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN,
-            WM_MBUTTONDOWN, WM_RBUTTONDOWN, WM_SYSKEYDOWN, WM_SYSKEYUP,
+            UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
         },
     },
 };
 use zgo_core::{AppProfile, BackspaceAction, SessionAction, SessionKey, SmartEnterResult};
 
 use crate::{
-    ghost_overlay,
+    diag, ghost_overlay,
     state::{
         SendJob, SharedApp, WM_APP_CONVERT_CLIPBOARD, WM_APP_OCR_TRANSLATE,
         WM_APP_TRANSLATE_SELECTION, WM_THREAD_QUIT, WM_THREAD_REINSTALL_HOOK, ZGO_INJECTED_TAG,
@@ -658,40 +660,21 @@ extern "system" fn low_level_keyboard_proc(
     unsafe { CallNextHookEx(HHOOK::default(), n_code, w_param, l_param) }
 }
 
-extern "system" fn low_level_mouse_proc(n_code: i32, w_param: WPARAM, l_param: LPARAM) -> LRESULT {
-    let _ = std::panic::catch_unwind(|| {
-        if n_code < 0 {
-            return;
-        }
-        let msg = w_param.0 as u32;
-        if (msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN || msg == WM_MBUTTONDOWN)
-            && let Some(shared) = SHARED.get()
-        {
-            update_heartbeat(shared);
-            hide_ghost(shared);
-            if let Ok(mut session) = shared.session.try_lock() {
-                session.reset();
-            }
-        }
-    });
-    unsafe { CallNextHookEx(HHOOK::default(), n_code, w_param, l_param) }
-}
-
-fn install_hooks() -> (Option<HHOOK>, Option<HHOOK>) {
-    let hmod = unsafe { GetModuleHandleW(None) }.unwrap_or_default();
-    let kbd =
-        unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(low_level_keyboard_proc), hmod, 0) }.ok();
-    let mouse = unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(low_level_mouse_proc), hmod, 0) }.ok();
-    (kbd, mouse)
-}
-
-fn uninstall_hooks(kbd: &mut Option<HHOOK>, mouse: &mut Option<HHOOK>) {
-    if let Some(h) = kbd.take() {
-        unsafe {
-            let _ = UnhookWindowsHookEx(h);
-        }
+pub fn on_global_mouse_click(shared: &SharedApp) {
+    update_heartbeat(shared);
+    hide_ghost(shared);
+    if let Ok(mut session) = shared.session.try_lock() {
+        session.reset();
     }
-    if let Some(h) = mouse.take() {
+}
+
+fn install_hooks() -> Option<HHOOK> {
+    let hmod = unsafe { GetModuleHandleW(None) }.unwrap_or_default();
+    unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(low_level_keyboard_proc), hmod, 0) }.ok()
+}
+
+fn uninstall_hooks(kbd: &mut Option<HHOOK>) {
+    if let Some(h) = kbd.take() {
         unsafe {
             let _ = UnhookWindowsHookEx(h);
         }
@@ -702,6 +685,10 @@ pub fn run_hook_loop(shared: Arc<SharedApp>) {
     let tid = unsafe { GetCurrentThreadId() };
     shared.hook_thread_id.store(tid, Ordering::Release);
 
+    unsafe {
+        let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+    }
+
     // Ensure the thread message queue exists before other threads call PostThreadMessageW.
     let mut init_msg = MSG::default();
     unsafe {
@@ -709,12 +696,14 @@ pub fn run_hook_loop(shared: Arc<SharedApp>) {
     }
 
     reset_modifiers();
-    let (mut kbd_hook, mut mouse_hook) = install_hooks();
+    let mut kbd_hook = install_hooks();
     let active = kbd_hook.is_some();
     shared.hook_active.store(active, Ordering::Release);
     if !active {
+        diag::log("keyboard hook installation failed");
         shared.set_last_error(Some("Không thể cài đặt bộ bắt phím hệ thống.".to_string()));
     } else {
+        diag::log("keyboard hook installed");
         update_heartbeat(&shared);
         shared.notify_state_changed();
     }
@@ -727,17 +716,17 @@ pub fn run_hook_loop(shared: Arc<SharedApp>) {
         }
         match msg.message {
             WM_THREAD_REINSTALL_HOOK => {
-                uninstall_hooks(&mut kbd_hook, &mut mouse_hook);
+                uninstall_hooks(&mut kbd_hook);
                 reset_modifiers();
-                let (new_kbd, new_mouse) = install_hooks();
-                kbd_hook = new_kbd;
-                mouse_hook = new_mouse;
+                kbd_hook = install_hooks();
                 let ok = kbd_hook.is_some();
                 shared.hook_active.store(ok, Ordering::Release);
                 if ok {
+                    diag::log("keyboard hook reinstalled");
                     update_heartbeat(&shared);
                     shared.set_last_error(None);
                 } else {
+                    diag::log("keyboard hook reinstall failed");
                     shared.set_last_error(Some("Làm mới bộ bắt phím thất bại.".to_string()));
                 }
             }
@@ -749,7 +738,7 @@ pub fn run_hook_loop(shared: Arc<SharedApp>) {
         }
     }
 
-    uninstall_hooks(&mut kbd_hook, &mut mouse_hook);
+    uninstall_hooks(&mut kbd_hook);
     shared.hook_active.store(false, Ordering::Release);
     shared.hook_thread_id.store(0, Ordering::Release);
 }

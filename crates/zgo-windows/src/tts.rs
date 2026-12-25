@@ -54,16 +54,22 @@ pub fn quit() {
 }
 
 pub fn run_tts_loop(rx: Receiver<TtsCmd>) {
-    let com_ok = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
-    let voice: Option<ISpVoice> = unsafe { CoCreateInstance(&SpVoice, None, CLSCTX_ALL) }.ok();
-    if voice.is_none() {
-        diag::log("SAPI SpVoice unavailable on this system");
-    }
+    let mut com_ok = false;
+    let mut voice: Option<ISpVoice> = None;
+    let mut attempted = false;
 
     let flags = (SPF_ASYNC.0 | SPF_PURGEBEFORESPEAK.0) as u32;
     while let Ok(cmd) = rx.recv() {
         match cmd {
             TtsCmd::Speak(text) => {
+                if !attempted {
+                    attempted = true;
+                    com_ok = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
+                    voice = unsafe { CoCreateInstance(&SpVoice, None, CLSCTX_ALL) }.ok();
+                    if voice.is_none() {
+                        diag::log("SAPI SpVoice unavailable on this system");
+                    }
+                }
                 if let Some(v) = voice.as_ref() {
                     let wide = to_wide_null(&text);
                     unsafe {

@@ -104,10 +104,11 @@ pub struct EngineState {
 
 #[derive(Debug, Clone)]
 pub enum WebviewEvent {
-    Focus,
+    Open(WindowMode),
+    PageLoaded,
+    RevealFallback,
     PushJson(String),
-    SwitchMode(WindowMode),
-    Close,
+    QuitApp,
     Ipc(String),
 }
 
@@ -153,6 +154,7 @@ pub struct SharedApp {
     pub vn_enabled: AtomicBool,
 
     pub ota_busy: AtomicBool,
+    pub app_quitting: AtomicBool,
     pub hook_active: AtomicBool,
     pub hook_heartbeat_ms: AtomicU64,
     pub hook_thread_id: AtomicU32,
@@ -216,6 +218,7 @@ impl SharedApp {
             has_active_ghost: AtomicBool::new(false),
             vn_enabled: AtomicBool::new(config.enabled),
             ota_busy: AtomicBool::new(false),
+            app_quitting: AtomicBool::new(false),
             hook_active: AtomicBool::new(false),
             hook_heartbeat_ms: AtomicU64::new(0),
             hook_thread_id: AtomicU32::new(0),

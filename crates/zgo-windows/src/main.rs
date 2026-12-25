@@ -342,20 +342,39 @@ fn acquire_single_instance(
 fn run_windows() {
     use std::{
         env,
-        sync::{Arc, atomic::AtomicUsize, mpsc},
+        sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+            mpsc,
+        },
         thread,
-        time::{SystemTime, UNIX_EPOCH},
+        time::{Duration, SystemTime, UNIX_EPOCH},
     };
 
+    use tao::event_loop::{DeviceEventFilter, EventLoopBuilder};
     use windows::Win32::{
         Foundation::CloseHandle,
+        System::Ole::{OleInitialize, OleUninitialize},
         UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
     };
     use zgo_core::{AppConfig, HabitStore};
 
-    use crate::state::{HabitMsg, SendJob, SharedApp, WM_THREAD_QUIT, WindowMode};
+    use crate::state::{HabitMsg, SendJob, SharedApp, WM_THREAD_QUIT, WebviewEvent, WindowMode};
+
+    struct OleGuard(bool);
+
+    impl Drop for OleGuard {
+        fn drop(&mut self) {
+            if self.0 {
+                unsafe {
+                    OleUninitialize();
+                }
+            }
+        }
+    }
 
     diag::install_panic_hook();
+    diag::install_unhandled_exception_filter();
 
     let mut initial_window = Some(WindowMode::Compact);
     let mut force_replace = false;
@@ -510,11 +529,36 @@ fn run_windows() {
         .spawn(move || focus::run_focus_loop(focus_shared))
         .ok();
 
-    if ota_auto_check {
-        updater::spawn_check_update(Arc::clone(&shared));
+    let _ole_guard = OleGuard(unsafe { OleInitialize(None) }.is_ok());
+
+    let mut event_loop = EventLoopBuilder::<WebviewEvent>::with_user_event().build();
+    // Disable tao's own Raw Input registration so it never conflicts with TrayHost's
+    // mouse-only non-blocking Raw Input listener.
+    event_loop.set_device_event_filter(DeviceEventFilter::Always);
+    let proxy = event_loop.create_proxy();
+    if let Ok(mut slot) = shared.webview_proxy.lock() {
+        *slot = Some(proxy.clone());
     }
 
-    tray::run(Arc::clone(&shared), initial_window);
+    let tray_host = tray::create_tray_host(Arc::clone(&shared));
+    if tray_host.is_some() {
+        if ota_auto_check {
+            let ota_shared = Arc::clone(&shared);
+            let _ = thread::Builder::new()
+                .name("zgo-ota-delay".to_string())
+                .spawn(move || {
+                    thread::sleep(Duration::from_secs(6));
+                    if !ota_shared.app_quitting.load(Ordering::Acquire) {
+                        updater::spawn_check_update(ota_shared);
+                    }
+                });
+        }
+
+        webview::run_main_loop(Arc::clone(&shared), &mut event_loop, proxy, initial_window);
+    }
+
+    shared.app_quitting.store(true, Ordering::Release);
+    drop(tray_host);
 
     ghost_overlay::quit();
     translate_overlay::quit();

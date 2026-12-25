@@ -11,20 +11,25 @@ use windows::{
             LibraryLoader::GetModuleHandleW,
         },
         UI::{
+            Input::{
+                GetRawInputData, HRAWINPUT, RAWINPUT, RAWINPUTDEVICE, RAWINPUTHEADER, RID_INPUT,
+                RIDEV_INPUTSINK, RIM_TYPEMOUSE, RegisterRawInputDevices,
+            },
             Shell::{
                 NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIM_ADD, NIM_DELETE,
                 NIM_MODIFY, NOTIFYICONDATAW, Shell_NotifyIconW,
             },
             WindowsAndMessaging::{
                 AppendMenuW, ChangeWindowMessageFilterEx, CreatePopupMenu, CreateWindowExW,
-                DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW, GetCursorPos,
-                GetMessageW, GetSystemMetrics, HICON, IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW,
-                MENU_ITEM_FLAGS, MF_CHECKED, MF_DEFAULT, MF_SEPARATOR, MF_STRING, MF_UNCHECKED,
-                MSG, MSGFLT_ALLOW, PostMessageW, PostQuitMessage, RegisterClassW,
-                RegisterWindowMessageW, SM_CXSMICON, SM_CYSMICON, SetForegroundWindow,
-                SetMenuDefaultItem, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TrackPopupMenu,
-                TranslateMessage, WM_CLIPBOARDUPDATE, WM_COMMAND, WM_CONTEXTMENU, WM_DESTROY,
-                WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WNDCLASSW, WS_POPUP,
+                DefWindowProcW, DestroyMenu, DestroyWindow, GetCursorPos, GetSystemMetrics, HICON,
+                IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW, MENU_ITEM_FLAGS, MF_CHECKED, MF_DEFAULT,
+                MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSGFLT_ALLOW, PostMessageW,
+                RI_MOUSE_LEFT_BUTTON_DOWN, RI_MOUSE_MIDDLE_BUTTON_DOWN, RI_MOUSE_RIGHT_BUTTON_DOWN,
+                RegisterClassW, RegisterWindowMessageW, SM_CXSMICON, SM_CYSMICON,
+                SetForegroundWindow, SetMenuDefaultItem, TPM_BOTTOMALIGN, TPM_LEFTALIGN,
+                TrackPopupMenu, WM_CLIPBOARDUPDATE, WM_COMMAND, WM_CONTEXTMENU, WM_DESTROY,
+                WM_INPUT, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WNDCLASSW,
+                WS_POPUP,
             },
         },
     },
@@ -33,7 +38,7 @@ use windows::{
 use zgo_core::{CaseMode, InputMethod};
 
 use crate::{
-    autostart, clipboard, diag, ghost_overlay,
+    autostart, clipboard, diag, ghost_overlay, hook,
     state::{
         IDI_TRAY_E, IDI_TRAY_V, SharedApp, TRAY_CLASS_NAME, WM_APP_CHECK_UPDATE,
         WM_APP_CONVERT_CLIPBOARD, WM_APP_OCR_TRANSLATE, WM_APP_OPEN_ADVANCED, WM_APP_OPEN_SETTINGS,
@@ -43,7 +48,7 @@ use crate::{
     },
     translate_overlay,
     translate_service::{self, TranslateJob},
-    updater, webview,
+    updater,
 };
 
 const TRAY_ICON_ID: u32 = 1;
@@ -373,10 +378,10 @@ fn handle_menu_command(hwnd: HWND, shared: &Arc<SharedApp>, id: usize) {
             shared.notify_state_changed();
         }
         IDM_OPEN_COMPACT => {
-            webview::open_or_focus(Arc::clone(shared), WindowMode::Compact);
+            shared.send_webview_event(WebviewEvent::Open(WindowMode::Compact));
         }
         IDM_OPEN_ADVANCED => {
-            webview::open_or_focus(Arc::clone(shared), WindowMode::Advanced);
+            shared.send_webview_event(WebviewEvent::Open(WindowMode::Advanced));
         }
         IDM_REINSTALL_HOOK => {
             shared.post_hook_thread(WM_THREAD_REINSTALL_HOOK);
@@ -384,7 +389,7 @@ fn handle_menu_command(hwnd: HWND, shared: &Arc<SharedApp>, id: usize) {
         }
         IDM_CHECK_UPDATE => {
             updater::spawn_check_update(Arc::clone(shared));
-            webview::open_or_focus(Arc::clone(shared), WindowMode::Advanced);
+            shared.send_webview_event(WebviewEvent::Open(WindowMode::Advanced));
         }
         IDM_TOGGLE_AUTOSTART => {
             let next = !autostart::is_enabled();
@@ -446,11 +451,37 @@ extern "system" fn tray_wnd_proc(
         }
 
         match msg {
+            WM_INPUT => {
+                let mut raw: RAWINPUT = unsafe { std::mem::zeroed() };
+                let mut size = size_of::<RAWINPUT>() as u32;
+                let header_size = size_of::<RAWINPUTHEADER>() as u32;
+                let copied = unsafe {
+                    GetRawInputData(
+                        HRAWINPUT(l_param.0 as *mut core::ffi::c_void),
+                        RID_INPUT,
+                        Some((&raw mut raw).cast()),
+                        &mut size,
+                        header_size,
+                    )
+                };
+                if copied != u32::MAX && copied > 0 && raw.header.dwType == RIM_TYPEMOUSE.0 {
+                    let flags = unsafe { raw.data.mouse.Anonymous.Anonymous.usButtonFlags };
+                    let btn_down_mask = (RI_MOUSE_LEFT_BUTTON_DOWN
+                        | RI_MOUSE_RIGHT_BUTTON_DOWN
+                        | RI_MOUSE_MIDDLE_BUTTON_DOWN)
+                        as u16;
+                    if (flags & btn_down_mask) != 0 {
+                        hook::on_global_mouse_click(shared);
+                    }
+                }
+                // Fall through to DefWindowProcW so Windows performs required WM_INPUT cleanup.
+                None
+            }
             WM_APP_TRAY_CALLBACK => {
                 let event = (l_param.0 & 0xFFFF) as u32;
                 match event {
                     WM_LBUTTONUP | WM_LBUTTONDBLCLK => {
-                        webview::open_or_focus(Arc::clone(shared), WindowMode::Compact);
+                        shared.send_webview_event(WebviewEvent::Open(WindowMode::Compact));
                     }
                     WM_RBUTTONUP | WM_CONTEXTMENU => {
                         show_context_menu(hwnd, shared);
@@ -461,11 +492,11 @@ extern "system" fn tray_wnd_proc(
             }
             WM_APP_PING => Some(windows::Win32::Foundation::LRESULT(ZGO_PING_ACK)),
             WM_APP_OPEN_SETTINGS => {
-                webview::open_or_focus(Arc::clone(shared), WindowMode::Compact);
+                shared.send_webview_event(WebviewEvent::Open(WindowMode::Compact));
                 Some(windows::Win32::Foundation::LRESULT(0))
             }
             WM_APP_OPEN_ADVANCED => {
-                webview::open_or_focus(Arc::clone(shared), WindowMode::Advanced);
+                shared.send_webview_event(WebviewEvent::Open(WindowMode::Advanced));
                 Some(windows::Win32::Foundation::LRESULT(0))
             }
             WM_APP_CHECK_UPDATE => {
@@ -507,24 +538,18 @@ extern "system" fn tray_wnd_proc(
                 Some(windows::Win32::Foundation::LRESULT(0))
             }
             WM_APP_QUIT => {
+                shared.app_quitting.store(true, Ordering::Release);
                 sync_clipboard_listener(hwnd, false);
                 ghost_overlay::quit();
                 translate_overlay::quit();
-                shared.send_webview_event(WebviewEvent::Close);
                 remove_tray_icon(hwnd);
                 shared.post_hook_thread(WM_THREAD_QUIT);
                 shared.post_focus_thread(WM_THREAD_QUIT);
-                unsafe {
-                    let _ = DestroyWindow(hwnd);
-                    PostQuitMessage(0);
-                }
+                shared.send_webview_event(WebviewEvent::QuitApp);
                 Some(windows::Win32::Foundation::LRESULT(0))
             }
             WM_DESTROY => {
                 remove_tray_icon(hwnd);
-                unsafe {
-                    PostQuitMessage(0);
-                }
                 Some(windows::Win32::Foundation::LRESULT(0))
             }
             _ => None,
@@ -537,7 +562,23 @@ extern "system" fn tray_wnd_proc(
     unsafe { DefWindowProcW(hwnd, msg, w_param, l_param) }
 }
 
-pub fn run(shared: Arc<SharedApp>, initial_window: Option<WindowMode>) {
+pub struct TrayHost {
+    hwnd: HWND,
+    shared: Arc<SharedApp>,
+}
+
+impl Drop for TrayHost {
+    fn drop(&mut self) {
+        sync_clipboard_listener(self.hwnd, false);
+        remove_tray_icon(self.hwnd);
+        self.shared.tray_hwnd.store(0, Ordering::Release);
+        unsafe {
+            let _ = DestroyWindow(self.hwnd);
+        }
+    }
+}
+
+pub fn create_tray_host(shared: Arc<SharedApp>) -> Option<TrayHost> {
     let _ = SHARED.set(Arc::clone(&shared));
 
     let tb_name = to_wide_null("TaskbarCreated");
@@ -582,7 +623,7 @@ pub fn run(shared: Arc<SharedApp>, initial_window: Option<WindowMode>) {
                     diag::log_path().display()
                 ),
             );
-            return;
+            return None;
         }
     };
 
@@ -595,6 +636,17 @@ pub fn run(shared: Arc<SharedApp>, initial_window: Option<WindowMode>) {
         unsafe {
             let _ = ChangeWindowMessageFilterEx(hwnd, msg, MSGFLT_ALLOW, None);
         }
+    }
+
+    let mouse_rid = [RAWINPUTDEVICE {
+        usUsagePage: 0x01,
+        usUsage: 0x02,
+        dwFlags: RIDEV_INPUTSINK,
+        hwndTarget: hwnd,
+    }];
+    match unsafe { RegisterRawInputDevices(&mouse_rid, size_of::<RAWINPUTDEVICE>() as u32) } {
+        Ok(()) => diag::log("raw input mouse listener registered (non-blocking)"),
+        Err(err) => diag::log(&format!("RegisterRawInputDevices(mouse) failed: {err}")),
     }
 
     shared.tray_hwnd.store(hwnd.0 as isize, Ordering::Release);
@@ -617,28 +669,5 @@ pub fn run(shared: Arc<SharedApp>, initial_window: Option<WindowMode>) {
         sync_clipboard_listener(hwnd, true);
     }
 
-    if let Some(mode) = initial_window {
-        let msg = match mode {
-            WindowMode::Compact => WM_APP_OPEN_SETTINGS,
-            WindowMode::Advanced => WM_APP_OPEN_ADVANCED,
-        };
-        diag::log(&format!("posting initial window open mode={mode:?}"));
-        unsafe {
-            let _ = PostMessageW(hwnd, msg, WPARAM(0), LPARAM(0));
-        }
-    }
-
-    let mut msg = MSG::default();
-    loop {
-        let ret = unsafe { GetMessageW(&mut msg, None, 0, 0) };
-        if ret.0 <= 0 {
-            break;
-        }
-        unsafe {
-            let _ = TranslateMessage(&msg);
-            DispatchMessageW(&msg);
-        }
-    }
-
-    shared.tray_hwnd.store(0, Ordering::Release);
+    Some(TrayHost { hwnd, shared })
 }

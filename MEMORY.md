@@ -86,3 +86,19 @@
   - `cargo test --workspace`: **45/45 PASS** (`zgo-core` 18, `zgo-translate` 15, `zgo-ffi` 7, `zgo-ui` 5)
   - Windows PE: `zgo-x64.exe` **5.7 MB**, `zgo-arm64.exe` **5.1 MB**, `Subsystem = 2`, **0** `vcruntime140.dll`, đủ imports `CryptProtectData`/`AddClipboardFormatListener`/`WinHttpOpen`/`CreateToolhelp32Snapshot`/`ChangeWindowMessageFilterEx`.
   - macOS: `dist/macos/zGo.app` ký ad-hoc hợp lệ (`codesign --verify --deep --strict`).
+
+---
+
+## 6. Sửa lỗi Giật Chuột & Cửa sổ Trắng Rồi Thoát trên Windows (`2026-12-25`)
+
+- **Nguyên nhân gốc:**
+  1. **Giật chuột khi khởi động:** `hook.rs` cài đặt `WH_MOUSE_LL` đồng bộ, chặn mọi `WM_MOUSEMOVE` (125–1000+ Hz) khi luồng `zgo-hook` tranh chấp CPU lúc khởi động; cộng thêm `tts.rs` gọi `CoCreateInstance(&SpVoice)` sớm và `main.rs` gọi OTA check ngay tại `t=0`.
+  2. **Cửa sổ trắng rồi thoát:** `webview.rs` chạy `tao::EventLoop` + `wry::WebView2` trên luồng phụ (`with_any_thread(true)`), tạo cửa sổ `with_visible(true)` không có màu nền trước khi `WebView2` sẵn sàng, chưa có bộ ghi lỗi SEH gốc (`SetUnhandledExceptionFilter`), và `compact.html`/`index.html` dùng `structuredClone` không có fallback cho WebView2 cũ (< Edge 98).
+- **Khắc phục:**
+  - `hook.rs`: Gỡ hoàn toàn `WH_MOUSE_LL`; nâng ưu tiên luồng bắt phím lên `THREAD_PRIORITY_ABOVE_NORMAL`; tách hàm `on_global_mouse_click`.
+  - `tray.rs`: Chuyển thành `TrayHost` cùng chạy trên luồng chính; thay `WH_MOUSE_LL` bằng Raw Input bất đồng bộ chỉ lọc chuột (`RegisterRawInputDevices` + `RIDEV_INPUTSINK` + `WM_INPUT` button-down flags, gọi `DefWindowProcW` đúng chuẩn MSDN). Gỡ `PostQuitMessage(0)` khỏi `tray_wnd_proc`.
+  - `webview.rs` & `main.rs`: Chuyển `tao::EventLoop` về **luồng chính** duy nhất với `OleInitialize(None)` + `DeviceEventFilter::Always`; tái sử dụng cửa sổ/WebView2 (ẩn khi đóng thay vì hủy luồng); tạo cửa sổ ẩn `with_visible(false)` + `with_background_color(bg_color)` khớp theme và chỉ hiện sau `PageLoadEvent::Finished` / IPC `ready` (có fallback timer `900ms`). Trì hoãn kiểm tra OTA tự động `6s`.
+  - `tts.rs`: Lazy-init COM & `ISpVoice` khi có lệnh `TtsCmd::Speak` đầu tiên.
+  - `diag.rs`: Thêm `SetUnhandledExceptionFilter` ghi mã ngoại lệ SEH/RVA vào `%LOCALAPPDATA%\zGo\zgo.log` (chỉ thông tin kỹ thuật, không lưu phím/clipboard).
+  - `compact.html` & `index.html`: Thêm helper `cloneObj` (fallback `JSON.parse(JSON.stringify(...))`) và bắt `error`/`unhandledrejection` gửi `ui_error` về `zgo.log`.
+- **Kiểm chứng:** `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `cargo xwin clippy` x64+arm64 `-- -D warnings`, `./scripts/build-windows.sh` (`zgo-x64.exe` 5.7M, `zgo-arm64.exe` 5.1M), PE audit PASS (`Subsystem=2`, `vcrt=False`, đủ `SetUnhandledExceptionFilter`/`RegisterRawInputDevices`/`GetRawInputData`/`OleInitialize`), 0 `WH_MOUSE_LL`.

@@ -988,7 +988,22 @@
         }
       };
 
-      let state = structuredClone(DEFAULT_STATE);
+      const cloneObj = (v) =>
+        typeof structuredClone === "function"
+          ? structuredClone(v)
+          : JSON.parse(JSON.stringify(v));
+
+      const reportUiError = (err) => {
+        if (!hasWinBridge()) return;
+        try {
+          const msg = String(err && (err.stack || err.message || err)).slice(0, 400);
+          window.ipc.postMessage(JSON.stringify({ cmd: "ui_error", message: msg }));
+        } catch (_) {}
+      };
+      window.addEventListener("error", (e) => reportUiError(e.error || e.message));
+      window.addEventListener("unhandledrejection", (e) => reportUiError(e.reason));
+
+      let state = cloneObj(DEFAULT_STATE);
       let statusTimer = null;
 
       const $ = (id) => document.getElementById(id);
@@ -1068,10 +1083,10 @@
       window.__zgoReceive = function (msg) {
         if (!msg || !msg.type) return;
         if (msg.type === "snapshot" && msg.data) {
-          state = Object.assign(structuredClone(DEFAULT_STATE), msg.data);
-          state.status = Object.assign(structuredClone(DEFAULT_STATE.status), msg.data.status || {});
-          state.ota = Object.assign(structuredClone(DEFAULT_STATE.ota), msg.data.ota || {});
-          state.translate = Object.assign(structuredClone(DEFAULT_STATE.translate), msg.data.translate || {});
+          state = Object.assign(cloneObj(DEFAULT_STATE), msg.data);
+          state.status = Object.assign(cloneObj(DEFAULT_STATE.status), msg.data.status || {});
+          state.ota = Object.assign(cloneObj(DEFAULT_STATE.ota), msg.data.ota || {});
+          state.translate = Object.assign(cloneObj(DEFAULT_STATE.translate), msg.data.translate || {});
           render();
         } else if (msg.type === "convert_result" && msg.data) {
           const btn = $("btn-convert");

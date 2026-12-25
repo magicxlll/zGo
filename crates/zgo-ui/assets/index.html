@@ -2961,7 +2961,22 @@
         }
       };
 
-      let state = structuredClone(DEFAULT_STATE);
+      const cloneObj = (v) =>
+        typeof structuredClone === "function"
+          ? structuredClone(v)
+          : JSON.parse(JSON.stringify(v));
+
+      const reportUiError = (err) => {
+        if (!hasWinBridge()) return;
+        try {
+          const msg = String(err && (err.stack || err.message || err)).slice(0, 400);
+          window.ipc.postMessage(JSON.stringify({ cmd: "ui_error", message: msg }));
+        } catch (_) {}
+      };
+      window.addEventListener("error", (e) => reportUiError(e.error || e.message));
+      window.addEventListener("unhandledrejection", (e) => reportUiError(e.reason));
+
+      let state = cloneObj(DEFAULT_STATE);
       let macroFilter = "";
       let toastTimer = null;
       let lastUndoAction = null;
@@ -3226,7 +3241,7 @@
             showToast("Đã xóa toàn bộ bộ nhớ từ đã học.");
             break;
           case "update_translate_config":
-            state.translate = Object.assign(structuredClone(DEFAULT_STATE.translate), state.translate || {}, payload.patch || {});
+            state.translate = Object.assign(cloneObj(DEFAULT_STATE.translate), state.translate || {}, payload.patch || {});
             renderTranslate();
             break;
           case "set_translate_api_key": {
@@ -3291,7 +3306,7 @@
             break;
           case "reset_defaults": {
             const keptStatus = state.status;
-            state = structuredClone(DEFAULT_STATE);
+            state = cloneObj(DEFAULT_STATE);
             state.status = keptStatus;
             render();
             showToast("Đã đặt lại toàn bộ cài đặt về mặc định.");
@@ -3315,17 +3330,17 @@
       window.__zgoReceive = function (msg) {
         if (!msg || !msg.type) return;
         if (msg.type === "snapshot" && msg.data) {
-          state = Object.assign(structuredClone(DEFAULT_STATE), msg.data);
+          state = Object.assign(cloneObj(DEFAULT_STATE), msg.data);
           state.status = Object.assign(
-            structuredClone(DEFAULT_STATE.status),
+            cloneObj(DEFAULT_STATE.status),
             msg.data.status || {}
           );
           state.ota = Object.assign(
-            structuredClone(DEFAULT_STATE.ota),
+            cloneObj(DEFAULT_STATE.ota),
             msg.data.ota || {}
           );
           state.translate = Object.assign(
-            structuredClone(DEFAULT_STATE.translate),
+            cloneObj(DEFAULT_STATE.translate),
             msg.data.translate || {}
           );
           render();
@@ -3864,7 +3879,7 @@
       }
 
       function patchTranslate(patch) {
-        state.translate = Object.assign(structuredClone(DEFAULT_STATE.translate), state.translate || {}, patch);
+        state.translate = Object.assign(cloneObj(DEFAULT_STATE.translate), state.translate || {}, patch);
         post({ cmd: "update_translate_config", patch });
         renderTranslate();
       }

@@ -8,7 +8,13 @@ use std::{
 };
 
 use windows::{
-    Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW},
+    Win32::{
+        System::{
+            Diagnostics::Debug::{EXCEPTION_POINTERS, SetUnhandledExceptionFilter},
+            LibraryLoader::GetModuleHandleW,
+        },
+        UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW},
+    },
     core::PCWSTR,
 };
 
@@ -73,6 +79,30 @@ pub fn install_panic_hook() {
         ));
         default_hook(info);
     }));
+}
+
+extern "system" fn unhandled_exception_filter(info: *const EXCEPTION_POINTERS) -> i32 {
+    if !info.is_null() {
+        let rec = unsafe { (*info).ExceptionRecord };
+        if !rec.is_null() {
+            let code = unsafe { (*rec).ExceptionCode.0 as u32 };
+            let addr = unsafe { (*rec).ExceptionAddress as usize };
+            let base = unsafe { GetModuleHandleW(None) }
+                .map(|h| h.0 as usize)
+                .unwrap_or(0);
+            let rva = addr.saturating_sub(base);
+            log(&format!(
+                "UNHANDLED SEH EXCEPTION code=0x{code:08x} addr=0x{addr:x} base=0x{base:x} rva=0x{rva:x}"
+            ));
+        }
+    }
+    0 // EXCEPTION_CONTINUE_SEARCH
+}
+
+pub fn install_unhandled_exception_filter() {
+    unsafe {
+        let _ = SetUnhandledExceptionFilter(Some(unhandled_exception_filter));
+    }
 }
 
 pub fn show_error_dialog(title: &str, body: &str) {
