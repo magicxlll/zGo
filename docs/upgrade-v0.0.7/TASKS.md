@@ -49,8 +49,8 @@ Các tình huống dễ gây hại nhất mà người dùng thật sẽ gặp; 
 | T10 | macOS: dịch, clipboard, OCR, tìm kiếm | T3 | **Xong** |
 | T11 | Giao diện | T5, T8 | **Xong** |
 | T12 | Kiểm tra toàn phần và rà soát | T1–T11 | **Xong** |
-| T13 | Gõ thử tay | T12 | Chưa |
-| T14 | Phát hành v0.0.7 | T12 | **Xong** |
+| T13 | Gõ thử tay | T12 | Chưa, cần người dùng |
+| T14 | Đưa v0.0.7 lên `main` (chưa tạo GitHub Release) | T12 | **Xong** |
 
 ---
 
@@ -283,3 +283,4 @@ Agent nào dừng giữa chừng thì thêm một dòng ở đây: ngày, task, 
 - 2026-12-25 — T3–T7 xong. FFI 14 test đạt. Vỏ Windows biên dịch được, clippy đích `x86_64-pc-windows-msvc` sạch với `-D warnings`; **chưa chạy thật trên Windows**. Sửa thêm lỗi có sẵn: `hook`/`focus` giữ `Arc<SharedApp>` suốt đời tiến trình nên các kênh không tự đóng, `join()` lúc thoát có thể chờ mãi; nay gửi tín hiệu kết thúc rõ ràng. Việc kế tiếp: T8.
 - 2026-12-25 — T8–T12 xong. macOS build được, giả lập chuỗi phím qua `KeyboardTap` đạt (Telex, VNI, phím số phụ, ô mật khẩu, ngân hàng, tranh chấp luồng, giữ trường cấu hình lạ). Ba công tắc mới gửi đúng lệnh, không lỗi JavaScript, đã xem ở nền sáng và tối. 86 test Rust đạt. Số đo tìm kiếm nằm trong MEMORY.md mục 16. T13 **chưa chạy**: cần người dùng gõ thử trên máy thật; nên thử trước hết gõ nhanh trong terminal và ô mật khẩu trên macOS, vì event tap đã đổi luồng và cách chèn phím.
 - 2026-12-25 — T14: tăng lên 0.0.7, build Windows (x64, arm64) và macOS xong, đẩy mã nguồn lên `main`. Chưa tạo thẻ phát hành/GitHub Release nên OTA chưa thấy bản này; nên làm T13 trước khi phát hành cho người dùng. Đã thử thật trên macOS: dò ô nhập và dịch qua mạng (thư mục cấu hình tạm). Ứng dụng đầy đủ chưa được mở, vì máy đang chạy zGo v0.0.5.
+- 2026-12-25 — Sửa hai lỗi chỉ hiện trên CI (clippy 1.101, trình biên dịch Swift của CI); CI của `4ae9741` xanh cả 6 mục. Còn lại hai việc cần người dùng quyết định: gõ thử T13 (phải thoát zGo v0.0.5 đang chạy) và tạo Release (bản sẽ tới người dùng qua OTA).
