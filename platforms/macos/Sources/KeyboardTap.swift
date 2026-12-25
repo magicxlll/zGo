@@ -22,6 +22,8 @@ private let kKeyCodeZ: CGKeyCode = 0x06
 private let kKeyCodeD: CGKeyCode = 0x02
 private let kKeyCodeF: CGKeyCode = 0x03
 private let kKeyCodeO: CGKeyCode = 0x1F
+private let kKeyCodeQ: CGKeyCode = 0x0C
+private let kKeyCodeT: CGKeyCode = 0x11
 
 private let kNavigationKeyCodes: Set<CGKeyCode> = [
     0x7B, // Left arrow
@@ -100,10 +102,18 @@ final class KeyboardTap {
         var toggleHotkey = "ctrl_shift"
         var searchHotkey = "alt_shift_space"
         var rescueHotkey = "ctrl_shift_r"
+        var translateHotkeys = TranslateHotkeys()
         var accelBackspace = true
         var terminalPaceMs = 0
         var profile: UInt32 = ZGO_PROFILE_NORMAL.rawValue
         var excluded = false
+    }
+
+    /// Hotkey presets chosen on the translation settings page.
+    struct TranslateHotkeys {
+        var selection = "ctrl_shift_d"
+        var ocr = "ctrl_shift_o"
+        var panel = "ctrl_shift_q"
     }
 
     /// Work that belongs to the main thread.
@@ -111,6 +121,7 @@ final class KeyboardTap {
         case toggleVietnamese
         case translateSelection
         case translateScreenRegion
+        case openTranslate
         case openSearch
     }
 
@@ -359,16 +370,9 @@ final class KeyboardTap {
             _ = perform(ZgoAction.parse(json: json), pass: pass, proxy: proxy, config)
             return nil
         }
-        // Translation hotkeys: Cmd+Shift+D (selection) and Cmd+Shift+O (screen OCR).
-        if mods == [.maskCommand, .maskShift] {
-            if keyCode == kKeyCodeD {
-                send(.translateSelection)
-                return nil
-            }
-            if keyCode == kKeyCodeO {
-                send(.translateScreenRegion)
-                return nil
-            }
+        if let command = translateCommand(config.translateHotkeys, keyCode: keyCode, mods: mods) {
+            send(command)
+            return nil
         }
         if matchesSearchHotkey(config.searchHotkey, keyCode: keyCode, mods: mods) {
             send(.openSearch)
@@ -583,6 +587,29 @@ final class KeyboardTap {
         default: // "ctrl_shift_r"
             return keyCode == kKeyCodeR && mods == [.maskControl, .maskShift]
         }
+    }
+
+    /// Cmd+Shift+D and Cmd+Shift+O always work; the other presets follow the settings page.
+    private func translateCommand(_ hotkeys: TranslateHotkeys, keyCode: CGKeyCode, mods: CGEventFlags) -> Command? {
+        if mods == [.maskCommand, .maskShift] {
+            if keyCode == kKeyCodeD { return .translateSelection }
+            if keyCode == kKeyCodeO { return .translateScreenRegion }
+            return nil
+        }
+        if matchesLetterHotkey(hotkeys.selection, keyCode: keyCode, mods: mods) { return .translateSelection }
+        if matchesLetterHotkey(hotkeys.ocr, keyCode: keyCode, mods: mods) { return .translateScreenRegion }
+        if matchesLetterHotkey(hotkeys.panel, keyCode: keyCode, mods: mods) { return .openTranslate }
+        return nil
+    }
+
+    /// Matches presets such as `ctrl_shift_q`, `ctrl_alt_d` and `alt_o`; `none` never matches.
+    private func matchesLetterHotkey(_ hotkey: String, keyCode: CGKeyCode, mods: CGEventFlags) -> Bool {
+        guard !mods.isEmpty else { return false }
+        var parts = hotkey.split(separator: "_")
+        let keys: [Substring: CGKeyCode] = ["d": kKeyCodeD, "o": kKeyCodeO, "q": kKeyCodeQ, "t": kKeyCodeT]
+        guard let letter = parts.popLast(), keys[letter] == keyCode else { return false }
+        let flags: [Substring: CGEventFlags] = ["ctrl": .maskControl, "shift": .maskShift, "alt": .maskAlternate]
+        return mods == parts.reduce(into: CGEventFlags()) { $0.formUnion(flags[$1] ?? []) }
     }
 
     private func matchesSearchHotkey(_ hotkey: String, keyCode: CGKeyCode, mods: CGEventFlags) -> Bool {

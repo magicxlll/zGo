@@ -19,9 +19,9 @@
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.0.7</string>
+    <string>0.0.8</string>
     <key>CFBundleVersion</key>
-    <string>0.0.7</string>
+    <string>0.0.8</string>
     <key>LSMinimumSystemVersion</key>
     <string>12.0</string>
     <key>LSUIElement</key>
@@ -32,6 +32,14 @@
     <string>Copyright © 2026 zGo. GPL-3.0-or-later.</string>
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
+    <key>NSDesktopFolderUsageDescription</key>
+    <string>zGo lập chỉ mục tệp ngay trên máy để tìm kiếm tức thì. Không có dữ liệu nào được gửi đi.</string>
+    <key>NSDocumentsFolderUsageDescription</key>
+    <string>zGo lập chỉ mục tệp ngay trên máy để tìm kiếm tức thì. Không có dữ liệu nào được gửi đi.</string>
+    <key>NSDownloadsFolderUsageDescription</key>
+    <string>zGo lập chỉ mục tệp ngay trên máy để tìm kiếm tức thì. Không có dữ liệu nào được gửi đi.</string>
+    <key>NSRemovableVolumesUsageDescription</key>
+    <string>zGo lập chỉ mục tệp ngay trên máy để tìm kiếm tức thì. Không có dữ liệu nào được gửi đi.</string>
     <key>NSAppleEventsUsageDescription</key>
     <string>zGo cần quyền hỗ trợ để tương tác với văn bản trong các ứng dụng đang hoạt động.</string>
 </dict>

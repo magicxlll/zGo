@@ -120,6 +120,14 @@ final class TranslateService {
         }
     }
 
+    var hotkeys: KeyboardTap.TranslateHotkeys {
+        var hotkeys = KeyboardTap.TranslateHotkeys()
+        if let slug = configDict["hotkey_selection"] as? String { hotkeys.selection = slug }
+        if let slug = configDict["hotkey_ocr"] as? String { hotkeys.ocr = slug }
+        if let slug = configDict["hotkey_quick_panel"] as? String { hotkeys.panel = slug }
+        return hotkeys
+    }
+
     var autoClipboardEnabled: Bool {
         (configDict["auto_clipboard"] as? Bool) ?? false
     }
@@ -522,6 +530,9 @@ final class TranslateService {
             "glossary": (configDict["glossary"] as? [[String: Any]]) ?? [],
             "error_fixes": (configDict["error_fixes"] as? [[String: Any]]) ?? [],
             "history": history,
+            "hotkey_selection": hotkeys.selection,
+            "hotkey_ocr": hotkeys.ocr,
+            "hotkey_quick_panel": hotkeys.panel,
         ]
     }
 

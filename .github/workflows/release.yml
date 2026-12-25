@@ -9,7 +9,7 @@ on:
       version:
         description: 'Release version without v prefix (e.g. 0.0.1)'
         required: false
-        default: '0.0.7'
+        default: '0.0.8'
 
 permissions:
   contents: write
@@ -46,7 +46,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      # Without the fixed certificate every update would lose the permissions users granted.
+      - name: Import the signing certificate
+        env:
+          ZGO_SIGNING_P12_BASE64: ${{ secrets.ZGO_SIGNING_P12_BASE64 }}
+          ZGO_SIGNING_PASSWORD: ${{ secrets.ZGO_SIGNING_PASSWORD }}
+        run: ./scripts/setup-macos-signing.sh --import
       - name: Build zGo.app
+        env:
+          ZGO_REQUIRE_FIXED_SIGNATURE: '1'
         run: ./scripts/build-macos.sh
       - name: Zip zGo.app
         run: |

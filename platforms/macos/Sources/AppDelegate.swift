@@ -213,7 +213,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let methodLabel = kInputMethods.first(where: { $0.slug == currentMethod })?.label ?? currentMethod
 
         if let button = statusItem?.button {
-            button.image = makeMenuBarBadge(letter: vietnamese ? "V" : "E", filled: vietnamese)
+            button.image = vietnamese ? MenuBarBadge.vietnamese : MenuBarBadge.english
             button.imagePosition = .imageOnly
             button.title = ""
             button.toolTip = vietnamese
@@ -243,47 +243,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if settingsController.isAnyOpen {
             settingsController.pushSnapshot()
         }
-    }
-
-    private func makeMenuBarBadge(letter: String, filled: Bool) -> NSImage {
-        let size = NSSize(width: 20, height: 18)
-        let image = NSImage(size: size, flipped: false) { rect in
-            let box = NSRect(x: 1, y: 1.5, width: rect.width - 2, height: rect.height - 3)
-            let path = NSBezierPath(roundedRect: box, xRadius: 4, yRadius: 4)
-
-            if filled {
-                NSColor.black.setFill()
-                path.fill()
-            } else {
-                NSColor.black.setStroke()
-                path.lineWidth = 1.25
-                path.stroke()
-            }
-
-            let font = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .bold)
-            let attrs: [NSAttributedString.Key: Any] = [
-                .font: font,
-                .foregroundColor: NSColor.black,
-            ]
-            let text = NSAttributedString(string: letter, attributes: attrs)
-            let textSize = text.size()
-            let origin = NSPoint(
-                x: box.midX - textSize.width / 2,
-                y: box.midY - textSize.height / 2 + 0.25
-            )
-
-            if filled {
-                // Punch out the glyph cleanly so the template image adapts to light & dark menu bars.
-                NSGraphicsContext.current?.compositingOperation = .destinationOut
-                text.draw(at: origin)
-            } else {
-                text.draw(at: origin)
-            }
-
-            return true
-        }
-        image.isTemplate = true
-        return image
     }
 
     // MARK: - Actions

@@ -272,3 +272,15 @@ Spec, checklist và nhật ký: `docs/upgrade-v0.0.7/` (`SPEC.md`, `TASKS.md`, `
   - macOS, giả lập gõ khi ba luồng khác tranh phiên: trung bình 6,4 µs mỗi phím, tệ nhất 0,17 ms.
 - **Đã kiểm:** 86 test Rust, clippy workspace và đích Windows, build Windows và macOS, giả lập chuỗi phím qua `KeyboardTap`. **Chưa kiểm:** gõ thật trong ứng dụng trên cả hai hệ (bảng T13 trong `TASKS.md`).
 - `/Applications/zGo.app` không bị ghi đè; bản mới nằm ở `dist/macos/zGo.app`.
+
+---
+
+## 17. Giữ quyền macOS qua các lần cập nhật và sửa lỗi khi cài thử (`v0.0.8`, `2026-12-25`)
+
+- **Mất quyền sau mỗi bản:** macOS nhớ quyền (bắt phím, thư mục, ổ đĩa) theo điều kiện chữ ký. Ký ad-hoc thì điều kiện là `cdhash`, đổi theo từng bản build. Script cũ tìm chứng chỉ bằng `find-identity -v`, vốn không bao giờ liệt kê chứng chỉ tự ký, nên luôn rơi về ad-hoc.
+- **Cách làm mới:** `scripts/setup-macos-signing.sh` tạo một lần chứng chỉ tự ký trong `~/.config/zgo-signing` (chùm khóa riêng, không đụng chùm khóa đăng nhập, không cần đặt tin cậy). `build-macos.sh` tự dùng nó. Điều kiện chữ ký chính thức nằm ở `platforms/macos/signing-requirement.txt` (công khai).
+- **Khóa riêng không nằm trong repo.** Mất thư mục đó thì người dùng phải cấp quyền lại một lần, nên cần sao lưu.
+- **Phát hành:** `release.yml` cần hai secret `ZGO_SIGNING_P12_BASE64` và `ZGO_SIGNING_PASSWORD`; thiếu thì job macOS dừng thay vì phát hành bản làm mất quyền. Chưa đặt secret.
+- **OTA:** `UpdateSignature.swift` chỉ nhận gói mang cùng chữ ký với bản đang chạy.
+- **Sập ở v0.0.5 (`22:38:19`):** `makeMenuBarBadge` dựng chữ bằng CoreText mỗi lần thanh menu vẽ lại và CoreText ném `attempt to insert nil object`. Chưa rõ vì sao CoreText trả nil; `MenuBarBadge.swift` vẽ bằng nét, không còn dùng phông.
+- **Giao diện:** nhãn `</>` trong tìm kiếm bị hiểu là thẻ HTML; dòng nguồn dịch đè lên nút; ba phím tắt dịch chọn trong cài đặt trước đây không có tác dụng trên macOS.

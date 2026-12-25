@@ -442,6 +442,12 @@ final class ZgoUpdater: NSObject, URLSessionDownloadDelegate {
             return
         }
 
+        guard UpdateSignature.isTrusted(stagedAppURL) else {
+            try? fm.removeItem(at: extractDir)
+            finishWithError("Gói cập nhật không mang chữ ký của zGo đang dùng. Đã hủy để bảo vệ máy và giữ quyền đã cấp.", release: release)
+            return
+        }
+
         // Write a small shell script to swap the bundle after zGo exits and relaunch cleanly.
         let pid = ProcessInfo.processInfo.processIdentifier
         let scriptURL = updatesCacheDirectory().appendingPathComponent("apply-update.sh")

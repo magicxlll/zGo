@@ -26,5 +26,6 @@ Thumbs.db
 *.p12
 *.snk
 *.pem
+*.keychain-db
 logs/
 *.log

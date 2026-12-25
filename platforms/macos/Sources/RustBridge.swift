@@ -117,6 +117,7 @@ final class RustBridge {
             self?.notifyStateChanged()
         }
         self.translateService.onStateChanged = { [weak self] in
+            self?.publishConfig()
             self?.notifyStateChanged()
         }
         self.translateService.onTranslateResult = { [weak self] payload in
@@ -134,6 +135,8 @@ final class RustBridge {
                 self.translateService.translateSelection()
             case .translateScreenRegion:
                 self.translateService.captureOcrAndTranslate()
+            case .openTranslate:
+                self.onOpenTranslate?()
             case .openSearch:
                 self.onOpenSearch?()
             }
@@ -778,6 +781,7 @@ final class RustBridge {
                 toggleHotkey: config.toggle_hotkey,
                 searchHotkey: config.search_hotkey,
                 rescueHotkey: rescueHotkey,
+                translateHotkeys: translateService.hotkeys,
                 accelBackspace: config.accel_backspace_enabled,
                 terminalPaceMs: config.terminal_pace_ms,
                 profile: activeProfileRaw,

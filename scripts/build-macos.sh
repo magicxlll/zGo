@@ -85,20 +85,29 @@ swiftc -O -swift-version 5 \
   -framework Foundation \
   -framework Vision
 
-SIGN_IDENTITY="${ZGO_CODESIGN_IDENTITY:-}"
-if [[ -z "${SIGN_IDENTITY}" ]]; then
-  if security find-identity -v -p codesigning 2>/dev/null | grep -q '"zGo Local Code Sign"'; then
-    SIGN_IDENTITY="zGo Local Code Sign"
-  else
-    SIGN_IDENTITY="-"
-  fi
-fi
-
-if [[ "${SIGN_IDENTITY}" == "-" ]]; then
-  echo "[4/4] Ad-hoc signing ${APP_DIR}..."
+# One fixed certificate keeps the permissions users granted; see scripts/setup-macos-signing.sh.
+SIGNING_DIR="${ZGO_SIGNING_DIR:-$HOME/.config/zgo-signing}"
+SIGN_ARGS=(--force --deep)
+if [[ -n "${ZGO_CODESIGN_IDENTITY:-}" ]]; then
+  echo "[4/4] Signing ${APP_DIR} with '${ZGO_CODESIGN_IDENTITY}'..."
+  SIGN_ARGS+=(--sign "${ZGO_CODESIGN_IDENTITY}")
+elif [[ -f "${SIGNING_DIR}/certificate.sha1" ]]; then
+  echo "[4/4] Signing ${APP_DIR} with the fixed zGo certificate..."
+  security unlock-keychain -p "$(cat "${SIGNING_DIR}/password")" "${SIGNING_DIR}/zgo-signing.keychain-db"
+  SIGN_ARGS+=(--sign "$(cat "${SIGNING_DIR}/certificate.sha1")" --keychain "${SIGNING_DIR}/zgo-signing.keychain-db")
+elif [[ "${ZGO_REQUIRE_FIXED_SIGNATURE:-0}" == "1" ]]; then
+  echo "No signing key in ${SIGNING_DIR}; run scripts/setup-macos-signing.sh first." >&2
+  exit 1
 else
-  echo "[4/4] Signing ${APP_DIR} with '${SIGN_IDENTITY}'..."
+  echo "[4/4] Ad-hoc signing ${APP_DIR}: macOS will ask for every permission again after each build."
+  echo "      Run scripts/setup-macos-signing.sh once to avoid that."
+  SIGN_ARGS+=(--sign -)
 fi
-codesign --force --deep --sign "${SIGN_IDENTITY}" "${APP_DIR}"
+codesign "${SIGN_ARGS[@]}" "${APP_DIR}"
+
+# Releases must keep the identity that existing installations were granted permissions for.
+if [[ "${ZGO_REQUIRE_FIXED_SIGNATURE:-0}" == "1" ]]; then
+  codesign --verify --deep --strict -R="$(cat "${MACOS_DIR}/signing-requirement.txt")" "${APP_DIR}"
+fi
 
 echo "Done: ${APP_DIR}"
