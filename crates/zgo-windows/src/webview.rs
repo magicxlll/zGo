@@ -336,7 +336,7 @@ fn normalize_ui_patch(patch: &serde_json::Value) -> serde_json::Value {
                 out.insert("brackets".to_string(), v.clone());
             }
             // Host-managed/read-only fields not patched directly into AppConfig.
-            "rescue_hotkey" | "status" | "learned_words" | "ota" => {}
+            "status" | "learned_words" | "ota" => {}
             other => {
                 out.insert(other.to_string(), v.clone());
             }
@@ -357,8 +357,8 @@ fn apply_window_mode(
         WindowMode::Compact => {
             window.set_title("zGo");
             window.set_resizable(false);
-            window.set_min_inner_size(Some(LogicalSize::new(380.0, 500.0)));
-            window.set_inner_size(LogicalSize::new(380.0, 500.0));
+            window.set_min_inner_size(Some(LogicalSize::new(380.0, 444.0)));
+            window.set_inner_size(LogicalSize::new(380.0, 444.0));
             let _ = webview.load_html(zgo_ui::COMPACT_HTML);
         }
         WindowMode::Advanced => {
@@ -991,8 +991,8 @@ fn create_settings_host(
     let (title, size, min_size, resizable, initial_html) = match initial_mode {
         WindowMode::Compact => (
             "zGo",
-            LogicalSize::new(380.0, 500.0),
-            LogicalSize::new(380.0, 500.0),
+            LogicalSize::new(380.0, 444.0),
+            LogicalSize::new(380.0, 444.0),
             false,
             zgo_ui::COMPACT_HTML,
         ),

@@ -47,6 +47,10 @@ struct ZgoConfig: Decodable {
     let launch_at_login: Bool
     let toggle_hotkey: String
     let theme: String
+    let ui_style: String
+    let compact_hotkey: String
+    let rescue_hotkey: String
+    let convert_hotkey: String
     let macros: [ZgoMacroEntry]
     let excluded_apps: [String]
     let browser_apps: [String]
@@ -73,7 +77,8 @@ struct ZgoConfig: Decodable {
     private enum CodingKeys: String, CodingKey {
         case enabled, input_method, modern_tone, free_tone, restore_non_vn, fix_swapped_keys, w2u, brackets
         case short_finals, short_onsets, teencode, smart_switch, launch_at_login, toggle_hotkey
-        case theme, macros, excluded_apps, browser_apps, shift_left_apps, vn_word_overrides
+        case theme, ui_style, compact_hotkey, rescue_hotkey, convert_hotkey
+        case macros, excluded_apps, browser_apps, shift_left_apps, vn_word_overrides
         case english_autocorrect, app_lang_memory, code_mode, code_terminal_apps, terminal_pace_ms
         case ghost_enabled, auto_learn_enabled, smart_enter_enabled, accel_backspace_enabled
         case accel_backspace_speed, ota_auto_check, ota_repo, grammar_engine, search_hotkey
@@ -89,7 +94,7 @@ struct ZgoConfig: Decodable {
         "bracket_keys": "brackets",
     ]
     /// Settings-page fields that are not part of the stored configuration.
-    private static let uiOnlyKeys: Set<String> = ["rescue_hotkey", "status", "ota", "learned_words"]
+    private static let uiOnlyKeys: Set<String> = ["status", "ota", "learned_words"]
 
     static let configDirectoryURL: URL = {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first

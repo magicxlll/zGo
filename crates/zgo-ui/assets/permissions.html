@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="vi" data-theme="system">
+<html lang="vi" data-theme="system" data-style="paper">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -404,6 +404,65 @@
       font-weight: 500;
     }
 
+    /* Liquid Glass Material Layer (macOS 27 aesthetic, light & dark adaptive) */
+    :root[data-style="liquid"] {
+      --glass-surface: rgba(255, 255, 255, 0.58);
+      --glass-subtle: rgba(255, 255, 255, 0.36);
+      --glass-border: rgba(255, 255, 255, 0.68);
+      --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 4px 16px rgba(15, 32, 27, 0.06);
+      --glass-blur: blur(22px) saturate(185%);
+    }
+    :root[data-style="liquid"][data-theme="dark"] {
+      --glass-surface: rgba(22, 28, 26, 0.54);
+      --glass-subtle: rgba(255, 255, 255, 0.07);
+      --glass-border: rgba(255, 255, 255, 0.14);
+      --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 6px 20px rgba(0, 0, 0, 0.28);
+      --glass-blur: blur(22px) saturate(185%);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root[data-style="liquid"]:not([data-theme="light"]) {
+        --glass-surface: rgba(22, 28, 26, 0.54);
+        --glass-subtle: rgba(255, 255, 255, 0.07);
+        --glass-border: rgba(255, 255, 255, 0.14);
+        --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 6px 20px rgba(0, 0, 0, 0.28);
+        --glass-blur: blur(22px) saturate(185%);
+      }
+    }
+    :root[data-style="liquid"] body,
+    :root[data-style="liquid"] .shell {
+      background:
+        radial-gradient(120% 80% at 8% 0%, rgba(69, 181, 155, 0.14), transparent 54%),
+        radial-gradient(100% 70% at 96% 100%, rgba(27, 107, 90, 0.12), transparent 54%),
+        var(--bg-canvas);
+    }
+    :root.is-native-liquid[data-style="liquid"],
+    :root.is-native-liquid[data-style="liquid"] body,
+    :root.is-native-liquid[data-style="liquid"] .shell {
+      background: transparent;
+    }
+    :root[data-style="liquid"] .list,
+    :root[data-style="liquid"] .helper-row,
+    :root[data-style="liquid"] .btn:not(.btn-primary) {
+      background-color: var(--glass-surface);
+      border-color: var(--glass-border);
+      box-shadow: var(--glass-shadow);
+      -webkit-backdrop-filter: var(--glass-blur);
+      backdrop-filter: var(--glass-blur);
+    }
+    @media (prefers-reduced-transparency: reduce) {
+      :root[data-style="liquid"] {
+        --glass-surface: var(--bg-surface);
+        --glass-subtle: var(--bg-subtle);
+        --glass-border: var(--border-hairline);
+        --glass-shadow: none;
+        --glass-blur: none;
+      }
+      :root[data-style="liquid"] body,
+      :root[data-style="liquid"] .shell {
+        background: var(--bg-canvas);
+      }
+    }
+
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after {
         transition-duration: 0.01ms !important;
@@ -419,8 +478,7 @@
         <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
           <rect x="2" y="2" width="60" height="60" rx="14" fill="#1B6B5A"/>
           <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="13.25" fill="none" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="1.5"/>
-          <path d="M35.5 14.5 L42.5 11 L36.8 19.6 L33.2 19.6 Z" fill="#F7F6F3"/>
-          <path d="M19 25 H45 V29.6 L26.9 46.8 H45.5 V52 H18.5 V47.4 L36.6 30.2 H19 Z" fill="#F7F6F3"/>
+          <path d="M42.4 17.6 L32 10.6 L16.8 20.8 L11.8 34.8 L32 49.4 L52.2 34.8 L46.6 22.2 L32 32.4 L32 16.8 L20.2 24.8 L28.4 30.2" transform="translate(32 32) scale(0.84) translate(-32 -31)" fill="none" stroke="#F7F6F3" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
         <h1 class="title">Quyền hệ thống</h1>
       </div>
@@ -495,7 +553,7 @@
 
     <footer class="footer">
       <div class="footer-left">
-        <button type="button" class="btn" id="btn-refresh">
+        <button type="button" class="btn" id="btn-refresh" title="Kiểm tra lại · Ctrl+R [Local]">
           <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
             <path d="M21 3v6h-6"/>
@@ -538,9 +596,23 @@
 
       const $ = (id) => document.getElementById(id);
 
+      let currentTheme = "system";
+      let currentStyle = "paper";
+
       function applyTheme(mode) {
-        document.documentElement.dataset.theme =
-          mode === "light" || mode === "dark" ? mode : "system";
+        currentTheme = mode === "light" || mode === "dark" ? mode : "system";
+        document.documentElement.dataset.theme = currentTheme;
+      }
+
+      function applyStyle(style) {
+        currentStyle = style === "liquid" ? "liquid" : "paper";
+        document.documentElement.dataset.style = currentStyle;
+      }
+
+      function isEffectiveDark() {
+        if (currentTheme === "dark") return true;
+        if (currentTheme === "light") return false;
+        return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
       }
 
       function setBadge(el, granted, reqLabel) {
@@ -605,6 +677,7 @@
         if (!msg || !msg.type) return;
         if (msg.type === "snapshot" && msg.data) {
           applyTheme(msg.data.theme || "system");
+          applyStyle(msg.data.ui_style || "paper");
         } else if (msg.type === "permissions_status" && msg.data) {
           renderPermissions(msg.data);
         }
@@ -616,6 +689,26 @@
       $("btn-reveal-app").addEventListener("click", () => post({ cmd: "reveal_app_in_finder" }));
       $("btn-refresh").addEventListener("click", () => post({ cmd: "refresh_permissions" }));
       $("btn-finish").addEventListener("click", () => post({ cmd: "finish_permissions" }));
+
+      document.addEventListener("keydown", (e) => {
+        const mod = e.ctrlKey || e.metaKey;
+        if (!mod) return;
+        const k = e.key.toLowerCase();
+        if (e.shiftKey && k === "l") {
+          e.preventDefault();
+          const next = isEffectiveDark() ? "light" : "dark";
+          applyTheme(next);
+          post({ cmd: "update_config", patch: { theme: next } });
+        } else if (e.shiftKey && k === "g") {
+          e.preventDefault();
+          const next = currentStyle === "liquid" ? "paper" : "liquid";
+          applyStyle(next);
+          post({ cmd: "update_config", patch: { ui_style: next } });
+        } else if (k === "r") {
+          e.preventDefault();
+          post({ cmd: "refresh_permissions" });
+        }
+      });
 
       post({ cmd: "ready" });
       post({ cmd: "permissions_status" });

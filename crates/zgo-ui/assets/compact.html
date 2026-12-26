@@ -1,14 +1,15 @@
 <!doctype html>
-<html lang="vi" data-theme="system">
+<html lang="vi" data-theme="system" data-style="paper">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>zGo</title>
   <style>
     /* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5 */
-    /* Compact stationery tool card — 380x500, zero scroll, 100% offline */
+    /* Ultra-compact quick menu — 380x444, zero scroll, Paper & Liquid Glass, 100% offline */
 
     :root {
+      /* Light mode — Warm Bone / Stationery */
       --bg-canvas: #F7F6F3;
       --bg-surface: #FFFFFF;
       --bg-subtle: #EFEDE8;
@@ -32,11 +33,6 @@
       --font-ui: 'Segoe UI Variable Text', 'SF Pro Text', 'Helvetica Neue', system-ui, sans-serif;
       --font-mono: 'Cascadia Mono', 'SF Mono', 'JetBrains Mono', ui-monospace, monospace;
 
-      --space-1: 4px;
-      --space-2: 8px;
-      --space-3: 12px;
-      --space-4: 16px;
-
       --radius-xs: 4px;
       --radius-sm: 6px;
       --radius-md: 8px;
@@ -46,11 +42,18 @@
       --dur-fast: 110ms;
       --dur-mid: 170ms;
 
+      --glass-surface: var(--bg-surface);
+      --glass-subtle: var(--bg-subtle);
+      --glass-border: var(--border-hairline);
+      --glass-shadow: none;
+      --glass-blur: none;
+
       color-scheme: light;
     }
 
     @media (prefers-color-scheme: dark) {
       :root:not([data-theme="light"]) {
+        /* Dark mode — Warm Obsidian / Matte Ink */
         --bg-canvas: #121210;
         --bg-surface: #1A1A17;
         --bg-subtle: #23231F;
@@ -95,13 +98,88 @@
       color-scheme: dark;
     }
 
-    *, *::before, *::after {
-      box-sizing: border-box;
+    /* Liquid Glass Material Layer (macOS 27 aesthetic, light & dark adaptive) */
+    :root[data-style="liquid"] {
+      --glass-surface: rgba(255, 255, 255, 0.56);
+      --glass-subtle: rgba(255, 255, 255, 0.36);
+      --glass-border: rgba(255, 255, 255, 0.68);
+      --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 4px 16px rgba(15, 32, 27, 0.06);
+      --glass-blur: blur(22px) saturate(185%);
     }
 
-    [hidden] {
-      display: none !important;
+    :root[data-style="liquid"][data-theme="dark"] {
+      --glass-surface: rgba(22, 28, 26, 0.54);
+      --glass-subtle: rgba(255, 255, 255, 0.07);
+      --glass-border: rgba(255, 255, 255, 0.14);
+      --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 6px 20px rgba(0, 0, 0, 0.28);
+      --glass-blur: blur(22px) saturate(185%);
     }
+
+    @media (prefers-color-scheme: dark) {
+      :root[data-style="liquid"]:not([data-theme="light"]) {
+        --glass-surface: rgba(22, 28, 26, 0.54);
+        --glass-subtle: rgba(255, 255, 255, 0.07);
+        --glass-border: rgba(255, 255, 255, 0.14);
+        --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 6px 20px rgba(0, 0, 0, 0.28);
+        --glass-blur: blur(22px) saturate(185%);
+      }
+    }
+
+    :root[data-style="liquid"] body,
+    :root[data-style="liquid"] .shell {
+      background:
+        radial-gradient(120% 80% at 10% 0%, rgba(69, 181, 155, 0.14), transparent 55%),
+        radial-gradient(100% 70% at 95% 100%, rgba(27, 107, 90, 0.12), transparent 55%),
+        var(--bg-canvas);
+    }
+
+    :root.is-native-liquid[data-style="liquid"],
+    :root.is-native-liquid[data-style="liquid"] body,
+    :root.is-native-liquid[data-style="liquid"] .shell {
+      background: transparent;
+    }
+
+    :root[data-style="liquid"] .hero-card,
+    :root[data-style="liquid"] .card,
+    :root[data-style="liquid"] .dock-btn,
+    :root[data-style="liquid"] .util-btn,
+    :root[data-style="liquid"] .app-pill,
+    :root[data-style="liquid"] .ota-btn {
+      background-color: var(--glass-surface);
+      border-color: var(--glass-border);
+      box-shadow: var(--glass-shadow);
+      -webkit-backdrop-filter: var(--glass-blur);
+      backdrop-filter: var(--glass-blur);
+    }
+
+    :root[data-style="liquid"] .method-seg,
+    :root[data-style="liquid"] .hero-toggle {
+      background-color: var(--glass-subtle);
+      border-color: var(--glass-border);
+      -webkit-backdrop-filter: var(--glass-blur);
+      backdrop-filter: var(--glass-blur);
+    }
+
+    :root[data-style="liquid"] .hero-card.is-vi {
+      border-color: var(--accent);
+    }
+
+    @media (prefers-reduced-transparency: reduce) {
+      :root[data-style="liquid"] {
+        --glass-surface: var(--bg-surface);
+        --glass-subtle: var(--bg-subtle);
+        --glass-border: var(--border-hairline);
+        --glass-shadow: none;
+        --glass-blur: none;
+      }
+      :root[data-style="liquid"] body,
+      :root[data-style="liquid"] .shell {
+        background: var(--bg-canvas);
+      }
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    [hidden] { display: none !important; }
 
     html, body {
       margin: 0;
@@ -153,84 +231,140 @@
       position: relative;
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 9px;
       width: 100%;
       height: 100vh;
-      max-height: 500px;
-      padding: 10px 14px 10px;
+      max-height: 444px;
+      padding: 12px 14px 10px;
       background-color: var(--bg-canvas);
       border-top: 2px solid var(--accent);
       overflow: hidden;
     }
 
-    /* Top bar */
+    /* Top Utility Bar (no duplicate logo/wordmark) */
     .topbar {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: var(--space-2);
-      height: 28px;
+      gap: 8px;
+      height: 30px;
       flex: 0 0 auto;
     }
 
-    .brand {
-      display: flex;
+    .app-pill {
+      display: inline-flex;
       align-items: center;
-      gap: 8px;
+      gap: 6px;
+      height: 26px;
+      padding: 0 9px;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--border-hairline);
+      background-color: var(--bg-surface);
+      color: var(--ink-muted);
+      font-size: 11.5px;
+      font-weight: 500;
+      min-width: 0;
+      max-width: 220px;
+    }
+
+    .app-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: var(--radius-pill);
+      background-color: var(--accent);
+      flex: 0 0 6px;
+    }
+
+    .app-pill.is-off .app-dot {
+      background-color: var(--border-strong);
+    }
+
+    .app-name {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
       min-width: 0;
     }
 
-    .brand-mark {
-      width: 22px;
-      height: 22px;
-      flex: 0 0 22px;
-      display: block;
-    }
-
-    .brand-name {
-      font-family: var(--font-display);
-      font-size: 18px;
+    .code-pill {
+      display: inline-flex;
+      align-items: center;
+      height: 16px;
+      padding: 0 5px;
+      border-radius: var(--radius-pill);
+      background-color: var(--accent-soft);
+      border: 1px solid var(--accent);
+      color: var(--accent);
+      font-size: 9.5px;
       font-weight: 600;
-      font-style: normal;
-      letter-spacing: -0.02em;
-      line-height: 1;
-      color: var(--ink-primary);
-    }
-
-    .theme-seg {
-      display: inline-grid;
-      grid-template-columns: repeat(3, 26px);
-      gap: 1px;
-      padding: 2px;
-      background-color: var(--bg-subtle);
-      border: 1px solid var(--border-hairline);
-      border-radius: var(--radius-sm);
       flex: 0 0 auto;
     }
 
-    .theme-btn {
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex: 0 0 auto;
+    }
+
+    .util-btn {
+      position: relative;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      height: 22px;
+      width: 30px;
+      height: 28px;
       padding: 0;
-      border: 1px solid transparent;
-      border-radius: var(--radius-xs);
-      background: transparent;
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-sm);
+      background-color: var(--bg-surface);
       color: var(--ink-muted);
       transition: background-color var(--dur-fast) var(--ease-out),
+                  border-color var(--dur-fast) var(--ease-out),
                   color var(--dur-fast) var(--ease-out),
-                  border-color var(--dur-fast) var(--ease-out);
+                  transform var(--dur-fast) var(--ease-out);
     }
 
-    .theme-btn:hover {
+    .util-btn:hover {
+      background-color: var(--bg-subtle);
+      border-color: var(--border-strong);
       color: var(--ink-primary);
     }
 
-    .theme-btn[aria-pressed="true"] {
-      background-color: var(--bg-surface);
+    .util-btn:active { transform: scale(0.94); }
+
+    .util-btn[aria-pressed="true"] {
+      border-color: var(--accent);
+      background-color: var(--accent-soft);
       color: var(--accent);
-      border-color: var(--border-hairline);
+    }
+
+    /* Animated Sun/Moon single button */
+    .theme-glyph {
+      position: relative;
+      width: 15px;
+      height: 15px;
+      display: block;
+    }
+
+    .theme-glyph .icon-sun,
+    .theme-glyph .icon-moon {
+      position: absolute;
+      inset: 0;
+      width: 15px;
+      height: 15px;
+      transition: transform 240ms var(--ease-out), opacity 180ms var(--ease-out);
+    }
+
+    .theme-glyph .icon-sun { opacity: 1; transform: rotate(0deg) scale(1); }
+    .theme-glyph .icon-moon { opacity: 0; transform: rotate(-55deg) scale(0.65); }
+
+    :root[data-theme="dark"] .theme-glyph .icon-sun { opacity: 0; transform: rotate(65deg) scale(0.65); }
+    :root[data-theme="dark"] .theme-glyph .icon-moon { opacity: 1; transform: rotate(0deg) scale(1); }
+
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) .theme-glyph .icon-sun { opacity: 0; transform: rotate(65deg) scale(0.65); }
+      :root:not([data-theme="light"]) .theme-glyph .icon-moon { opacity: 1; transform: rotate(0deg) scale(1); }
     }
 
     /* Hero V / E Switch Card */
@@ -240,7 +374,7 @@
       align-items: center;
       justify-content: space-between;
       gap: 12px;
-      padding: 10px 12px;
+      padding: 12px 13px;
       background-color: var(--bg-surface);
       border: 1px solid var(--border-hairline);
       border-radius: var(--radius-md);
@@ -250,9 +384,7 @@
                   background-color var(--dur-mid) var(--ease-out);
     }
 
-    .hero-card.is-vi {
-      border-color: var(--accent);
-    }
+    .hero-card.is-vi { border-color: var(--accent); }
 
     .hero-orbit {
       position: absolute;
@@ -263,11 +395,6 @@
       color: var(--accent);
       opacity: 0.07;
       pointer-events: none;
-    }
-
-    .hero-card:not(.is-vi) .hero-orbit {
-      color: var(--ink-muted);
-      opacity: 0.06;
     }
 
     .hero-left {
@@ -287,7 +414,6 @@
       width: 38px;
       height: 38px;
       flex: 0 0 38px;
-      padding: 0;
       border-radius: var(--radius-md);
       border: 1px solid var(--border-strong);
       background-color: var(--bg-subtle);
@@ -299,8 +425,7 @@
       line-height: 1;
       transition: background-color var(--dur-mid) var(--ease-out),
                   border-color var(--dur-mid) var(--ease-out),
-                  color var(--dur-mid) var(--ease-out),
-                  transform var(--dur-fast) var(--ease-out);
+                  color var(--dur-mid) var(--ease-out);
     }
 
     .hero-card.is-vi .mode-seal {
@@ -309,18 +434,11 @@
       color: var(--accent-ink);
     }
 
-    .mode-seal:active {
-      transform: scale(0.96);
-    }
-
-    .hero-info {
-      min-width: 0;
-      flex: 1 1 auto;
-    }
+    .hero-info { min-width: 0; flex: 1 1 auto; }
 
     .hero-title {
       font-family: var(--font-display);
-      font-size: 17px;
+      font-size: 17.5px;
       font-weight: 600;
       font-style: normal;
       line-height: 1.15;
@@ -331,36 +449,12 @@
       text-overflow: ellipsis;
     }
 
-    .hero-meta {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      margin-top: 3px;
-      min-width: 0;
-    }
-
-    .hero-app {
-      font-size: 11.5px;
+    .hero-sub {
+      margin-top: 2px;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
       color: var(--ink-muted);
       white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      min-width: 0;
-    }
-
-    .code-pill {
-      display: inline-flex;
-      align-items: center;
-      height: 17px;
-      padding: 0 6px;
-      border-radius: var(--radius-pill);
-      background-color: var(--accent-soft);
-      border: 1px solid var(--accent);
-      color: var(--accent);
-      font-size: 10px;
-      font-weight: 600;
-      white-space: nowrap;
-      flex: 0 0 auto;
     }
 
     .hero-toggle {
@@ -377,8 +471,8 @@
     }
 
     .hero-seg-btn {
-      width: 29px;
-      height: 26px;
+      width: 30px;
+      height: 27px;
       padding: 0;
       border: 1px solid transparent;
       border-radius: var(--radius-xs);
@@ -392,23 +486,11 @@
                   border-color var(--dur-fast) var(--ease-out);
     }
 
-    .hero-seg-btn:hover {
-      color: var(--ink-primary);
-    }
+    .hero-seg-btn:hover { color: var(--ink-primary); }
+    .hero-seg-btn.vi[aria-pressed="true"] { background-color: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+    .hero-seg-btn.en[aria-pressed="true"] { background-color: var(--bg-surface); color: var(--ink-primary); border-color: var(--border-strong); }
 
-    .hero-seg-btn.vi[aria-pressed="true"] {
-      background-color: var(--accent);
-      color: var(--accent-ink);
-      border-color: var(--accent);
-    }
-
-    .hero-seg-btn.en[aria-pressed="true"] {
-      background-color: var(--bg-surface);
-      color: var(--ink-primary);
-      border-color: var(--border-strong);
-    }
-
-    /* Quick Input Method Selector */
+    /* Input Method Bar */
     .method-seg {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -432,18 +514,10 @@
       white-space: nowrap;
       transition: background-color var(--dur-fast) var(--ease-out),
                   color var(--dur-fast) var(--ease-out),
-                  border-color var(--dur-fast) var(--ease-out),
-                  transform var(--dur-fast) var(--ease-out);
+                  border-color var(--dur-fast) var(--ease-out);
     }
 
-    .method-btn:hover {
-      color: var(--ink-primary);
-    }
-
-    .method-btn:active {
-      transform: translateY(1px);
-    }
-
+    .method-btn:hover { color: var(--ink-primary); }
     .method-btn[aria-checked="true"] {
       background-color: var(--bg-surface);
       border-color: var(--accent);
@@ -451,7 +525,7 @@
       font-weight: 600;
     }
 
-    /* 5 Essential Icon-Led Toggle Rows */
+    /* 4 Streamlined Icon-Led Toggle Rows */
     .card {
       background-color: var(--bg-surface);
       border: 1px solid var(--border-hairline);
@@ -465,14 +539,12 @@
       align-items: center;
       justify-content: space-between;
       gap: 10px;
-      height: 34px;
+      height: 38px;
       padding: 0 12px;
       min-width: 0;
     }
 
-    .row + .row {
-      border-top: 1px solid var(--border-hairline);
-    }
+    .row + .row { border-top: 1px solid var(--border-hairline); }
 
     .row-main {
       display: flex;
@@ -482,9 +554,7 @@
       overflow: hidden;
     }
 
-    .row-icon {
-      color: var(--ink-muted);
-    }
+    .row-icon { color: var(--ink-muted); }
 
     .row-label {
       font-size: 12.5px;
@@ -511,18 +581,9 @@
                   transform var(--dur-fast) var(--ease-out);
     }
 
-    .switch:hover:not(:disabled) {
-      border-color: var(--ink-muted);
-    }
-
-    .switch:active:not(:disabled) {
-      transform: scale(0.94);
-    }
-
-    .switch[aria-checked="true"] {
-      background-color: var(--accent);
-      border-color: var(--accent);
-    }
+    .switch:hover:not(:disabled) { border-color: var(--ink-muted); }
+    .switch:active:not(:disabled) { transform: scale(0.94); }
+    .switch[aria-checked="true"] { background-color: var(--accent); border-color: var(--accent); }
 
     .switch-thumb {
       width: 14px;
@@ -553,7 +614,7 @@
       align-items: center;
       justify-content: center;
       gap: 4px;
-      height: 46px;
+      height: 50px;
       padding: 0 4px;
       border: 1px solid var(--border-hairline);
       border-radius: var(--radius-sm);
@@ -569,54 +630,16 @@
                   transform var(--dur-fast) var(--ease-out);
     }
 
-    .dock-btn .icon {
-      color: var(--ink-muted);
-    }
-
-    .dock-btn:hover:not(:disabled):not([data-state="loading"]) {
-      background-color: var(--bg-subtle);
-      border-color: var(--border-strong);
-    }
-
-    .dock-btn:hover:not(:disabled):not([data-state="loading"]) .icon {
-      color: var(--accent);
-    }
-
-    .dock-btn:active:not(:disabled):not([data-state="loading"]) {
-      transform: translateY(1px);
-    }
-
-    .dock-btn:disabled {
-      opacity: 0.48;
-      cursor: not-allowed;
-    }
-
-    .dock-btn[data-state="loading"] {
-      pointer-events: none;
-      opacity: 0.85;
-    }
-
-    .dock-btn[data-state="success"] {
-      border-color: var(--accent);
-      background-color: var(--accent-soft);
-      color: var(--accent);
-    }
-
-    .dock-btn[data-state="success"] .icon {
-      color: var(--accent);
-    }
-
-    .dock-btn[data-state="error"] {
-      border-color: var(--danger);
-      background-color: var(--danger-soft);
-      color: var(--danger);
-    }
-
-    .dock-btn[data-state="warning"] {
-      border-color: var(--warning);
-      background-color: var(--warning-soft);
-      color: var(--warning);
-    }
+    .dock-btn .icon { color: var(--ink-muted); }
+    .dock-btn:hover:not(:disabled):not([data-state="loading"]) { background-color: var(--bg-subtle); border-color: var(--border-strong); }
+    .dock-btn:hover:not(:disabled):not([data-state="loading"]) .icon { color: var(--accent); }
+    .dock-btn:active:not(:disabled):not([data-state="loading"]) { transform: translateY(1px); }
+    .dock-btn:disabled { opacity: 0.48; cursor: not-allowed; }
+    .dock-btn[data-state="loading"] { pointer-events: none; opacity: 0.85; }
+    .dock-btn[data-state="success"] { border-color: var(--accent); background-color: var(--accent-soft); color: var(--accent); }
+    .dock-btn[data-state="success"] .icon { color: var(--accent); }
+    .dock-btn[data-state="error"] { border-color: var(--danger); background-color: var(--danger-soft); color: var(--danger); }
+    .dock-btn[data-state="warning"] { border-color: var(--warning); background-color: var(--warning-soft); color: var(--warning); }
 
     .spinner {
       width: 12px;
@@ -628,157 +651,126 @@
       flex: 0 0 12px;
     }
 
-    @keyframes spin {
-      to { transform: rotate(360deg); }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @keyframes pulse-dot {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.35; }
     }
 
-    /* Reserved single-line status */
-    .inline-status {
+    /* Sleek Bottom Bar */
+    .botbar {
+      margin-top: auto;
       display: flex;
       align-items: center;
-      justify-content: center;
-      height: 16px;
-      padding: 0 4px;
+      justify-content: space-between;
+      gap: 8px;
+      height: 30px;
+      padding-top: 6px;
+      border-top: 1px solid var(--border-hairline);
+      flex: 0 0 auto;
+    }
+
+    .inline-status {
       font-size: 11px;
       color: var(--ink-muted);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-      flex: 0 0 16px;
-      transition: color var(--dur-fast) var(--ease-out);
+      min-width: 0;
     }
 
     .inline-status.is-success { color: var(--accent); }
     .inline-status.is-warning { color: var(--warning); }
     .inline-status.is-error { color: var(--danger); }
 
-    /* Footer Primary CTA + Bottom-Right Update Icon & Version */
-    .footer-bar {
-      margin-top: auto;
-      display: flex;
-      align-items: flex-end;
-      gap: 8px;
-      flex: 0 0 auto;
-    }
-
-    .footer-cta {
-      flex: 1 1 auto;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 7px;
-      height: 36px;
-      padding: 0 14px;
-      border: 1px solid var(--accent);
-      border-radius: var(--radius-sm);
-      background-color: var(--accent);
-      color: var(--accent-ink);
-      font-size: 13px;
-      font-weight: 600;
-      letter-spacing: -0.005em;
-      white-space: nowrap;
-      transition: background-color var(--dur-fast) var(--ease-out),
-                  border-color var(--dur-fast) var(--ease-out),
-                  transform var(--dur-fast) var(--ease-out);
-    }
-
-    .footer-cta:hover {
-      background-color: var(--accent-hover);
-      border-color: var(--accent-hover);
-    }
-
-    .footer-cta:active {
-      transform: translateY(1px);
-    }
-
-    .footer-cta .arrow {
-      font-family: var(--font-mono);
-      font-weight: 500;
-      transition: transform var(--dur-fast) var(--ease-out);
-    }
-
-    .footer-cta:hover .arrow {
-      transform: translateX(2px);
-    }
-
-    .ota-corner {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: flex-end;
-      gap: 2px;
-      flex: 0 0 auto;
-      min-width: 44px;
-    }
-
-    .ota-icon-btn {
-      position: relative;
+    .ota-btn {
       display: inline-flex;
       align-items: center;
-      justify-content: center;
-      width: 26px;
+      gap: 6px;
       height: 22px;
-      padding: 0;
+      padding: 0 8px;
       border: 1px solid var(--border-hairline);
-      border-radius: var(--radius-sm);
+      border-radius: var(--radius-pill);
       background-color: var(--bg-surface);
       color: var(--ink-muted);
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      flex: 0 0 auto;
       transition: background-color var(--dur-fast) var(--ease-out),
                   border-color var(--dur-fast) var(--ease-out),
-                  color var(--dur-fast) var(--ease-out),
-                  transform var(--dur-fast) var(--ease-out);
+                  color var(--dur-fast) var(--ease-out);
     }
 
-    .ota-icon-btn:hover:not(:disabled):not([data-state="loading"]) {
+    .ota-btn:hover:not(:disabled) {
       background-color: var(--bg-subtle);
       border-color: var(--border-strong);
       color: var(--ink-primary);
     }
 
-    .ota-icon-btn:active:not(:disabled):not([data-state="loading"]) {
-      transform: translateY(1px);
-    }
-
-    .ota-icon-btn[data-state="loading"] {
-      pointer-events: none;
-      color: var(--accent);
-      border-color: var(--accent);
-    }
-
-    .ota-icon-btn[data-state="loading"] .ota-icon-svg {
-      animation: spin 720ms linear infinite;
-    }
-
-    .ota-icon-btn[data-state="success"] {
+    .ota-btn[data-state="available"] {
       border-color: var(--accent);
       background-color: var(--accent-soft);
       color: var(--accent);
+      font-weight: 600;
     }
 
-    .ota-icon-btn[data-state="error"] {
+    .ota-btn[data-state="error"] {
       border-color: var(--danger);
       background-color: var(--danger-soft);
       color: var(--danger);
     }
 
     .ota-dot {
-      position: absolute;
-      top: -2px;
-      right: -2px;
       width: 6px;
       height: 6px;
       border-radius: var(--radius-pill);
-      background-color: var(--accent);
-      border: 1px solid var(--bg-canvas);
+      background-color: var(--border-strong);
+      flex: 0 0 6px;
     }
 
-    .ota-corner-ver {
-      font-family: var(--font-mono);
-      font-size: 9.5px;
-      line-height: 1.1;
-      color: var(--ink-muted);
-      font-variant-numeric: tabular-nums;
+    .ota-dot.is-ok { background-color: var(--accent); }
+    .ota-dot.is-update { background-color: var(--accent); animation: pulse-dot 1.4s ease-in-out infinite; }
+    .ota-dot.is-busy { background-color: var(--warning); animation: pulse-dot 0.9s ease-in-out infinite; }
+    .ota-dot.is-err { background-color: var(--danger); }
+
+    /* Styled Hover / Focus Shortcut Tooltip */
+    .tip-bar {
+      position: fixed;
+      left: 50%;
+      bottom: 42px;
+      transform: translateX(-50%) translateY(4px);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 8px;
+      border-radius: var(--radius-xs);
+      background-color: var(--ink-primary);
+      color: var(--bg-canvas);
+      font-size: 10.5px;
+      font-weight: 500;
       white-space: nowrap;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 120ms var(--ease-out), transform 120ms var(--ease-out);
+      z-index: 60;
+    }
+
+    .tip-bar.is-open {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    .tip-scope {
+      padding: 0 4px;
+      border-radius: 3px;
+      border: 1px solid currentColor;
+      font-family: var(--font-mono);
+      font-size: 8.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      opacity: 0.85;
     }
 
     @media (prefers-reduced-motion: reduce) {
@@ -791,63 +783,66 @@
   </style>
 </head>
 <body>
-  <main class="shell" aria-label="Thiết lập nhanh zGo">
+  <main class="shell" aria-label="Menu nhanh zGo">
+    <!-- Top Utility Bar -->
     <header class="topbar">
-      <div class="brand">
-        <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
-          <rect x="2" y="2" width="60" height="60" rx="14" fill="#1B6B5A"/>
-          <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="13.25" fill="none" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="1.5"/>
-          <path d="M35.5 14.5 L42.5 11 L36.8 19.6 L33.2 19.6 Z" fill="#F7F6F3"/>
-          <path d="M19 25 H45 V29.6 L26.9 46.8 H45.5 V52 H18.5 V47.4 L36.6 30.2 H19 Z" fill="#F7F6F3"/>
-        </svg>
-        <span class="brand-name">zGo</span>
+      <div class="app-pill" id="app-pill">
+        <span class="app-dot" aria-hidden="true"></span>
+        <span class="app-name" id="hero-app">Sẵn sàng</span>
+        <span class="code-pill" id="code-pill" hidden>Code</span>
       </div>
 
-      <div class="theme-seg" role="group" aria-label="Giao diện">
-        <button type="button" class="theme-btn" data-theme-choice="system" aria-pressed="true" aria-label="Theo hệ thống" title="Hệ thống">
-          <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true">
-            <rect x="3" y="4" width="18" height="12" rx="2"/>
-            <path d="M8 20h8M12 16v4"/>
+      <div class="top-actions">
+        <button type="button" class="util-btn" id="btn-theme-cycle" aria-label="Đổi sáng tối" data-tip-static="Ctrl+Shift+L" data-tip-scope="Local">
+          <span class="theme-glyph" aria-hidden="true">
+            <svg class="icon icon-sun" viewBox="0 0 24 24">
+              <circle cx="12" cy="12" r="4"/>
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+            </svg>
+            <svg class="icon icon-moon" viewBox="0 0 24 24">
+              <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>
+            </svg>
+          </span>
+        </button>
+
+        <button type="button" class="util-btn" id="btn-style-toggle" aria-pressed="false" aria-label="Hiệu ứng Liquid" data-tip-static="Liquid · Ctrl+Shift+G" data-tip-scope="Local">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 2.7l5.7 6.8a7.4 7.4 0 1 1-11.4 0L12 2.7z"/>
+            <path d="M9.5 14.5a3 3 0 0 0 3 2.5"/>
           </svg>
         </button>
-        <button type="button" class="theme-btn" data-theme-choice="light" aria-pressed="false" aria-label="Sáng" title="Sáng">
-          <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true">
-            <circle cx="12" cy="12" r="4"/>
-            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
-          </svg>
-        </button>
-        <button type="button" class="theme-btn" data-theme-choice="dark" aria-pressed="false" aria-label="Tối" title="Tối">
-          <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>
+
+        <button type="button" class="util-btn" id="btn-open-advanced" aria-label="Thiết lập chuyên sâu" data-tip-static="Thiết lập chuyên sâu · Ctrl+," data-tip-scope="Local">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>
           </svg>
         </button>
       </div>
     </header>
 
-    <section class="hero-card is-vi" id="hero-card" aria-label="Chế độ gõ">
+    <!-- Hero V / E Switch Card -->
+    <section class="hero-card is-vi" id="hero-card" aria-label="Chế độ gõ" data-tip-key="toggle" data-tip-scope="Global">
       <svg class="hero-orbit" viewBox="0 0 120 120" fill="none" stroke="currentColor" aria-hidden="true">
         <circle cx="60" cy="60" r="34" stroke-width="1"/>
         <circle cx="60" cy="60" r="46" stroke-width="0.75" stroke-dasharray="3 4"/>
-        <path d="M60 10 L66 4 L61.5 14 Z" fill="currentColor" stroke="none"/>
       </svg>
 
       <div class="hero-left">
         <div class="mode-seal" id="hero-seal" aria-hidden="true">V</div>
         <div class="hero-info">
           <div class="hero-title" id="hero-title">Tiếng Việt</div>
-          <div class="hero-meta">
-            <span class="hero-app" id="hero-app">Sẵn sàng</span>
-            <span class="code-pill" id="code-pill" hidden>Code</span>
-          </div>
+          <div class="hero-sub" id="hero-hotkey-hint">Ctrl+Shift · Global</div>
         </div>
       </div>
 
       <div class="hero-toggle" role="group" aria-label="Việt / Anh">
-        <button type="button" class="hero-seg-btn vi" id="btn-vi" aria-pressed="true">V</button>
-        <button type="button" class="hero-seg-btn en" id="btn-en" aria-pressed="false">E</button>
+        <button type="button" class="hero-seg-btn vi" id="btn-vi" aria-pressed="true" data-tip-key="toggle" data-tip-scope="Global">V</button>
+        <button type="button" class="hero-seg-btn en" id="btn-en" aria-pressed="false" data-tip-key="toggle" data-tip-scope="Global">E</button>
       </div>
     </section>
 
+    <!-- Input Method Bar -->
     <div class="method-seg" role="radiogroup" aria-label="Kiểu gõ">
       <button type="button" class="method-btn" role="radio" data-method="telex" aria-checked="true">Telex</button>
       <button type="button" class="method-btn" role="radio" data-method="vni" aria-checked="false">VNI</button>
@@ -855,21 +850,9 @@
       <button type="button" class="method-btn" role="radio" data-method="viqr" aria-checked="false">VIQR</button>
     </div>
 
+    <!-- 4 Streamlined Essential Toggles -->
     <section class="card" aria-label="Tùy chọn nhanh">
-      <div class="row">
-        <div class="row-main">
-          <svg class="icon row-icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M4 19h16M8 15l4-9 4 9M9.5 12h5"/>
-            <path d="M13 3l2.5-1.5"/>
-          </svg>
-          <span class="row-label">Đặt dấu mới</span>
-        </div>
-        <button type="button" class="switch" role="switch" id="sw-modern-tone" aria-checked="true" aria-label="Đặt dấu mới">
-          <span class="switch-thumb"></span>
-        </button>
-      </div>
-
-      <div class="row">
+      <div class="row" data-tip-key="rescue" data-tip-scope="Global">
         <div class="row-main">
           <svg class="icon row-icon" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M9 14L4 9l5-5"/>
@@ -877,26 +860,12 @@
           </svg>
           <span class="row-label">Khôi phục tiếng Anh</span>
         </div>
-        <button type="button" class="switch" role="switch" id="sw-auto-restore" aria-checked="true" aria-label="Khôi phục tiếng Anh">
+        <button type="button" class="switch" role="switch" id="sw-auto-restore" aria-checked="true" aria-label="Khôi phục tiếng Anh" data-tip-key="rescue" data-tip-scope="Global">
           <span class="switch-thumb"></span>
         </button>
       </div>
 
-      <div class="row">
-        <div class="row-main">
-          <svg class="icon row-icon" viewBox="0 0 24 24" aria-hidden="true">
-            <polyline points="8 7 3 12 8 17"/>
-            <polyline points="16 7 21 12 16 17"/>
-            <line x1="13.5" y1="5" x2="10.5" y2="19"/>
-          </svg>
-          <span class="row-label">Tối ưu lập trình</span>
-        </div>
-        <button type="button" class="switch" role="switch" id="sw-code-mode" aria-checked="true" aria-label="Tối ưu lập trình">
-          <span class="switch-thumb"></span>
-        </button>
-      </div>
-
-      <div class="row">
+      <div class="row" data-tip-static="Tab / Ctrl+→" data-tip-scope="Global">
         <div class="row-main">
           <svg class="icon row-icon" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>
@@ -904,12 +873,25 @@
           </svg>
           <span class="row-label">Gợi ý trực tiếp</span>
         </div>
-        <button type="button" class="switch" role="switch" id="sw-ghost" aria-checked="true" aria-label="Gợi ý trực tiếp">
+        <button type="button" class="switch" role="switch" id="sw-ghost" aria-checked="true" aria-label="Gợi ý trực tiếp" data-tip-static="Tab / Ctrl+→" data-tip-scope="Global">
           <span class="switch-thumb"></span>
         </button>
       </div>
 
-      <div class="row">
+      <div class="row" data-tip-static="Ctrl+Shift+K" data-tip-scope="Local">
+        <div class="row-main">
+          <svg class="icon row-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 19l5-14 5 14M6 14h6"/>
+            <path d="M16 12l2 2 4-4"/>
+          </svg>
+          <span class="row-label">Chính tả &amp; Ngữ pháp</span>
+        </div>
+        <button type="button" class="switch" role="switch" id="sw-en-autocorrect" aria-checked="true" aria-label="Chính tả và ngữ pháp" data-tip-static="Ctrl+Shift+K" data-tip-scope="Local">
+          <span class="switch-thumb"></span>
+        </button>
+      </div>
+
+      <div class="row" data-tip-key="tr_sel" data-tip-scope="Global">
         <div class="row-main">
           <svg class="icon row-icon" viewBox="0 0 24 24" aria-hidden="true">
             <rect x="8" y="3" width="8" height="4" rx="1"/>
@@ -918,14 +900,15 @@
           </svg>
           <span class="row-label">Tự dịch Clipboard</span>
         </div>
-        <button type="button" class="switch" role="switch" id="sw-auto-clip-tr" aria-checked="false" aria-label="Tự dịch Clipboard">
+        <button type="button" class="switch" role="switch" id="sw-auto-clip-tr" aria-checked="false" aria-label="Tự dịch Clipboard" data-tip-key="tr_sel" data-tip-scope="Global">
           <span class="switch-thumb"></span>
         </button>
       </div>
     </section>
 
+    <!-- 4-Column Quick Dock -->
     <div class="quick-dock" role="group" aria-label="Tiện ích nhanh">
-      <button type="button" class="dock-btn" id="btn-open-tr-win">
+      <button type="button" class="dock-btn" id="btn-open-tr-win" data-tip-key="tr_panel" data-tip-scope="Global">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M4 6h10M9 4v2M6 6c0 4 3 7 6 9M12 6c-1 3-3 6-6 9"/>
           <path d="M14 19l3-8 3 8M15 16.5h4"/>
@@ -933,7 +916,7 @@
         <span>Dịch</span>
       </button>
 
-      <button type="button" class="dock-btn" id="btn-ocr-tr">
+      <button type="button" class="dock-btn" id="btn-ocr-tr" data-tip-key="tr_ocr" data-tip-scope="Global">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/>
           <rect x="8" y="8" width="8" height="8" rx="1"/>
@@ -941,7 +924,7 @@
         <span>OCR</span>
       </button>
 
-      <button type="button" class="dock-btn" id="btn-open-search-win">
+      <button type="button" class="dock-btn" id="btn-open-search-win" data-tip-key="search" data-tip-scope="Global">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="11" cy="11" r="6"/>
           <path d="M20 20l-4.2-4.2"/>
@@ -949,7 +932,7 @@
         <span>Tìm tệp</span>
       </button>
 
-      <button type="button" class="dock-btn" id="btn-convert" title="Chuyển mã Clipboard sang Unicode">
+      <button type="button" class="dock-btn" id="btn-convert" data-tip-key="convert" data-tip-scope="Global">
         <svg class="icon" id="btn-convert-icon" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M4 8h14l-3-3M20 16H6l3 3"/>
         </svg>
@@ -957,25 +940,20 @@
       </button>
     </div>
 
-    <div class="inline-status" id="inline-status" role="status" aria-live="polite">zGo v0.0.16</div>
-
-    <div class="footer-bar">
-      <button type="button" class="footer-cta" id="btn-open-advanced">
-        <span>Thiết lập chuyên sâu</span>
-        <span class="arrow" aria-hidden="true">&rarr;</span>
+    <!-- Bottom Status & Version LED Bar -->
+    <footer class="botbar">
+      <span class="inline-status" id="inline-status" role="status" aria-live="polite">Ctrl+Shift+Z</span>
+      <button type="button" class="ota-btn" id="btn-check-ota" aria-label="Kiểm tra cập nhật" data-tip-static="Kiểm tra cập nhật · Ctrl+U" data-tip-scope="Local">
+        <span class="ota-dot is-ok" id="ota-dot" aria-hidden="true"></span>
+        <span id="compact-ver">v0.0.17</span>
       </button>
-      <div class="ota-corner">
-        <button type="button" class="ota-icon-btn" id="btn-check-ota" aria-label="Kiểm tra cập nhật" title="Kiểm tra cập nhật (v0.0.16)">
-          <svg class="icon ota-icon-svg" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
-            <path d="M21 3v6h-6"/>
-          </svg>
-          <span class="ota-dot" id="ota-dot" hidden aria-hidden="true"></span>
-        </button>
-        <span class="ota-corner-ver" id="compact-ver">v0.0.16</span>
-      </div>
-    </div>
+    </footer>
   </main>
+
+  <div class="tip-bar" id="tip-bar" role="tooltip" aria-hidden="true">
+    <span id="tip-text"></span>
+    <span class="tip-scope" id="tip-scope"></span>
+  </div>
 
   <script>
     (() => {
@@ -994,33 +972,34 @@
         typeof window.webkit.messageHandlers.zgo.postMessage === "function";
 
       function post(payload) {
-        if (hasWinBridge()) {
-          window.ipc.postMessage(JSON.stringify(payload));
-          return;
-        }
-        if (hasWKWebView()) {
-          window.webkit.messageHandlers.zgo.postMessage(payload);
-          return;
-        }
+        if (hasWinBridge()) { window.ipc.postMessage(JSON.stringify(payload)); return; }
+        if (hasWKWebView()) { window.webkit.messageHandlers.zgo.postMessage(payload); return; }
         handleMockCommand(payload);
       }
-
       window.__zgoPost = post;
 
       const DEFAULT_STATE = {
         vietnamese: true,
         theme: "system",
+        ui_style: "paper",
         input_method: "telex",
-        modern_tone_placement: true,
         auto_restore_english: true,
-        code_mode: true,
         ghost_enabled: true,
+        english_autocorrect: true,
+        toggle_hotkey: "ctrl_shift",
+        compact_hotkey: "ctrl_shift_z",
+        rescue_hotkey: "ctrl_shift_r",
+        convert_hotkey: "ctrl_shift_f6",
+        search_hotkey: "alt_shift_space",
         translate: {
-          auto_clipboard: false
+          auto_clipboard: false,
+          hotkey_selection: "ctrl_shift_d",
+          hotkey_ocr: "ctrl_shift_o",
+          hotkey_quick_panel: "ctrl_shift_q"
         },
         ota: {
           state: "idle",
-          current_version: "0.0.16",
+          current_version: "0.0.17",
           latest_version: "",
           update_available: false,
           message: "",
@@ -1028,7 +1007,7 @@
         },
         status: {
           engine: "zGo Core",
-          version: "0.0.16",
+          version: "0.0.17",
           hook_active: false,
           focused_app: "",
           app_profile: "normal",
@@ -1038,15 +1017,12 @@
       };
 
       const cloneObj = (v) =>
-        typeof structuredClone === "function"
-          ? structuredClone(v)
-          : JSON.parse(JSON.stringify(v));
+        typeof structuredClone === "function" ? structuredClone(v) : JSON.parse(JSON.stringify(v));
 
       const reportUiError = (err) => {
         if (!hasWinBridge()) return;
         try {
-          const msg = String(err && (err.stack || err.message || err)).slice(0, 400);
-          window.ipc.postMessage(JSON.stringify({ cmd: "ui_error", message: msg }));
+          window.ipc.postMessage(JSON.stringify({ cmd: "ui_error", message: String(err && (err.stack || err.message || err)).slice(0, 400) }));
         } catch (_) {}
       };
       window.addEventListener("error", (e) => reportUiError(e.error || e.message));
@@ -1058,78 +1034,78 @@
 
       const $ = (id) => document.getElementById(id);
 
+      function fmtHotkey(slug) {
+        if (!slug || slug === "none") return "Tắt";
+        return String(slug)
+          .split("_")
+          .map((w) => (w.length <= 2 ? w.toUpperCase() : w.charAt(0).toUpperCase() + w.slice(1)))
+          .join("+");
+      }
+
+      function liveHotkey(key) {
+        const tr = state.translate || {};
+        switch (key) {
+          case "toggle": return fmtHotkey(state.toggle_hotkey || "ctrl_shift");
+          case "compact": return fmtHotkey(state.compact_hotkey || "ctrl_shift_z");
+          case "rescue": return `Cứu chữ: ${fmtHotkey(state.rescue_hotkey || "ctrl_shift_r")}`;
+          case "convert": return fmtHotkey(state.convert_hotkey || "ctrl_shift_f6");
+          case "search": return fmtHotkey(state.search_hotkey || "alt_shift_space");
+          case "tr_sel": return `Dịch chọn: ${fmtHotkey(tr.hotkey_selection || "ctrl_shift_d")}`;
+          case "tr_ocr": return fmtHotkey(tr.hotkey_ocr || "ctrl_shift_o");
+          case "tr_panel": return fmtHotkey(tr.hotkey_quick_panel || "ctrl_shift_q");
+          default: return "";
+        }
+      }
+
+      function isEffectiveDark() {
+        if (state.theme === "dark") return true;
+        if (state.theme === "light") return false;
+        return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+      }
+
       function setInlineStatus(text, level = "") {
         const el = $("inline-status");
-        if (statusTimer) {
-          window.clearTimeout(statusTimer);
-          statusTimer = null;
-        }
+        if (statusTimer) { window.clearTimeout(statusTimer); statusTimer = null; }
         el.textContent = text;
         el.className = level ? `inline-status is-${level}` : "inline-status";
         if (level) {
           statusTimer = window.setTimeout(() => {
-            const ver = (state.status && state.status.version) || "0.0.16";
             el.className = "inline-status";
             el.textContent = state.ota && state.ota.update_available && state.ota.latest_version
-              ? `Có bản mới v${state.ota.latest_version}`
-              : `zGo v${ver}`;
-          }, 3200);
+              ? `Có v${state.ota.latest_version}`
+              : fmtHotkey(state.compact_hotkey || "ctrl_shift_z");
+          }, 3000);
         }
       }
 
       function handleMockCommand(payload) {
         if (!payload || !payload.cmd) return;
         switch (payload.cmd) {
-          case "ready":
-            render();
-            break;
-          case "update_config":
-            Object.assign(state, payload.patch || {});
-            render();
-            break;
-          case "update_translate_config":
-            state.translate = Object.assign({}, state.translate || {}, payload.patch || {});
-            render();
-            break;
-          case "capture_ocr_translate":
-            setInlineStatus("Đang chọn vùng OCR…", "warning");
-            break;
-          case "translate_clipboard":
-            setInlineStatus("Đang dịch Clipboard…", "success");
-            break;
+          case "ready": render(); break;
+          case "update_config": Object.assign(state, payload.patch || {}); render(); break;
+          case "update_translate_config": state.translate = Object.assign({}, state.translate || {}, payload.patch || {}); render(); break;
+          case "capture_ocr_translate": setInlineStatus("Chọn vùng OCR…", "warning"); break;
+          case "translate_clipboard": setInlineStatus("Đang dịch Clipboard…", "success"); break;
           case "convert_clipboard":
             window.setTimeout(() => {
-              window.__zgoReceive({
-                type: "convert_result",
-                data: {
-                  ok: true,
-                  status: "warning",
-                  message: "Chưa kết nối clipboard"
-                }
-              });
-            }, 260);
+              window.__zgoReceive({ type: "convert_result", data: { ok: true, status: "warning", message: "Chưa kết nối" } });
+            }, 240);
             break;
           case "check_update":
             state.ota = { ...state.ota, state: "checking", message: "Đang kiểm tra…" };
-            render();
+            renderOta();
             window.setTimeout(() => {
-              state.ota = {
-                ...state.ota,
-                state: "up_to_date",
-                current_version: "0.0.16",
-                update_available: false,
-                message: "Đã mới nhất (v0.0.16)"
-              };
-              render();
-              setInlineStatus("Đã mới nhất (v0.0.16)", "success");
+              state.ota = { ...state.ota, state: "up_to_date", current_version: "0.0.17", update_available: false, message: "Mới nhất" };
+              renderOta();
+              setInlineStatus("Đã mới nhất", "success");
             }, 420);
             break;
           case "install_update":
             state.ota = { ...state.ota, state: "downloading", progress_percent: 45, message: "Đang tải…" };
-            render();
+            renderOta();
             break;
           case "open_advanced":
-            setInlineStatus("Đang mở thiết lập…", "success");
+            setInlineStatus("Đang mở…", "success");
             break;
         }
       }
@@ -1148,31 +1124,25 @@
           if (oldSpinner) oldSpinner.remove();
           $("btn-convert-icon").hidden = false;
           btn.disabled = false;
-          const level = msg.data.status === "warning" || msg.data.warning
-            ? "warning"
-            : msg.data.ok
-              ? "success"
-              : "error";
+          const level = msg.data.status === "warning" || msg.data.warning ? "warning" : msg.data.ok ? "success" : "error";
           btn.setAttribute("data-state", level);
-          $("btn-convert-text").textContent = level === "success"
-            ? "Xong"
-            : level === "warning"
-              ? "Bỏ qua"
-              : "Lỗi";
-          setInlineStatus(msg.data.message || "Đã xử lý clipboard", level);
+          $("btn-convert-text").textContent = level === "success" ? "Xong" : level === "warning" ? "Bỏ qua" : "Lỗi";
+          setInlineStatus(msg.data.message || "Xong", level);
           window.setTimeout(() => {
             btn.removeAttribute("data-state");
             $("btn-convert-text").textContent = "Đổi mã";
-          }, 1900);
+          }, 1800);
         }
       };
 
       function applyTheme(mode) {
-        document.documentElement.dataset.theme =
-          mode === "light" || mode === "dark" ? mode : "system";
-        document.querySelectorAll("[data-theme-choice]").forEach((btn) => {
-          btn.setAttribute("aria-pressed", String(btn.dataset.themeChoice === mode));
-        });
+        document.documentElement.dataset.theme = mode === "light" || mode === "dark" ? mode : "system";
+      }
+
+      function applyStyle(style) {
+        const next = style === "liquid" ? "liquid" : "paper";
+        document.documentElement.dataset.style = next;
+        $("btn-style-toggle").setAttribute("aria-pressed", String(next === "liquid"));
       }
 
       function setSwitch(el, checked) {
@@ -1182,35 +1152,31 @@
       function renderOta() {
         const ota = state.ota || {};
         const st = state.status || {};
-        const curVer = ota.current_version || st.version || "0.0.16";
+        const curVer = ota.current_version || st.version || "0.0.17";
         const btn = $("btn-check-ota");
         const dot = $("ota-dot");
         const verEl = $("compact-ver");
         const pct = Math.max(0, Math.min(100, Number(ota.progress_percent) || 0));
 
-        dot.hidden = !ota.update_available;
         btn.removeAttribute("data-state");
         btn.disabled = false;
+        dot.className = "ota-dot";
 
         if (ota.state === "checking" || ota.state === "downloading" || ota.state === "verifying" || ota.state === "installing") {
           btn.setAttribute("data-state", "loading");
+          dot.classList.add("is-busy");
           btn.disabled = true;
-          btn.title = ota.message || "Đang cập nhật…";
-          btn.setAttribute("aria-label", btn.title);
           verEl.textContent = (ota.state === "downloading" || ota.state === "verifying") ? `${pct}%` : `v${curVer}`;
         } else if (ota.update_available && ota.latest_version) {
-          btn.setAttribute("data-state", "success");
-          btn.title = `Cập nhật v${ota.latest_version}`;
-          btn.setAttribute("aria-label", btn.title);
+          btn.setAttribute("data-state", "available");
+          dot.classList.add("is-update");
           verEl.textContent = `v${ota.latest_version}`;
         } else if (ota.state === "error") {
           btn.setAttribute("data-state", "error");
-          btn.title = ota.message || "Lỗi cập nhật";
-          btn.setAttribute("aria-label", btn.title);
+          dot.classList.add("is-err");
           verEl.textContent = `v${curVer}`;
         } else {
-          btn.title = `Kiểm tra cập nhật (v${curVer})`;
-          btn.setAttribute("aria-label", btn.title);
+          dot.classList.add("is-ok");
           verEl.textContent = `v${curVer}`;
         }
 
@@ -1218,11 +1184,7 @@
         if (key !== lastOtaKey) {
           lastOtaKey = key;
           if (ota.message && ota.state && ota.state !== "idle") {
-            const level = ota.state === "error"
-              ? "error"
-              : (ota.state === "up_to_date" || ota.state === "available")
-                ? "success"
-                : "warning";
+            const level = ota.state === "error" ? "error" : (ota.state === "up_to_date" || ota.state === "available") ? "success" : "warning";
             setInlineStatus(ota.message, level);
           }
         }
@@ -1230,15 +1192,15 @@
 
       function render() {
         applyTheme(state.theme || "system");
+        applyStyle(state.ui_style || "paper");
 
         const st = state.status || {};
-        const ver = st.version || "0.0.16";
-        $("compact-ver").textContent = `v${ver}`;
-
         const isVi = Boolean(state.vietnamese);
         $("hero-card").classList.toggle("is-vi", isVi);
+        $("app-pill").classList.toggle("is-off", !isVi);
         $("hero-seal").textContent = isVi ? "V" : "E";
         $("hero-title").textContent = isVi ? "Tiếng Việt" : "Tiếng Anh";
+        $("hero-hotkey-hint").textContent = `${fmtHotkey(state.toggle_hotkey || "ctrl_shift")} · Global`;
         $("btn-vi").setAttribute("aria-pressed", String(isVi));
         $("btn-en").setAttribute("aria-pressed", String(!isVi));
 
@@ -1250,12 +1212,16 @@
           b.setAttribute("aria-checked", String(b.dataset.method === method));
         });
 
-        setSwitch($("sw-modern-tone"), state.modern_tone_placement);
         setSwitch($("sw-auto-restore"), state.auto_restore_english);
-        setSwitch($("sw-code-mode"), state.code_mode);
         setSwitch($("sw-ghost"), state.ghost_enabled);
+        setSwitch($("sw-en-autocorrect"), state.english_autocorrect !== false);
         setSwitch($("sw-auto-clip-tr"), state.translate && state.translate.auto_clipboard);
 
+        if (!statusTimer) {
+          $("inline-status").textContent = state.ota && state.ota.update_available && state.ota.latest_version
+            ? `Có v${state.ota.latest_version}`
+            : fmtHotkey(state.compact_hotkey || "ctrl_shift_z");
+        }
         renderOta();
       }
 
@@ -1265,10 +1231,40 @@
         render();
       }
 
-      document.querySelectorAll("[data-theme-choice]").forEach((btn) => {
-        btn.addEventListener("click", () => patchConfig({ theme: btn.dataset.themeChoice }));
+      /* Hover / Focus Tooltip Engine */
+      const tipBar = $("tip-bar");
+      const tipText = $("tip-text");
+      const tipScope = $("tip-scope");
+      function showTip(el) {
+        const key = el.dataset.tipKey;
+        const text = key ? liveHotkey(key) : (el.dataset.tipStatic || "");
+        if (!text) return;
+        tipText.textContent = text;
+        tipScope.textContent = el.dataset.tipScope || "Local";
+        tipBar.classList.add("is-open");
+        tipBar.setAttribute("aria-hidden", "false");
+      }
+      function hideTip() {
+        tipBar.classList.remove("is-open");
+        tipBar.setAttribute("aria-hidden", "true");
+      }
+      document.querySelectorAll("[data-tip-key], [data-tip-static]").forEach((el) => {
+        el.addEventListener("mouseenter", () => showTip(el));
+        el.addEventListener("mouseleave", hideTip);
+        el.addEventListener("focus", () => showTip(el));
+        el.addEventListener("blur", hideTip);
       });
 
+      /* Controls */
+      $("btn-theme-cycle").addEventListener("click", () => {
+        patchConfig({ theme: isEffectiveDark() ? "light" : "dark" });
+      });
+
+      $("btn-style-toggle").addEventListener("click", () => {
+        patchConfig({ ui_style: state.ui_style === "liquid" ? "paper" : "liquid" });
+      });
+
+      $("btn-open-advanced").addEventListener("click", () => post({ cmd: "open_advanced" }));
       $("btn-vi").addEventListener("click", () => patchConfig({ vietnamese: true }));
       $("btn-en").addEventListener("click", () => patchConfig({ vietnamese: false }));
 
@@ -1277,10 +1273,9 @@
       });
 
       [
-        ["sw-modern-tone", "modern_tone_placement"],
         ["sw-auto-restore", "auto_restore_english"],
-        ["sw-code-mode", "code_mode"],
-        ["sw-ghost", "ghost_enabled"]
+        ["sw-ghost", "ghost_enabled"],
+        ["sw-en-autocorrect", "english_autocorrect"]
       ].forEach(([id, key]) => {
         $(id).addEventListener("click", () => patchConfig({ [key]: !state[key] }));
       });
@@ -1292,19 +1287,9 @@
         render();
       });
 
-      $("btn-ocr-tr").addEventListener("click", () => {
-        setInlineStatus("Đang chọn vùng OCR…");
-        post({ cmd: "capture_ocr_translate" });
-      });
-
-      $("btn-open-tr-win").addEventListener("click", () => {
-        post({ cmd: "open_translate" });
-      });
-
-      $("btn-open-search-win").addEventListener("click", () => {
-        post({ cmd: "open_search" });
-      });
-
+      $("btn-open-tr-win").addEventListener("click", () => post({ cmd: "open_translate" }));
+      $("btn-ocr-tr").addEventListener("click", () => { setInlineStatus("Chọn vùng OCR…"); post({ cmd: "capture_ocr_translate" }); });
+      $("btn-open-search-win").addEventListener("click", () => post({ cmd: "open_search" }));
       $("btn-convert").addEventListener("click", () => {
         const btn = $("btn-convert");
         btn.setAttribute("data-state", "loading");
@@ -1315,31 +1300,31 @@
         sp.setAttribute("aria-hidden", "true");
         btn.prepend(sp);
         $("btn-convert-text").textContent = "Đang đổi…";
-        post({
-          cmd: "convert_clipboard",
-          from: "tcvn3",
-          to: "unicode",
-          case_mode: "keep",
-          strip_diacritics: false
-        });
+        post({ cmd: "convert_clipboard", from: "tcvn3", to: "unicode", case_mode: "keep", strip_diacritics: false });
       });
 
       $("btn-check-ota").addEventListener("click", () => {
         if (state.ota && state.ota.update_available && state.ota.state === "available") {
           state.ota = { ...(state.ota || {}), state: "downloading", message: "Đang tải…" };
           renderOta();
-          setInlineStatus("Đang tải…", "warning");
           post({ cmd: "install_update" });
           return;
         }
         state.ota = { ...(state.ota || {}), state: "checking", message: "Đang kiểm tra…" };
         renderOta();
-        setInlineStatus("Đang kiểm tra…");
         post({ cmd: "check_update" });
       });
 
-      $("btn-open-advanced").addEventListener("click", () => {
-        post({ cmd: "open_advanced" });
+      /* Local Keyboard Shortcuts */
+      document.addEventListener("keydown", (e) => {
+        const mod = e.ctrlKey || e.metaKey;
+        if (!mod) return;
+        const k = e.key.toLowerCase();
+        if (k === ",") { e.preventDefault(); post({ cmd: "open_advanced" }); }
+        else if (e.shiftKey && k === "l") { e.preventDefault(); patchConfig({ theme: isEffectiveDark() ? "light" : "dark" }); }
+        else if (e.shiftKey && k === "g") { e.preventDefault(); patchConfig({ ui_style: state.ui_style === "liquid" ? "paper" : "liquid" }); }
+        else if (e.shiftKey && k === "k") { e.preventDefault(); patchConfig({ english_autocorrect: !state.english_autocorrect }); }
+        else if (k === "u") { e.preventDefault(); $("btn-check-ota").click(); }
       });
 
       render();

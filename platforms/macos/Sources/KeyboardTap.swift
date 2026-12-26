@@ -26,11 +26,14 @@ private let kKeyCodeEscape: CGKeyCode = 0x35
 private let kKeyCodeRightArrow: CGKeyCode = 0x7C
 private let kKeyCodeR: CGKeyCode = 0x0F
 private let kKeyCodeZ: CGKeyCode = 0x06
+private let kKeyCodeC: CGKeyCode = 0x08
+private let kKeyCodeM: CGKeyCode = 0x2E
 private let kKeyCodeD: CGKeyCode = 0x02
 private let kKeyCodeF: CGKeyCode = 0x03
 private let kKeyCodeO: CGKeyCode = 0x1F
 private let kKeyCodeQ: CGKeyCode = 0x0C
 private let kKeyCodeT: CGKeyCode = 0x11
+private let kKeyCodeF6: CGKeyCode = 0x61
 
 private let kNavigationKeyCodes: Set<CGKeyCode> = [
     0x7B, // Left arrow
@@ -108,8 +111,10 @@ final class KeyboardTap {
     /// Settings the tap reads on every key, replaced as a whole.
     struct Settings {
         var toggleHotkey = "ctrl_shift"
+        var compactHotkey = "ctrl_shift_z"
         var searchHotkey = "alt_shift_space"
         var rescueHotkey = "ctrl_shift_r"
+        var convertHotkey = "ctrl_shift_f6"
         var translateHotkeys = TranslateHotkeys()
         var accelBackspace = true
         var terminalPaceMs = 0
@@ -127,6 +132,8 @@ final class KeyboardTap {
     /// Work that belongs to the main thread.
     enum Command {
         case toggleVietnamese
+        case openCompact
+        case convertClipboard
         case translateSelection
         case translateScreenRegion
         case openTranslate
@@ -384,6 +391,14 @@ final class KeyboardTap {
             _ = perform(ZgoAction.parse(json: json), pass: pass, proxy: proxy, config)
             return nil
         }
+        if matchesCompactHotkey(config.compactHotkey, keyCode: keyCode, mods: mods) {
+            send(.openCompact)
+            return nil
+        }
+        if matchesConvertHotkey(config.convertHotkey, keyCode: keyCode, mods: mods) {
+            send(.convertClipboard)
+            return nil
+        }
         if let command = translateCommand(config.translateHotkeys, keyCode: keyCode, mods: mods) {
             send(command)
             return nil
@@ -594,12 +609,38 @@ final class KeyboardTap {
 
     private func matchesRescueHotkey(_ hotkey: String, keyCode: CGKeyCode, mods: CGEventFlags) -> Bool {
         switch hotkey {
+        case "none":
+            return false
         case "ctrl_alt_z":
             return keyCode == kKeyCodeZ && mods == [.maskControl, .maskAlternate]
         case "shift_esc":
             return keyCode == kKeyCodeEscape && mods == .maskShift
         default: // "ctrl_shift_r"
             return keyCode == kKeyCodeR && mods == [.maskControl, .maskShift]
+        }
+    }
+
+    private func matchesCompactHotkey(_ hotkey: String, keyCode: CGKeyCode, mods: CGEventFlags) -> Bool {
+        switch hotkey {
+        case "ctrl_shift_z":
+            return keyCode == kKeyCodeZ && mods == [.maskControl, .maskShift]
+        case "alt_shift_z":
+            return keyCode == kKeyCodeZ && mods == [.maskAlternate, .maskShift]
+        case "ctrl_alt_m":
+            return keyCode == kKeyCodeM && mods == [.maskControl, .maskAlternate]
+        default:
+            return false
+        }
+    }
+
+    private func matchesConvertHotkey(_ hotkey: String, keyCode: CGKeyCode, mods: CGEventFlags) -> Bool {
+        switch hotkey {
+        case "ctrl_shift_f6":
+            return keyCode == kKeyCodeF6 && mods == [.maskControl, .maskShift]
+        case "ctrl_alt_c":
+            return keyCode == kKeyCodeC && mods == [.maskControl, .maskAlternate]
+        default:
+            return false
         }
     }
 

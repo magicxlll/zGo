@@ -6,7 +6,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// Compact tray popup interface HTML (`380x500`, zero scroll, inline CSS + JS + SVG).
+/// Compact tray popup interface HTML (`380x444`, zero scroll, inline CSS + JS + SVG).
 pub const COMPACT_HTML: &str = include_str!("../assets/compact.html");
 
 /// Full offline advanced settings interface HTML (`860x600`, inline CSS + JS + SVG).
@@ -21,7 +21,7 @@ pub const SEARCH_HTML: &str = include_str!("../assets/search.html");
 /// First-launch macOS permissions onboarding sheet HTML (`560x500`).
 pub const PERMISSIONS_HTML: &str = include_str!("../assets/permissions.html");
 
-/// Official vector brand glyph (`#1B6B5A` lacquer jade + `#F7F6F3` roman `z` & acute mark).
+/// Official vector brand glyph (`#1B6B5A` lacquer jade + `#F7F6F3` geometric folded-ribbon mark).
 pub const APP_ICON_SVG: &str = include_str!("../../../assets/icons/zgo-logo.svg");
 
 fn default_engine() -> String {
@@ -79,6 +79,15 @@ pub enum ThemeMode {
     System,
     Light,
     Dark,
+}
+
+/// Visual surface material style (`paper` or `liquid`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UiStyle {
+    #[default]
+    Paper,
+    Liquid,
 }
 
 /// Commands sent from the UI (`window.__zgoPost`) to the native host.
@@ -241,6 +250,14 @@ fn default_grammar_engine() -> String {
 
 fn default_search_hotkey() -> String {
     "alt_shift_space".to_string()
+}
+
+fn default_compact_hotkey() -> String {
+    "ctrl_shift_z".to_string()
+}
+
+fn default_convert_hotkey() -> String {
+    "ctrl_shift_f6".to_string()
 }
 
 /// Non-secret metadata for a single translation provider shown in UI.
@@ -433,6 +450,8 @@ impl Default for HostStatus {
 pub struct UiSnapshot {
     pub vietnamese: bool,
     pub theme: ThemeMode,
+    #[serde(default)]
+    pub ui_style: UiStyle,
     pub input_method: String,
     pub modern_tone_placement: bool,
     #[serde(default = "default_true")]
@@ -443,7 +462,11 @@ pub struct UiSnapshot {
     pub w_to_u_horn: bool,
     pub bracket_keys: bool,
     pub toggle_hotkey: String,
+    #[serde(default = "default_compact_hotkey")]
+    pub compact_hotkey: String,
     pub rescue_hotkey: String,
+    #[serde(default = "default_convert_hotkey")]
+    pub convert_hotkey: String,
     pub short_finals: bool,
     pub short_onsets: bool,
     pub teencode: bool,
@@ -506,6 +529,7 @@ impl Default for UiSnapshot {
         Self {
             vietnamese: true,
             theme: ThemeMode::System,
+            ui_style: UiStyle::Paper,
             input_method: "telex".to_string(),
             modern_tone_placement: true,
             free_tone: true,
@@ -514,7 +538,9 @@ impl Default for UiSnapshot {
             w_to_u_horn: true,
             bracket_keys: false,
             toggle_hotkey: "ctrl_shift".to_string(),
+            compact_hotkey: default_compact_hotkey(),
             rescue_hotkey: "ctrl_shift_r".to_string(),
+            convert_hotkey: default_convert_hotkey(),
             short_finals: false,
             short_onsets: false,
             teencode: false,
@@ -891,6 +917,9 @@ mod tests {
         let parsed: UiSnapshot = serde_json::from_str(&json_str).expect("deserialize snapshot");
         assert_eq!(parsed, snapshot);
         assert_eq!(parsed.theme, ThemeMode::System);
+        assert_eq!(parsed.ui_style, UiStyle::Paper);
+        assert_eq!(parsed.compact_hotkey, "ctrl_shift_z");
+        assert_eq!(parsed.convert_hotkey, "ctrl_shift_f6");
         assert_eq!(parsed.status.engine, "zGo Core");
         assert_eq!(parsed.status.app_profile, "normal");
         assert_eq!(parsed.ota.state, "idle");
@@ -909,12 +938,18 @@ mod tests {
             "check_update",
             "install_update",
             "capture_ocr_translate",
-            "translate_clipboard",
-            "code_terminal",
-            "code_mode",
+            "open_translate",
+            "open_search",
+            "english_autocorrect",
             "ghost_enabled",
-            "Thiết lập chuyên sâu",
-            "ota-corner",
+            "btn-theme-cycle",
+            "btn-style-toggle",
+            "data-style",
+            "prefers-reduced-transparency: reduce",
+            "is-native-liquid",
+            "botbar",
+            "ota-dot",
+            "tip-bar",
         ] {
             assert!(
                 COMPACT_HTML.contains(needle),
@@ -963,6 +998,14 @@ mod tests {
             "reinstall_hook",
             "quit_app",
             "Làm mới bộ bắt phím",
+            "data-style",
+            "prefers-reduced-transparency: reduce",
+            "sel-compact-hotkey",
+            "sel-convert-hotkey",
+            "hotkey-ref-card",
+            "Global",
+            "Local",
+            "mới: hoà, thuý",
         ] {
             assert!(
                 SETTINGS_HTML.contains(needle),
@@ -984,6 +1027,8 @@ mod tests {
             "open_search",
             "btn-swap",
             "gm-harper",
+            "data-style",
+            "prefers-reduced-transparency: reduce",
         ] {
             assert!(
                 TRANSLATE_HTML.contains(needle),
@@ -1000,6 +1045,8 @@ mod tests {
             "open_translate_with_text",
             "did_you_mean",
             "alt_shift_space",
+            "data-style",
+            "prefers-reduced-transparency: reduce",
         ] {
             assert!(
                 SEARCH_HTML.contains(needle),
@@ -1016,6 +1063,8 @@ mod tests {
             "refresh_permissions",
             "finish_permissions",
             "System &amp; App Protection Override",
+            "data-style",
+            "prefers-reduced-transparency: reduce",
         ] {
             assert!(
                 PERMISSIONS_HTML.contains(needle),
@@ -1030,5 +1079,6 @@ mod tests {
         assert!(APP_ICON_SVG.contains("viewBox=\"0 0 64 64\""));
         assert!(APP_ICON_SVG.contains("#1B6B5A"));
         assert!(APP_ICON_SVG.contains("#F7F6F3"));
+        assert!(APP_ICON_SVG.contains("M42.4 17.6"));
     }
 }

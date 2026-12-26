@@ -18,11 +18,11 @@ use windows::Win32::{
     UI::{
         Input::KeyboardAndMouse::{
             GetKeyState, VIRTUAL_KEY, VK_BACK, VK_CAPITAL, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END,
-            VK_ESCAPE, VK_F6, VK_HOME, VK_INSERT, VK_LCONTROL, VK_LEFT, VK_LMENU, VK_LSHIFT,
-            VK_LWIN, VK_MENU, VK_NEXT, VK_NUMPAD0, VK_NUMPAD9, VK_OEM_1, VK_OEM_2, VK_OEM_3,
-            VK_OEM_4, VK_OEM_5, VK_OEM_6, VK_OEM_7, VK_OEM_COMMA, VK_OEM_MINUS, VK_OEM_PERIOD,
-            VK_OEM_PLUS, VK_PRIOR, VK_RCONTROL, VK_RETURN, VK_RIGHT, VK_RMENU, VK_RSHIFT, VK_RWIN,
-            VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
+            VK_ESCAPE, VK_HOME, VK_INSERT, VK_LCONTROL, VK_LEFT, VK_LMENU, VK_LSHIFT, VK_LWIN,
+            VK_MENU, VK_NEXT, VK_NUMPAD0, VK_NUMPAD9, VK_OEM_1, VK_OEM_2, VK_OEM_3, VK_OEM_4,
+            VK_OEM_5, VK_OEM_6, VK_OEM_7, VK_OEM_COMMA, VK_OEM_MINUS, VK_OEM_PERIOD, VK_OEM_PLUS,
+            VK_PRIOR, VK_RCONTROL, VK_RETURN, VK_RIGHT, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SHIFT,
+            VK_SPACE, VK_TAB, VK_UP,
         },
         WindowsAndMessaging::{
             CallNextHookEx, DispatchMessageW, GetMessageW, HHOOK, KBDLLHOOKSTRUCT, LLKHF_EXTENDED,
@@ -477,8 +477,15 @@ fn handle_keyboard(n_code: i32, w_param: WPARAM, l_param: LPARAM) -> Option<LRES
     let shift = is_shift_down();
     let win = is_win_down();
 
-    // Quick hotkey: Ctrl+Shift+R — rescue last word.
-    if ctrl && shift && !alt && !win && vk == b'R' as u16 {
+    // Configurable hotkey: rescue last word.
+    if matches_translate_hotkey(
+        shared.rescue_hotkey_packed.load(Ordering::Relaxed),
+        ctrl,
+        shift,
+        alt,
+        win,
+        vk,
+    ) {
         hide_ghost(shared);
         let profile = u8_to_app_profile(shared.active_profile.load(Ordering::Relaxed));
         let Ok(mut session) = shared.session.try_lock() else {
@@ -494,9 +501,29 @@ fn handle_keyboard(n_code: i32, w_param: WPARAM, l_param: LPARAM) -> Option<LRES
         return None;
     }
 
-    // Quick hotkey: Ctrl+Shift+F6 — convert clipboard now.
-    if ctrl && shift && !alt && !win && vk == VK_F6.0 {
+    // Configurable hotkey: convert clipboard now.
+    if matches_translate_hotkey(
+        shared.convert_hotkey_packed.load(Ordering::Relaxed),
+        ctrl,
+        shift,
+        alt,
+        win,
+        vk,
+    ) {
         shared.post_tray(WM_APP_CONVERT_CLIPBOARD);
+        return consume_key(vk);
+    }
+
+    // Configurable hotkey: open compact quick menu.
+    if matches_translate_hotkey(
+        shared.compact_hotkey_packed.load(Ordering::Relaxed),
+        ctrl,
+        shift,
+        alt,
+        win,
+        vk,
+    ) {
+        shared.post_tray(crate::state::WM_APP_OPEN_SETTINGS);
         return consume_key(vk);
     }
 

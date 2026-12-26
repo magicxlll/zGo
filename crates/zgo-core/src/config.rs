@@ -124,6 +124,24 @@ pub const SEARCH_HOTKEY_PRESETS: &[&str] = &[
     "none",
 ];
 
+/// Supported global hotkey presets for opening the compact quick menu.
+pub const COMPACT_HOTKEY_PRESETS: &[&str] = &["ctrl_shift_z", "alt_shift_z", "ctrl_alt_m", "none"];
+
+/// Supported global hotkey presets for rescuing the last composed word.
+pub const RESCUE_HOTKEY_PRESETS: &[&str] = &["ctrl_shift_r", "ctrl_alt_z", "shift_esc", "none"];
+
+/// Supported global hotkey presets for converting clipboard encoding.
+pub const CONVERT_HOTKEY_PRESETS: &[&str] = &["ctrl_shift_f6", "ctrl_alt_c", "none"];
+
+/// UI surface material style.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum UiStyle {
+    #[default]
+    Paper,
+    Liquid,
+}
+
 /// English grammar checking backend.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
@@ -302,6 +320,18 @@ fn default_search_hotkey() -> String {
     "alt_shift_space".to_string()
 }
 
+fn default_compact_hotkey() -> String {
+    "ctrl_shift_z".to_string()
+}
+
+fn default_rescue_hotkey() -> String {
+    "ctrl_shift_r".to_string()
+}
+
+fn default_convert_hotkey() -> String {
+    "ctrl_shift_f6".to_string()
+}
+
 /// Persistent application configuration for zGo v2.
 ///
 /// Every field carries a serde default so older or partial JSON files load safely.
@@ -331,6 +361,14 @@ pub struct AppConfig {
     pub launch_at_login: bool,
     pub toggle_hotkey: ToggleHotkey,
     pub theme: ThemeMode,
+    #[serde(default)]
+    pub ui_style: UiStyle,
+    #[serde(default = "default_compact_hotkey")]
+    pub compact_hotkey: String,
+    #[serde(default = "default_rescue_hotkey")]
+    pub rescue_hotkey: String,
+    #[serde(default = "default_convert_hotkey")]
+    pub convert_hotkey: String,
     pub macros: Vec<MacroEntry>,
     #[serde(default = "default_excluded_apps")]
     pub excluded_apps: Vec<String>,
@@ -404,6 +442,10 @@ impl Default for AppConfig {
             launch_at_login: false,
             toggle_hotkey: ToggleHotkey::CtrlShift,
             theme: ThemeMode::System,
+            ui_style: UiStyle::Paper,
+            compact_hotkey: default_compact_hotkey(),
+            rescue_hotkey: default_rescue_hotkey(),
+            convert_hotkey: default_convert_hotkey(),
             macros: Vec::new(),
             excluded_apps: default_excluded_apps(),
             browser_apps: default_browser_apps(),
@@ -455,6 +497,24 @@ impl AppConfig {
             self.search_hotkey = sh_lower;
         } else {
             self.search_hotkey = default_search_hotkey();
+        }
+        let ch_lower = self.compact_hotkey.trim().to_ascii_lowercase();
+        if COMPACT_HOTKEY_PRESETS.contains(&ch_lower.as_str()) {
+            self.compact_hotkey = ch_lower;
+        } else {
+            self.compact_hotkey = default_compact_hotkey();
+        }
+        let rh_lower = self.rescue_hotkey.trim().to_ascii_lowercase();
+        if RESCUE_HOTKEY_PRESETS.contains(&rh_lower.as_str()) {
+            self.rescue_hotkey = rh_lower;
+        } else {
+            self.rescue_hotkey = default_rescue_hotkey();
+        }
+        let cv_lower = self.convert_hotkey.trim().to_ascii_lowercase();
+        if CONVERT_HOTKEY_PRESETS.contains(&cv_lower.as_str()) {
+            self.convert_hotkey = cv_lower;
+        } else {
+            self.convert_hotkey = default_convert_hotkey();
         }
         let mut cleaned = BTreeMap::new();
         for (k, v) in &self.vn_word_overrides {

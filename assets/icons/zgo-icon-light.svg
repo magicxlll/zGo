@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="zGo">
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#F7F6F3"/>
+  <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="13.25" fill="none" stroke="#E4E2DA" stroke-width="1.5"/>
+  <g transform="translate(32 32) scale(0.84) translate(-32 -31)" fill="none" stroke="#1B6B5A" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M42.4 17.6 L32 10.6 L16.8 20.8 L11.8 34.8 L32 49.4 L52.2 34.8 L46.6 22.2 L32 32.4 L32 16.8 L20.2 24.8 L28.4 30.2"/>
+  </g>
+</svg>

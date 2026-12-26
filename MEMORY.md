@@ -348,3 +348,21 @@ Người dùng gõ thật 407 phím với `tools/key-trace` và báo ba lỗi:
   - Khóa chung token *Warm Paper & Matte Ink* (`--radius-xs/sm/md/pill`, `--ease-out`, `border-top: 2px solid var(--accent)`, SVG `brand-mark`, `Hallmark · pre-emit critique`).
   - Xóa sạch tên bên thứ ba trên UI/comment/placeholder (và mở rộng kiểm tra tự động trong `crates/zgo-ui/src/lib.rs`), xóa toàn bộ đoạn văn hướng dẫn kiểu AI (`.page-desc`, `.row-desc`, banner sọc trái `permissions.html`), chuyển sang bố cục **icon + nhãn ngắn + công tắc + droplist** (`compact.html` 4-cột quick dock gọn trong `380×500`, `search.html` gộp 11 chip lọc vào droplist + công tắc `.switch`, `index.html` thay 5 thẻ kiểu gõ bằng droplist & làm dịu ghost trong sandbox, `translate.html` gọn thanh ngôn ngữ & dùng icon).
 - **Kiểm chứng:** `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (**98/98 PASS**), `node --check` 5 HTML scripts OK, `./scripts/build-macos.sh` OK (`dist/macos/zGo.app`, ký chứng chỉ cố định zGo), `cargo xwin clippy` x64 Windows PASS (0 warnings).
+
+---
+
+## 24. Logo hình học mới, menu nhanh tinh gọn, phím tắt Global/Local & theme Liquid Glass (`v0.0.17`, `2026-12-26`)
+
+- **Bộ logo & icon hình học (`assets/icons/`):** Thay biểu tượng cũ bằng nét dải gấp hình học isometric mới cho cả 2 chế độ Sáng (`#1B6B5A`) và Tối (`#45B59B` trên `#17302A`): 7 SVG (nền trong suốt + nền bo góc), 5 PNG (`1024×1024` icon & `512×512` mark trong suốt), `zgo.ico` (6 cỡ `16,24,32,48,64,256`), và `AppIcon.icns` được đóng gói tự động khi build macOS. Đồng bộ SVG inline trong `index.html`, `translate.html`, `permissions.html`.
+- **Menu nhanh tinh gọn (`crates/zgo-ui/assets/compact.html`, `380×444`, không cuộn):**
+  - Bỏ logo/wordmark trùng ở góc trên trái; dùng 1 nút icon động Mặt trời ↔ Mặt trăng (`#btn-theme-cycle`), nút bật Liquid Glass (`#btn-style-toggle`), và đưa icon Cài đặt sâu (`#btn-open-advanced`) lên góc trên phải; bỏ nút CTA ở đáy.
+  - Chuyển *Tối ưu lập trình* và *Đặt dấu mới* (kèm chú thích `(mới: hoà, thuý · cũ: hòa, thúy)`) vào Cài đặt sâu; đưa công tắc nhanh *Chính tả & Ngữ pháp* (`english_autocorrect`) ra menu nhanh.
+  - Chuyển phiên bản + đèn LED cập nhật (`#ota-dot`, tự kiểm tra / nhấn kiểm tra thủ công hoặc cài đặt) xuống thanh đáy `.botbar`.
+  - Bổ sung thanh chú giải phím tắt (`#tip-bar`) hiện live khi rê chuột/focus lên từng icon, công tắc, nút kèm tag `Global` / `Local`.
+- **Phím tắt Global & Local (`config.rs`, `state.rs`, `hook.rs`, `KeyboardTap.swift`, `RustBridge.swift`):**
+  - Thêm `compact_hotkey` (`ctrl_shift_z` mở menu nhanh) và `convert_hotkey` (`ctrl_shift_f6` đổi mã Clipboard), cho phép `none` (`Tắt`) trên `rescue_hotkey`, gắn tag `Global`/`Local` trên các dòng cấu hình và thêm bảng tra cứu phím tắt đầy đủ tại tab **Hệ thống** (`index.html`).
+  - Hỗ trợ phím tắt `Local` đồng bộ trên 5 cửa sổ (`Ctrl/Cmd+1..6`, `Ctrl/Cmd+,`, `Ctrl/Cmd+Shift+L`, `Ctrl/Cmd+Shift+G`, `Ctrl/Cmd+Shift+K`, `Ctrl/Cmd+Shift+S`, `Ctrl/Cmd+U`, `Ctrl/Cmd+R`).
+- **Theme Liquid Glass (`ui_style: "paper" | "liquid"`):**
+  - Bổ sung lớp kính mờ thích ứng Sáng/Tối trên cả 5 tệp HTML, tự hạ về nền đặc khi `prefers-reduced-transparency: reduce` và giảm chuyển động khi `prefers-reduced-motion: reduce`.
+  - macOS: bọc `WKWebView` trong `NSVisualEffectView` (`.behindWindow`, `.hudWindow`), bật `is-native-liquid` để hiện độ trong mờ thực sau cửa sổ.
+- **Kiểm chứng (`v0.0.17`):** `node --check` 5/5 HTML OK, `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (**98/98 PASS**), `./scripts/build-macos.sh` OK (`dist/macos/zGo.app`, ký chứng chỉ cố định zGo), `cargo xwin clippy --target x86_64-pc-windows-msvc -p zgo-windows -- -D warnings` OK (0 cảnh báo).

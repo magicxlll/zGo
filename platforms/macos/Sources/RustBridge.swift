@@ -81,12 +81,12 @@ final class RustBridge {
     private(set) var focusedAppExcluded: Bool = false
     private(set) var activeProfileRaw: UInt32 = ZGO_PROFILE_NORMAL.rawValue
     private(set) var activeProfileSlug: String = "normal"
-    private(set) var rescueHotkey: String = "ctrl_shift_r"
     private(set) var lastError: String?
 
     var onStateChanged: (() -> Void)?
     var onTranslateResult: (([String: Any]) -> Void)?
     var onSearchStatus: ((String) -> Void)?
+    var onOpenCompact: (() -> Void)?
     var onOpenTranslate: (() -> Void)?
     var onOpenSearch: (() -> Void)?
 
@@ -131,6 +131,10 @@ final class RustBridge {
             switch command {
             case .toggleVietnamese:
                 self.toggleVietnamese()
+            case .openCompact:
+                self.onOpenCompact?()
+            case .convertClipboard:
+                _ = self.convertClipboard(from: "tcvn3", to: "unicode", caseMode: "keep", stripDiacritics: false)
             case .translateSelection:
                 self.translateService.translateSelection()
             case .translateScreenRegion:
@@ -313,9 +317,6 @@ final class RustBridge {
 
     @discardableResult
     func applyUiPatch(_ patch: [String: Any]) -> Bool {
-        if let rescue = patch["rescue_hotkey"] as? String, !rescue.isEmpty {
-            rescueHotkey = rescue
-        }
         guard var next = config.patchedFromUi(patch) else {
             lastError = "Cấu hình không hợp lệ."
             notifyStateChanged()
@@ -331,7 +332,6 @@ final class RustBridge {
     }
 
     func resetDefaults() {
-        rescueHotkey = "ctrl_shift_r"
         lastError = nil
         replaceConfig(.defaults())
         notifyStateChanged()
@@ -692,6 +692,7 @@ final class RustBridge {
         let snapshot: [String: Any] = [
             "vietnamese": isEnabled,
             "theme": config.theme,
+            "ui_style": config.ui_style,
             "input_method": config.input_method,
             "modern_tone_placement": config.modern_tone,
             "free_tone": config.free_tone,
@@ -700,7 +701,9 @@ final class RustBridge {
             "w_to_u_horn": config.w2u,
             "bracket_keys": config.brackets,
             "toggle_hotkey": config.toggle_hotkey,
-            "rescue_hotkey": rescueHotkey,
+            "compact_hotkey": config.compact_hotkey,
+            "rescue_hotkey": config.rescue_hotkey,
+            "convert_hotkey": config.convert_hotkey,
             "short_finals": config.short_finals,
             "short_onsets": config.short_onsets,
             "teencode": config.teencode,
@@ -780,8 +783,10 @@ final class RustBridge {
         keyboard.updateSettings {
             $0 = KeyboardTap.Settings(
                 toggleHotkey: config.toggle_hotkey,
+                compactHotkey: config.compact_hotkey,
                 searchHotkey: config.search_hotkey,
-                rescueHotkey: rescueHotkey,
+                rescueHotkey: config.rescue_hotkey,
+                convertHotkey: config.convert_hotkey,
                 translateHotkeys: translateService.hotkeys,
                 accelBackspace: config.accel_backspace_enabled,
                 terminalPaceMs: config.terminal_pace_ms,

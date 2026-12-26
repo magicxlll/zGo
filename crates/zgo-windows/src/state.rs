@@ -17,14 +17,14 @@ use windows::{
 };
 use zgo_core::{
     AppConfig, AppProfile, FieldHints, GhostSuggestion, GrammarEngineMode, HabitStore, InputMethod,
-    InputPolicy, ThemeMode, ToggleHotkey, TypingSession,
+    InputPolicy, ThemeMode, ToggleHotkey, TypingSession, UiStyle,
 };
 use zgo_search::SearchEngine;
 use zgo_translate::{TranslateConfig, TranslateEngine};
 use zgo_ui::{
     HostStatus, MacroEntry as UiMacroEntry, OtaSnapshot, ThemeMode as UiThemeMode,
     TranslateErrorFixEntry, TranslateGlossaryEntry, TranslateHistoryEntry,
-    TranslateProviderSnapshot, TranslateSnapshot, UiSnapshot,
+    TranslateProviderSnapshot, TranslateSnapshot, UiSnapshot, UiStyle as UiSurfaceStyle,
 };
 
 use crate::secrets::SecretVault;
@@ -190,6 +190,9 @@ pub struct SharedApp {
     pub tr_hotkey_ocr: AtomicU32,
     pub tr_hotkey_panel: AtomicU32,
     pub search_hotkey_packed: AtomicU32,
+    pub compact_hotkey_packed: AtomicU32,
+    pub rescue_hotkey_packed: AtomicU32,
+    pub convert_hotkey_packed: AtomicU32,
     pub search_indexing: AtomicBool,
 
     pub ota_busy: AtomicBool,
@@ -225,6 +228,9 @@ impl SharedApp {
         let tr_hk_ocr = encode_translate_hotkey(&translate_config.hotkey_ocr);
         let tr_hk_panel = encode_translate_hotkey(&translate_config.hotkey_quick_panel);
         let search_hk = encode_search_hotkey(&config.search_hotkey);
+        let compact_hk = encode_hotkey_preset(&config.compact_hotkey);
+        let rescue_hk = encode_hotkey_preset(&config.rescue_hotkey);
+        let convert_hk = encode_hotkey_preset(&config.convert_hotkey);
         let ota_initial = OtaSnapshot {
             current_version: env!("CARGO_PKG_VERSION").to_string(),
             ..OtaSnapshot::default()
@@ -269,6 +275,9 @@ impl SharedApp {
             tr_hotkey_ocr: AtomicU32::new(tr_hk_ocr),
             tr_hotkey_panel: AtomicU32::new(tr_hk_panel),
             search_hotkey_packed: AtomicU32::new(search_hk),
+            compact_hotkey_packed: AtomicU32::new(compact_hk),
+            rescue_hotkey_packed: AtomicU32::new(rescue_hk),
+            convert_hotkey_packed: AtomicU32::new(convert_hk),
             search_indexing: AtomicBool::new(false),
             ota_busy: AtomicBool::new(false),
             app_quitting: AtomicBool::new(false),
@@ -307,6 +316,18 @@ impl SharedApp {
             .store(config.english_autocorrect, Ordering::Release);
         self.search_hotkey_packed.store(
             encode_search_hotkey(&config.search_hotkey),
+            Ordering::Release,
+        );
+        self.compact_hotkey_packed.store(
+            encode_hotkey_preset(&config.compact_hotkey),
+            Ordering::Release,
+        );
+        self.rescue_hotkey_packed.store(
+            encode_hotkey_preset(&config.rescue_hotkey),
+            Ordering::Release,
+        );
+        self.convert_hotkey_packed.store(
+            encode_hotkey_preset(&config.convert_hotkey),
             Ordering::Release,
         );
         self.terminal_pace_ms
@@ -599,6 +620,10 @@ impl SharedApp {
                 ThemeMode::Light => UiThemeMode::Light,
                 ThemeMode::Dark => UiThemeMode::Dark,
             },
+            ui_style: match config.ui_style {
+                UiStyle::Paper => UiSurfaceStyle::Paper,
+                UiStyle::Liquid => UiSurfaceStyle::Liquid,
+            },
             input_method: input_method_slug(config.input_method).to_string(),
             modern_tone_placement: config.modern_tone,
             free_tone: config.free_tone,
@@ -607,7 +632,9 @@ impl SharedApp {
             w_to_u_horn: config.w2u,
             bracket_keys: config.brackets,
             toggle_hotkey: toggle_hotkey_slug(config.toggle_hotkey).to_string(),
-            rescue_hotkey: "ctrl_shift_r".to_string(),
+            compact_hotkey: config.compact_hotkey,
+            rescue_hotkey: config.rescue_hotkey,
+            convert_hotkey: config.convert_hotkey,
             short_finals: config.short_finals,
             short_onsets: config.short_onsets,
             teencode: config.teencode,
@@ -761,12 +788,26 @@ pub fn encode_translate_hotkey(slug: &str) -> u32 {
 
 /// Encodes a search hotkey preset slug into a packed `u32` (`(mods << 16) | vk`).
 pub fn encode_search_hotkey(slug: &str) -> u32 {
+    encode_hotkey_preset(slug)
+}
+
+/// Encodes any supported global hotkey preset slug into a packed `u32` (`(mods << 16) | vk`).
+/// `mods`: bit0 = Ctrl, bit1 = Shift, bit2 = Alt. Returns `0` for `"none"` or unknown.
+pub fn encode_hotkey_preset(slug: &str) -> u32 {
     match slug.trim().to_ascii_lowercase().as_str() {
         "alt_shift_space" => (0b110u32 << 16) | 0x20, // VK_SPACE
         "ctrl_alt_space" => (0b101u32 << 16) | 0x20,
         "alt_space" => (0b100u32 << 16) | 0x20,
         "ctrl_shift_f" => (0b011u32 << 16) | (b'F' as u32),
-        _ => 0,
+        "ctrl_shift_z" => (0b011u32 << 16) | (b'Z' as u32),
+        "alt_shift_z" => (0b110u32 << 16) | (b'Z' as u32),
+        "ctrl_alt_m" => (0b101u32 << 16) | (b'M' as u32),
+        "ctrl_shift_r" => (0b011u32 << 16) | (b'R' as u32),
+        "ctrl_alt_z" => (0b101u32 << 16) | (b'Z' as u32),
+        "shift_esc" => (0b010u32 << 16) | 0x1B, // VK_ESCAPE
+        "ctrl_shift_f6" => (0b011u32 << 16) | 0x75, // VK_F6
+        "ctrl_alt_c" => (0b101u32 << 16) | (b'C' as u32),
+        other => encode_translate_hotkey(other),
     }
 }
 

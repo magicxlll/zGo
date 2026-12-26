@@ -1,7 +1,16 @@
-# zGo v0.0.1 — Design System Specification (`DESIGN.md`)
+# zGo — Design System Specification (`DESIGN.md`)
 
-Aesthetic movement: **Warm Paper & Matte Ink** — see [`PHILOSOPHY.md`](PHILOSOPHY.md).  
-Platform scope: Dual offline self-contained UI bundle (`crates/zgo-ui`), Windows & macOS native web hosts, brand identity & tray/app icons (`assets/brand`, `assets/icons`).
+Aesthetic movement: **Warm Paper & Matte Ink** + optional **Liquid Glass** (`data-style="paper" | "liquid"`, inspired by macOS 27) — see [`PHILOSOPHY.md`](PHILOSOPHY.md).  
+Platform scope: Dual offline self-contained UI bundle (`crates/zgo-ui`), Windows & macOS native web hosts, brand identity & tray/app icons (`assets/icons`).
+
+## 0. Brand Logo Suite (Geometric Folded-Ribbon Mark)
+
+Single isometric geometric folded-ribbon path (`viewBox="0 0 64 64"`, `fill="none"`, `stroke-linecap="round"`, `stroke-linejoin="round"`):
+`M42.4 17.6 L32 10.6 L16.8 20.8 L11.8 34.8 L32 49.4 L52.2 34.8 L46.6 22.2 L32 32.4 L32 16.8 L20.2 24.8 L28.4 30.2`
+
+- Rounded-square app icons (`zgo-logo.svg`, `zgo-icon-light.svg`, `zgo-icon-dark.svg`, `zgo-icon-dark-flat.svg`): `transform="translate(32 32) scale(0.84) translate(-32 -31)"`, `stroke-width="3.6"`.
+- Transparent marks (`zgo-logo-light.svg` `#1B6B5A`, `zgo-logo-dark.svg` `#45B59B`, `zgo-logo-mono-white.svg` `#F7F6F3`): `scale(0.96)`, `stroke-width="3.4"`.
+- Raster exports: `zgo-icon.png`, `zgo-icon-light.png`, `zgo-icon-dark.png` (`1024×1024`), `zgo-logo-light.png`, `zgo-logo-dark.png` (`512×512` transparent), `zgo.ico` (6 PNG-in-ICO sizes: `16,24,32,48,64,256`).
 
 ---
 
@@ -72,6 +81,20 @@ Every colour declaration in UI markup and stylesheets MUST reference a CSS custo
 - `theme === "light"` sets `document.documentElement.dataset.theme = "light"`.
 - `theme === "dark"` sets `document.documentElement.dataset.theme = "dark"`.
 
+### 1.5 Liquid Glass Material Layer (`data-style="liquid"`)
+
+Additive material layer across all 5 HTML bundles (`compact`, `index`, `translate`, `search`, `permissions`), paired with Light & Dark modes:
+
+| Token | Light (`data-style="liquid"`) | Dark (`data-style="liquid"`) |
+| :--- | :--- | :--- |
+| `--glass-surface` | `rgba(255, 255, 255, 0.56–0.58)` | `rgba(22, 28, 26, 0.54)` |
+| `--glass-subtle` | `rgba(255, 255, 255, 0.36)` | `rgba(255, 255, 255, 0.07)` |
+| `--glass-border` | `rgba(255, 255, 255, 0.68)` | `rgba(255, 255, 255, 0.14)` |
+| `--glass-blur` | `blur(22px) saturate(185%)` | `blur(22px) saturate(185%)` |
+
+- **Native macOS vibrancy**: `SettingsWindowController` wraps `WKWebView` inside `NSVisualEffectView` (`blendingMode = .behindWindow`, `material = .hudWindow`) and toggles `html.is-native-liquid` so desktop translucency bleeds through cleanly when `ui_style === "liquid"`.
+- **Accessibility fallback**: `@media (prefers-reduced-transparency: reduce)` collapses all glass tokens back to solid Warm Paper / Matte Ink surfaces with zero blur.
+
 ---
 
 ## 2. Typography
@@ -98,16 +121,16 @@ Zero external CDN font requests. 100% offline-safe OS serif/sans/mono stacks. **
 ## 3. Dual-UI Architecture
 
 ### 3.1 Compact Tool Card (`compact.html`, `COMPACT_HTML`)
-- Target viewport: **`380 × 500`**, zero vertical scroll, zero horizontal overflow.
-- Opens on single/double-click of the tray / menu bar icon.
+- Target viewport: **`380 × 444`**, zero vertical scroll, zero horizontal overflow.
+- Opens on single/double-click of the tray / menu bar icon or `compact_hotkey` (`Ctrl+Shift+Z`, Global).
 - Components:
-  - Top bar: logo SVG, wordmark `zGo`, `v0.0.1` badge, subtle update dot (only when `ota.update_available`), compact theme toggle (`Máy / Sáng / Tối`).
-  - Hero switch card: large **Tiếng Việt (`V`) / Tiếng Anh (`E`)** toggle with geometric tonal orbit ring, focused app name, and *Chế độ Code* pill when `status.app_profile === "code_terminal"`.
+  - Top utility bar (no duplicate logo/wordmark): focused app pill + `Code` badge on left; single animated Sun↔Moon theme toggle (`#btn-theme-cycle`), Liquid Glass toggle (`#btn-style-toggle`), and Advanced Settings gear (`#btn-open-advanced`) on right.
+  - Hero switch card: **Tiếng Việt (`V`) / Tiếng Anh (`E`)** toggle with live hotkey hint.
   - Quick input method selector: 4-way segmented control (`Telex · VNI · Simple · VIQR`).
-  - 4+1 essential hairline toggle rows: *Đặt dấu mới*, *Khôi phục tiếng Anh*, *Tối ưu Terminal & IDE*, *Trợ lý gõ thông minh*, *Tự dịch Clipboard*.
-  - Quick translate row: *Dịch OCR* & *Dịch Clipboard*.
-  - Quick utility row: *Chuyển mã Clipboard* & *Kiểm tra cập nhật* with reserved inline status line.
-  - Primary full-width footer button: **Thiết lập chuyên sâu →** (`{ cmd: "open_advanced" }`).
+  - 4 essential hairline toggle rows: *Khôi phục tiếng Anh*, *Gợi ý trực tiếp*, *Chính tả & Ngữ pháp* (`english_autocorrect`), *Tự dịch Clipboard*. (*Tối ưu lập trình* and *Đặt dấu mới* live in Advanced Settings.)
+  - 4-column quick dock: *Dịch*, *OCR*, *Tìm tệp*, *Đổi mã*.
+  - Bottom bar (`.botbar`): inline status/live hotkey on left, clickable version badge + update LED dot (`#ota-dot`, auto-checks / manual click) on right.
+  - Live hover/focus tooltip bar (`#tip-bar`) showing shortcut + `Global`/`Local` tag for every icon, toggle, and button.
 
 ### 3.2 Advanced Settings Workspace (`index.html`, `SETTINGS_HTML`)
 - Target viewport: **`860 × 600`**, `--sidebar-w: 212px`, fluid content pane `max-width: 680px`.
@@ -178,6 +201,27 @@ Base unit: **4px** (`--space-1`..`--space-8`).
   - `{ type: "translate_result", data: { ok, original_text?, translated_text?, provider_label?, latency_ms?, from_cache?, message? } }`
 
 ---
+
+## 5.5 Keyboard Shortcuts (`Global` & `Local`)
+
+| Scope | Feature | Default | Configurable |
+| :--- | :--- | :--- | :--- |
+| `Global` | Đổi Việt / Anh | `Ctrl+Shift` | `toggle_hotkey` |
+| `Global` | Mở menu nhanh | `Ctrl+Shift+Z` | `compact_hotkey` |
+| `Global` | Cứu chữ | `Ctrl+Shift+R` | `rescue_hotkey` |
+| `Global` | Đổi mã Clipboard | `Ctrl+Shift+F6` | `convert_hotkey` |
+| `Global` | Tìm kiếm tệp | `Alt+Shift+Space` | `search_hotkey` |
+| `Global` | Dịch vùng chọn | `Ctrl+Shift+D` | `translate.hotkey_selection` |
+| `Global` | OCR màn hình | `Ctrl+Shift+O` | `translate.hotkey_ocr` |
+| `Global` | Bảng dịch 2 khung | `Ctrl+Shift+Q` | `translate.hotkey_quick_panel` |
+| `Local` | Chuyển tab Cài đặt | `Ctrl/Cmd+1..6` | — |
+| `Local` | Mở Cài đặt sâu (từ cửa sổ phụ) | `Ctrl/Cmd+,` | — |
+| `Local` | Đổi Sáng / Tối | `Ctrl/Cmd+Shift+L` | — |
+| `Local` | Đổi Giấy mờ / Liquid | `Ctrl/Cmd+Shift+G` | — |
+| `Local` | Chính tả & Ngữ pháp | `Ctrl/Cmd+Shift+K` | — |
+| `Local` | Đảo ngôn ngữ (Dịch) | `Ctrl/Cmd+Shift+S` | — |
+| `Local` | Kiểm tra cập nhật | `Ctrl/Cmd+U` | — |
+| `Local` | Kiểm tra lại quyền | `Ctrl/Cmd+R` | — |
 
 ## 6. Absolute Prohibitions
 

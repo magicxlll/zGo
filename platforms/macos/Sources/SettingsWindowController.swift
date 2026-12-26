@@ -18,6 +18,7 @@ private final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
 
 private final class ManagedWebWindow {
     var window: NSWindow?
+    var effectView: NSVisualEffectView?
     var webView: WKWebView?
     var isPageLoaded: Bool = false
 
@@ -32,9 +33,11 @@ private final class ManagedWebWindow {
             wv.configuration.userContentController.removeScriptMessageHandler(forName: "zgo")
             wv.removeFromSuperview()
         }
+        effectView?.removeFromSuperview()
         window?.delegate = nil
         window?.contentView = nil
         webView = nil
+        effectView = nil
         window = nil
         isPageLoaded = false
     }
@@ -64,6 +67,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
             let wrapped = "{\"type\":\"search_status\",\"data\":\(statusJSON)}"
             self.pushJSON(wrapped, to: self.searchSlot)
         }
+        self.bridge.onOpenCompact = { [weak self] in
+            self?.showCompact()
+        }
         self.bridge.onOpenTranslate = { [weak self] in
             self?.showTranslate()
         }
@@ -85,10 +91,10 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
             return
         }
 
-        let size = NSSize(width: 380, height: 500)
+        let size = NSSize(width: 380, height: 444)
         openWindow(
             slot: compactSlot,
-            title: "zGo — Thiết lập nhanh",
+            title: "zGo",
             resourceName: "compact",
             size: size,
             minSize: size,
@@ -242,7 +248,35 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
         translateSlot.window?.appearance = appearance
         searchSlot.window?.appearance = appearance
         permissionsSlot.window?.appearance = appearance
+        applySurfaceStyle(bridge.config.ui_style, theme: theme)
         bridge.applyOverlayTheme(theme)
+    }
+
+    private func applySurfaceStyle(_ style: String, theme: String) {
+        let isLiquid = (style == "liquid")
+        let allSlots = [compactSlot, advancedSlot, translateSlot, searchSlot, permissionsSlot]
+        for slot in allSlots {
+            guard let win = slot.window, let wv = slot.webView, let fx = slot.effectView else { continue }
+            if isLiquid {
+                win.isOpaque = false
+                win.backgroundColor = .clear
+                fx.blendingMode = .behindWindow
+                fx.material = .hudWindow
+                fx.state = .active
+                wv.setValue(false, forKey: "drawsBackground")
+            } else {
+                win.isOpaque = true
+                win.backgroundColor = .windowBackgroundColor
+                fx.state = .inactive
+                wv.setValue(true, forKey: "drawsBackground")
+            }
+            if slot.isPageLoaded {
+                let js = isLiquid
+                    ? "document.documentElement.classList.add('is-native-liquid'); document.documentElement.dataset.style='liquid';"
+                    : "document.documentElement.classList.remove('is-native-liquid'); document.documentElement.dataset.style='paper';"
+                wv.evaluateJavaScript(js, completionHandler: nil)
+            }
+        }
     }
 
     // MARK: - Window construction
@@ -264,7 +298,13 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
         wkConfig.suppressesIncrementalRendering = false
 
         let frame = NSRect(origin: .zero, size: size)
-        let wv = WKWebView(frame: frame, configuration: wkConfig)
+        let fx = NSVisualEffectView(frame: frame)
+        fx.autoresizingMask = [.width, .height]
+        fx.blendingMode = .behindWindow
+        fx.material = .hudWindow
+        fx.state = .inactive
+
+        let wv = WKWebView(frame: fx.bounds, configuration: wkConfig)
         wv.autoresizingMask = [.width, .height]
         wv.navigationDelegate = self
         if #available(macOS 13.3, *) {
@@ -272,6 +312,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
             wv.isInspectable = true
             #endif
         }
+        fx.addSubview(wv)
 
         var styleMask: NSWindow.StyleMask = [.titled, .closable]
         if resizable {
@@ -294,10 +335,11 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
         }
         win.isReleasedWhenClosed = false
         win.delegate = self
-        win.contentView = wv
+        win.contentView = fx
         win.center()
 
         slot.window = win
+        slot.effectView = fx
         slot.webView = wv
         slot.isPageLoaded = false
 
@@ -382,6 +424,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard let loadedSlot = slot(for: webView) else { return }
         loadedSlot.isPageLoaded = true
+        applySurfaceStyle(bridge.config.ui_style, theme: bridge.config.theme)
         pushSnapshot(to: loadedSlot)
         if loadedSlot === searchSlot {
             pushJSON("{\"type\":\"search_status\",\"data\":\(bridge.currentSearchStatusJSON())}", to: searchSlot)
@@ -542,8 +585,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
         case "update_config":
             if let patch = payload["patch"] as? [String: Any] {
                 let prevTheme = bridge.config.theme
+                let prevStyle = bridge.config.ui_style
                 _ = bridge.applyUiPatch(patch)
-                if bridge.config.theme != prevTheme {
+                if bridge.config.theme != prevTheme || bridge.config.ui_style != prevStyle {
                     applyThemeAppearance(bridge.config.theme)
                 }
             }

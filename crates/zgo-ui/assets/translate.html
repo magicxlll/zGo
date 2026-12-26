@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="vi" data-theme="system">
+<html lang="vi" data-theme="system" data-style="paper">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -104,6 +104,67 @@
 
     button, select, textarea { font-family: var(--font-ui); color: inherit; }
     :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+    /* Liquid Glass Material Layer (macOS 27 aesthetic, light & dark adaptive) */
+    :root[data-style="liquid"] {
+      --glass-surface: rgba(255, 255, 255, 0.58);
+      --glass-subtle: rgba(255, 255, 255, 0.36);
+      --glass-border: rgba(255, 255, 255, 0.68);
+      --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 4px 16px rgba(15, 32, 27, 0.06);
+      --glass-blur: blur(22px) saturate(185%);
+    }
+    :root[data-style="liquid"][data-theme="dark"] {
+      --glass-surface: rgba(22, 28, 26, 0.54);
+      --glass-subtle: rgba(255, 255, 255, 0.07);
+      --glass-border: rgba(255, 255, 255, 0.14);
+      --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 6px 20px rgba(0, 0, 0, 0.28);
+      --glass-blur: blur(22px) saturate(185%);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root[data-style="liquid"]:not([data-theme="light"]) {
+        --glass-surface: rgba(22, 28, 26, 0.54);
+        --glass-subtle: rgba(255, 255, 255, 0.07);
+        --glass-border: rgba(255, 255, 255, 0.14);
+        --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 6px 20px rgba(0, 0, 0, 0.28);
+        --glass-blur: blur(22px) saturate(185%);
+      }
+    }
+    :root[data-style="liquid"] body,
+    :root[data-style="liquid"] .app-shell {
+      background:
+        radial-gradient(120% 80% at 8% 0%, rgba(69, 181, 155, 0.14), transparent 54%),
+        radial-gradient(100% 70% at 96% 100%, rgba(27, 107, 90, 0.12), transparent 54%),
+        var(--bg-canvas);
+    }
+    :root.is-native-liquid[data-style="liquid"],
+    :root.is-native-liquid[data-style="liquid"] body,
+    :root.is-native-liquid[data-style="liquid"] .app-shell {
+      background: transparent;
+    }
+    :root[data-style="liquid"] .topbar,
+    :root[data-style="liquid"] .lang-rail,
+    :root[data-style="liquid"] .pane,
+    :root[data-style="liquid"] .btn,
+    :root[data-style="liquid"] .clip-pill,
+    :root[data-style="liquid"] .swap-btn {
+      background-color: var(--glass-surface);
+      border-color: var(--glass-border);
+      -webkit-backdrop-filter: var(--glass-blur);
+      backdrop-filter: var(--glass-blur);
+    }
+    @media (prefers-reduced-transparency: reduce) {
+      :root[data-style="liquid"] {
+        --glass-surface: var(--bg-surface);
+        --glass-subtle: var(--bg-subtle);
+        --glass-border: var(--border-hairline);
+        --glass-shadow: none;
+        --glass-blur: none;
+      }
+      :root[data-style="liquid"] body,
+      :root[data-style="liquid"] .app-shell {
+        background: var(--bg-canvas);
+      }
+    }
 
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after {
@@ -646,37 +707,36 @@
         <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
           <rect x="2" y="2" width="60" height="60" rx="14" fill="#1B6B5A"/>
           <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="13.25" fill="none" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="1.5"/>
-          <path d="M35.5 14.5 L42.5 11 L36.8 19.6 L33.2 19.6 Z" fill="#F7F6F3"/>
-          <path d="M19 25 H45 V29.6 L26.9 46.8 H45.5 V52 H18.5 V47.4 L36.6 30.2 H19 Z" fill="#F7F6F3"/>
+          <path d="M42.4 17.6 L32 10.6 L16.8 20.8 L11.8 34.8 L32 49.4 L52.2 34.8 L46.6 22.2 L32 32.4 L32 16.8 L20.2 24.8 L28.4 30.2" transform="translate(32 32) scale(0.84) translate(-32 -31)" fill="none" stroke="#F7F6F3" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
         <h1 class="brand-title">zGo Dịch</h1>
         <span class="brand-tag" id="tr-hotkey-badge">Ctrl+Shift+Q</span>
       </div>
       <div class="top-actions">
-        <button type="button" class="clip-pill" id="btn-auto-clip" aria-pressed="false" title="Tự dịch Clipboard">
+        <button type="button" class="clip-pill" id="btn-auto-clip" aria-pressed="false" title="Tự dịch Clipboard [Global]">
           <span class="dot" aria-hidden="true"></span>
           <span>Clipboard</span>
         </button>
-        <button type="button" class="btn" id="btn-ocr" title="OCR vùng màn hình">
+        <button type="button" class="btn" id="btn-ocr" title="OCR vùng màn hình · Ctrl+Shift+O [Global]">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/>
             <rect x="8" y="8" width="8" height="8" rx="1"/>
           </svg>
           <span>OCR</span>
         </button>
-        <button type="button" class="btn btn-icon" id="btn-open-search" title="Tìm tệp" aria-label="Tìm tệp">
+        <button type="button" class="btn btn-icon" id="btn-open-search" title="Tìm tệp · Alt+Shift+Space [Global]" aria-label="Tìm tệp">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="11" cy="11" r="6"/>
             <path d="M20 20l-4.2-4.2"/>
           </svg>
         </button>
-        <button type="button" class="btn btn-icon" id="btn-open-settings" title="Cài đặt" aria-label="Cài đặt">
+        <button type="button" class="btn btn-icon" id="btn-open-settings" title="Cài đặt sâu · Ctrl+, [Local]" aria-label="Cài đặt">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="12" cy="12" r="3"/>
             <path d="M12 2v3M12 19v3M4.93 4.93l2.12 2.12M16.95 16.95l2.12 2.12M2 12h3M19 12h3M4.93 19.07l2.12-2.12M16.95 7.05l2.12-2.12"/>
           </svg>
         </button>
-        <button type="button" class="btn btn-icon" id="btn-theme" title="Đổi giao diện" aria-label="Đổi giao diện">
+        <button type="button" class="btn btn-icon" id="btn-theme" title="Đổi Sáng / Tối · Ctrl+Shift+L [Local]" aria-label="Đổi giao diện">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>
           </svg>
@@ -805,6 +865,7 @@
 
       let state = {
         theme: "system",
+        ui_style: "paper",
         grammar_engine: "basic",
         translate: {
           source_lang: "auto",
@@ -847,6 +908,16 @@
         }
       }
 
+      function applyStyle(style) {
+        document.documentElement.dataset.style = style === "liquid" ? "liquid" : "paper";
+      }
+
+      function isEffectiveDark() {
+        if (state.theme === "dark") return true;
+        if (state.theme === "light") return false;
+        return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+      }
+
       function initSelects() {
         const src = $("sel-src"), tgt = $("sel-tgt");
         if (src.options.length > 0) return;
@@ -870,6 +941,7 @@
       function render() {
         initSelects();
         applyTheme(state.theme || "system");
+        applyStyle(state.ui_style || "paper");
         const tr = state.translate || {};
         const src = tr.source_lang || "auto";
         const tgt = tr.target_lang || "vi";
@@ -1135,6 +1207,30 @@
         state.grammar_engine = "harper";
         render();
         post({ cmd: "update_config", patch: { grammar_engine: "harper" } });
+      });
+
+      document.addEventListener("keydown", (e) => {
+        const mod = e.ctrlKey || e.metaKey;
+        if (!mod) return;
+        const k = e.key.toLowerCase();
+        if (k === ",") { e.preventDefault(); post({ cmd: "open_advanced" }); }
+        else if (e.shiftKey && k === "l") {
+          e.preventDefault();
+          state.theme = isEffectiveDark() ? "light" : "dark";
+          applyTheme(state.theme);
+          post({ cmd: "update_config", patch: { theme: state.theme } });
+        } else if (e.shiftKey && k === "g") {
+          e.preventDefault();
+          state.ui_style = state.ui_style === "liquid" ? "paper" : "liquid";
+          applyStyle(state.ui_style);
+          post({ cmd: "update_config", patch: { ui_style: state.ui_style } });
+        } else if (e.shiftKey && k === "k") {
+          e.preventDefault();
+          $("btn-grammar").click();
+        } else if (e.shiftKey && k === "s") {
+          e.preventDefault();
+          $("btn-swap").click();
+        }
       });
 
       render();
