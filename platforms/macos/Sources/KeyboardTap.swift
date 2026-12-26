@@ -25,6 +25,7 @@ private let kKeyCodeTab: CGKeyCode = 0x30
 private let kKeyCodeEscape: CGKeyCode = 0x35
 private let kKeyCodeRightArrow: CGKeyCode = 0x7C
 private let kKeyCodeR: CGKeyCode = 0x0F
+private let kKeyCodeA: CGKeyCode = 0x00
 private let kKeyCodeZ: CGKeyCode = 0x06
 private let kKeyCodeC: CGKeyCode = 0x08
 private let kKeyCodeM: CGKeyCode = 0x2E
@@ -115,6 +116,7 @@ final class KeyboardTap {
         var searchHotkey = "alt_shift_space"
         var rescueHotkey = "ctrl_shift_r"
         var convertHotkey = "ctrl_shift_f6"
+        var smartCaseHotkey = "shift_a"
         var translateHotkeys = TranslateHotkeys()
         var accelBackspace = true
         var terminalPaceMs = 0
@@ -134,6 +136,7 @@ final class KeyboardTap {
         case toggleVietnamese
         case openCompact
         case convertClipboard
+        case cycleSmartCase
         case translateSelection
         case translateScreenRegion
         case openTranslate
@@ -171,6 +174,9 @@ final class KeyboardTap {
     private var pendingToggleChord = false
     private var lastFlags: CGEventFlags = []
     private var missedKey = false
+    private var leftDownPoint: CGPoint?
+    private var maybeHasSelection = false
+    private var lastCaseCycleAt: TimeInterval = 0
 
     init(configJSON: String, ghost: GhostOverlayController) {
         guard let handle = zgo_session_new(configJSON) ?? zgo_session_new(nil) else {
@@ -267,6 +273,7 @@ final class KeyboardTap {
             (1 << CGEventType.keyDown.rawValue) |
             (1 << CGEventType.flagsChanged.rawValue) |
             (1 << CGEventType.leftMouseDown.rawValue) |
+            (1 << CGEventType.leftMouseUp.rawValue) |
             (1 << CGEventType.rightMouseDown.rawValue) |
             (1 << CGEventType.otherMouseDown.rawValue)
         let callback: CGEventTapCallBack = { proxy, type, event, userInfo in
@@ -362,8 +369,29 @@ final class KeyboardTap {
             return pass
         }
 
-        if type == .leftMouseDown || type == .rightMouseDown || type == .otherMouseDown {
+        if type == .leftMouseDown {
             pendingToggleChord = false
+            leftDownPoint = event.location
+            maybeHasSelection = event.getIntegerValueField(.mouseEventClickState) >= 2
+            lastCaseCycleAt = 0
+            endWord()
+            return pass
+        }
+        if type == .leftMouseUp {
+            if let down = leftDownPoint {
+                let loc = event.location
+                if hypot(loc.x - down.x, loc.y - down.y) >= 5.0 {
+                    maybeHasSelection = true
+                }
+            }
+            leftDownPoint = nil
+            return pass
+        }
+        if type == .rightMouseDown || type == .otherMouseDown {
+            pendingToggleChord = false
+            leftDownPoint = nil
+            maybeHasSelection = false
+            lastCaseCycleAt = 0
             endWord()
             return pass
         }
@@ -412,7 +440,32 @@ final class KeyboardTap {
         if config.excluded || IsSecureEventInputEnabled() {
             ghost.dismiss()
             missedKey = true
+            maybeHasSelection = false
+            lastCaseCycleAt = 0
             return pass
+        }
+
+        // Smart Case cycling hotkey on active text selection.
+        if config.profile != ZGO_PROFILE_CODE_TERMINAL.rawValue,
+           matchesSmartCaseHotkey(config.smartCaseHotkey, keyCode: keyCode, mods: mods)
+        {
+            if config.smartCaseHotkey != "shift_a" || hasActiveSelectionForSmartCase() {
+                lastCaseCycleAt = Date().timeIntervalSinceReferenceDate
+                maybeHasSelection = true
+                ghost.dismiss()
+                send(.cycleSmartCase)
+                return nil
+            }
+        }
+
+        // Track keyboard selection gestures (Cmd+A, Shift+Arrow/Home/End/PageUp/PageDown).
+        if keyCode == kKeyCodeA, mods == .maskCommand {
+            maybeHasSelection = true
+        } else if mods.contains(.maskShift), kNavigationKeyCodes.contains(keyCode) {
+            maybeHasSelection = true
+        } else {
+            maybeHasSelection = false
+            lastCaseCycleAt = 0
         }
 
         // Option+Right accepts the next word of a visible suggestion.
@@ -642,6 +695,53 @@ final class KeyboardTap {
         default:
             return false
         }
+    }
+
+    private func matchesSmartCaseHotkey(_ hotkey: String, keyCode: CGKeyCode, mods: CGEventFlags) -> Bool {
+        guard keyCode == kKeyCodeA else { return false }
+        switch hotkey {
+        case "shift_a":
+            return mods == .maskShift
+        case "ctrl_shift_a":
+            return mods == [.maskControl, .maskShift] || mods == [.maskCommand, .maskShift]
+        case "alt_shift_a":
+            return mods == [.maskAlternate, .maskShift]
+        default:
+            return false
+        }
+    }
+
+    private func hasActiveSelectionForSmartCase() -> Bool {
+        if Date().timeIntervalSinceReferenceDate - lastCaseCycleAt < 5.0 {
+            return true
+        }
+        let systemWide = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(systemWide, 0.035)
+        var focusedRef: CFTypeRef?
+        if AXUIElementCopyAttributeValue(systemWide, kAXFocusedUIElementAttribute as CFString, &focusedRef) == .success,
+           let focused = focusedRef,
+           CFGetTypeID(focused) == AXUIElementGetTypeID()
+        {
+            let el = focused as! AXUIElement
+            AXUIElementSetMessagingTimeout(el, 0.035)
+            var rangeRef: CFTypeRef?
+            if AXUIElementCopyAttributeValue(el, kAXSelectedTextRangeAttribute as CFString, &rangeRef) == .success,
+               let rangeVal = rangeRef,
+               CFGetTypeID(rangeVal) == AXValueGetTypeID()
+            {
+                var range = CFRange(location: 0, length: 0)
+                if AXValueGetValue(rangeVal as! AXValue, .cfRange, &range) {
+                    return range.length > 0
+                }
+            }
+            var textRef: CFTypeRef?
+            if AXUIElementCopyAttributeValue(el, kAXSelectedTextAttribute as CFString, &textRef) == .success,
+               let selected = textRef as? String
+            {
+                return !selected.isEmpty
+            }
+        }
+        return maybeHasSelection
     }
 
     /// Cmd+Shift+D and Cmd+Shift+O always work; the other presets follow the settings page.

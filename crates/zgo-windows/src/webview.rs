@@ -345,6 +345,63 @@ fn normalize_ui_patch(patch: &serde_json::Value) -> serde_json::Value {
     serde_json::Value::Object(out)
 }
 
+fn window_center(hwnd: HWND) -> Option<(i32, i32)> {
+    let mut rc = RECT::default();
+    if unsafe { GetWindowRect(hwnd, &mut rc) }.is_err() {
+        return None;
+    }
+    Some(((rc.left + rc.right) / 2, (rc.top + rc.bottom) / 2))
+}
+
+/// Resizes and repositions the window in one atomic `SetWindowPos` call, keeping its center
+/// aligned on `anchor_center` (clamped inside the monitor work area) to eliminate double-jumps.
+fn reposition_and_resize_centered(
+    window: &Window,
+    hwnd: HWND,
+    logical_w: f64,
+    logical_h: f64,
+    anchor_center: Option<(i32, i32)>,
+) {
+    let scale = window.scale_factor();
+    let target_cw = (logical_w * scale).round() as i32;
+    let target_ch = (logical_h * scale).round() as i32;
+
+    let mut wr = RECT::default();
+    let mut cr = RECT::default();
+    let (frame_w, frame_h) = if unsafe { GetWindowRect(hwnd, &mut wr) }.is_ok()
+        && unsafe { GetClientRect(hwnd, &mut cr) }.is_ok()
+    {
+        (
+            ((wr.right - wr.left) - (cr.right - cr.left)).max(0),
+            ((wr.bottom - wr.top) - (cr.bottom - cr.top)).max(0),
+        )
+    } else {
+        (0, 0)
+    };
+    let width = target_cw + frame_w;
+    let height = target_ch + frame_h;
+
+    let ref_pt = anchor_center
+        .map(|(x, y)| POINT { x, y })
+        .unwrap_or(POINT { x: 0, y: 0 });
+    let hmon = unsafe { MonitorFromPoint(ref_pt, MONITOR_DEFAULTTOPRIMARY) };
+    let mut mi = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    if !unsafe { GetMonitorInfoW(hmon, &mut mi) }.as_bool() {
+        window.set_inner_size(LogicalSize::new(logical_w, logical_h));
+        return;
+    }
+    let wa = mi.rcWork;
+    let (cx, cy) = anchor_center.unwrap_or(((wa.left + wa.right) / 2, (wa.top + wa.bottom) / 2));
+    let x = (cx - width / 2).clamp(wa.left, (wa.right - width).max(wa.left));
+    let y = (cy - height / 2).clamp(wa.top, (wa.bottom - height).max(wa.top));
+    unsafe {
+        let _ = SetWindowPos(hwnd, None, x, y, width, height, SWP_NOZORDER);
+    }
+}
+
 fn apply_window_mode(
     shared: &Arc<SharedApp>,
     window: &Window,
@@ -352,34 +409,35 @@ fn apply_window_mode(
     hwnd: HWND,
     mode: WindowMode,
 ) {
+    let anchor = window_center(hwnd);
     shared.window_mode.store(mode as u8, Ordering::Release);
     match mode {
         WindowMode::Compact => {
             window.set_title("zGo");
             window.set_resizable(false);
             window.set_min_inner_size(Some(LogicalSize::new(380.0, 444.0)));
-            window.set_inner_size(LogicalSize::new(380.0, 444.0));
+            reposition_and_resize_centered(window, hwnd, 380.0, 444.0, anchor);
             let _ = webview.load_html(zgo_ui::COMPACT_HTML);
         }
         WindowMode::Advanced => {
             window.set_title("zGo — Thiết lập chuyên sâu");
             window.set_resizable(true);
             window.set_min_inner_size(Some(LogicalSize::new(520.0, 480.0)));
-            window.set_inner_size(LogicalSize::new(860.0, 600.0));
+            reposition_and_resize_centered(window, hwnd, 860.0, 600.0, anchor);
             let _ = webview.load_html(zgo_ui::SETTINGS_HTML);
         }
         WindowMode::Translate => {
             window.set_title("zGo — Dịch văn bản");
             window.set_resizable(true);
             window.set_min_inner_size(Some(LogicalSize::new(560.0, 400.0)));
-            window.set_inner_size(LogicalSize::new(820.0, 520.0));
+            reposition_and_resize_centered(window, hwnd, 820.0, 520.0, anchor);
             let _ = webview.load_html(zgo_ui::TRANSLATE_HTML);
         }
         WindowMode::Search => {
             window.set_title("zGo — Tìm kiếm tức thì");
             window.set_resizable(true);
             window.set_min_inner_size(Some(LogicalSize::new(580.0, 400.0)));
-            window.set_inner_size(LogicalSize::new(780.0, 540.0));
+            reposition_and_resize_centered(window, hwnd, 780.0, 540.0, anchor);
             let _ = webview.load_html(zgo_ui::SEARCH_HTML);
         }
     }
@@ -389,6 +447,7 @@ fn apply_window_mode(
         .map(|s| s.config.theme)
         .unwrap_or(ThemeMode::System);
     apply_dwm_titlebar_theme(hwnd, theme);
+    sync_webview_bounds(hwnd);
     window.set_focus();
 }
 
@@ -432,6 +491,9 @@ fn handle_ipc_command(
                 .unwrap_or("unknown");
             let truncated: String = raw_err.chars().take(400).collect();
             diag::log(&format!("ui js error: {truncated}"));
+        }
+        "open_compact" => {
+            return IpcOutcome::SwitchMode(WindowMode::Compact);
         }
         "open_advanced" => {
             return IpcOutcome::SwitchMode(WindowMode::Advanced);
@@ -1347,8 +1409,6 @@ pub fn run_main_loop(
                                 h.reload_attempted = false;
                                 apply_window_mode(&shared_loop, &h.window, &h.webview, h.hwnd, mode);
                                 h.mode = mode;
-                                center_on_primary_monitor(h.hwnd);
-                                sync_webview_bounds(h.hwnd);
                                 push_json(&h.webview, &shared_loop.build_snapshot_json());
                             }
                             IpcOutcome::CloseWindow => {

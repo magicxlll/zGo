@@ -133,6 +133,9 @@ pub const RESCUE_HOTKEY_PRESETS: &[&str] = &["ctrl_shift_r", "ctrl_alt_z", "shif
 /// Supported global hotkey presets for converting clipboard encoding.
 pub const CONVERT_HOTKEY_PRESETS: &[&str] = &["ctrl_shift_f6", "ctrl_alt_c", "none"];
 
+/// Supported global hotkey presets for cycling smart letter case of the active selection.
+pub const SMART_CASE_HOTKEY_PRESETS: &[&str] = &["shift_a", "ctrl_shift_a", "alt_shift_a", "none"];
+
 /// UI surface material style.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
@@ -332,6 +335,10 @@ fn default_convert_hotkey() -> String {
     "ctrl_shift_f6".to_string()
 }
 
+fn default_smart_case_hotkey() -> String {
+    "shift_a".to_string()
+}
+
 /// Persistent application configuration for zGo v2.
 ///
 /// Every field carries a serde default so older or partial JSON files load safely.
@@ -369,6 +376,8 @@ pub struct AppConfig {
     pub rescue_hotkey: String,
     #[serde(default = "default_convert_hotkey")]
     pub convert_hotkey: String,
+    #[serde(default = "default_smart_case_hotkey")]
+    pub smart_case_hotkey: String,
     pub macros: Vec<MacroEntry>,
     #[serde(default = "default_excluded_apps")]
     pub excluded_apps: Vec<String>,
@@ -446,6 +455,7 @@ impl Default for AppConfig {
             compact_hotkey: default_compact_hotkey(),
             rescue_hotkey: default_rescue_hotkey(),
             convert_hotkey: default_convert_hotkey(),
+            smart_case_hotkey: default_smart_case_hotkey(),
             macros: Vec::new(),
             excluded_apps: default_excluded_apps(),
             browser_apps: default_browser_apps(),
@@ -515,6 +525,12 @@ impl AppConfig {
             self.convert_hotkey = cv_lower;
         } else {
             self.convert_hotkey = default_convert_hotkey();
+        }
+        let sc_lower = self.smart_case_hotkey.trim().to_ascii_lowercase();
+        if SMART_CASE_HOTKEY_PRESETS.contains(&sc_lower.as_str()) {
+            self.smart_case_hotkey = sc_lower;
+        } else {
+            self.smart_case_hotkey = default_smart_case_hotkey();
         }
         let mut cleaned = BTreeMap::new();
         for (k, v) in &self.vn_word_overrides {

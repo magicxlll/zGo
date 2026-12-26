@@ -17,13 +17,17 @@ pub use config::{
     AppConfig, AppProfile, COMPACT_HOTKEY_PRESETS, CONVERT_HOTKEY_PRESETS, CaseMode,
     DEFAULT_BROWSER_APPS, DEFAULT_CAD_APPS, DEFAULT_CODE_TERMINAL_APPS, DEFAULT_EXCLUDED_APPS,
     DEFAULT_OTA_REPO, DEFAULT_SHIFT_LEFT_APPS, GrammarEngineMode, InputMethod, MacroEntry,
-    RESCUE_HOTKEY_PRESETS, SEARCH_HOTKEY_PRESETS, ThemeMode, ToggleHotkey, UiStyle,
+    RESCUE_HOTKEY_PRESETS, SEARCH_HOTKEY_PRESETS, SMART_CASE_HOTKEY_PRESETS, ThemeMode,
+    ToggleHotkey, UiStyle,
 };
 pub use context::{
     DEFAULT_BANKING_HOSTS, FieldHints, FieldKind, InputPolicy, classify_field, is_banking_location,
     is_pure_terminal,
 };
-pub use convert::{charset_names, convert_clipboard_text};
+pub use convert::{
+    SmartCaseMode, charset_names, convert_clipboard_text, convert_smart_case, cycle_smart_case,
+    next_smart_case_mode,
+};
 pub use english_check::{
     GrammarCategory, GrammarIssue, GrammarReport, autocorrect_english_word, check_english_text,
     check_english_text_with_mode,

@@ -83,16 +83,18 @@ Every colour declaration in UI markup and stylesheets MUST reference a CSS custo
 
 ### 1.5 Liquid Glass Material Layer (`data-style="liquid"`)
 
-Additive material layer across all 5 HTML bundles (`compact`, `index`, `translate`, `search`, `permissions`), paired with Light & Dark modes:
+Additive optical glass layer across all 5 HTML bundles (`compact`, `index`, `translate`, `search`, `permissions`), paired with Light & Dark modes:
 
 | Token | Light (`data-style="liquid"`) | Dark (`data-style="liquid"`) |
 | :--- | :--- | :--- |
-| `--glass-surface` | `rgba(255, 255, 255, 0.56–0.58)` | `rgba(22, 28, 26, 0.54)` |
-| `--glass-subtle` | `rgba(255, 255, 255, 0.36)` | `rgba(255, 255, 255, 0.07)` |
-| `--glass-border` | `rgba(255, 255, 255, 0.68)` | `rgba(255, 255, 255, 0.14)` |
-| `--glass-blur` | `blur(22px) saturate(185%)` | `blur(22px) saturate(185%)` |
+| `--glass-veil` | `rgba(244, 248, 246, 0.56)` | `rgba(14, 20, 18, 0.58)` |
+| `--glass-surface` | `rgba(255, 255, 255, 0.46)` | `rgba(26, 36, 33, 0.46)` |
+| `--glass-subtle` | `rgba(255, 255, 255, 0.28)` | `rgba(255, 255, 255, 0.06)` |
+| `--glass-border` | `rgba(255, 255, 255, 0.72)` | `rgba(255, 255, 255, 0.19)` |
+| `--glass-blur` | `blur(28px) saturate(210%) brightness(1.04)` | `blur(28px) saturate(210%) brightness(1.06)` |
 
-- **Native macOS vibrancy**: `SettingsWindowController` wraps `WKWebView` inside `NSVisualEffectView` (`blendingMode = .behindWindow`, `material = .hudWindow`) and toggles `html.is-native-liquid` so desktop translucency bleeds through cleanly when `ui_style === "liquid"`.
+- **Optical depth**: tinted refractive veil (`--glass-veil`) + jade caustic gradients, multi-layered specular rim + inner top bevel, curved sheen (`::before`), organic radii (`14px` cards / `10px` buttons / `999px` pills), and pointer-tracked `--lx`/`--ly` gleam (disabled under `prefers-reduced-motion: reduce`).
+- **Native macOS vibrancy**: `SettingsWindowController` wraps `WKWebView` inside `NSVisualEffectView` (`blendingMode = .behindWindow`, `material = .popover`, `titlebarAppearsTransparent = true`) and toggles `html.is-native-liquid` so desktop translucency softly refracts through `--glass-veil`.
 - **Accessibility fallback**: `@media (prefers-reduced-transparency: reduce)` collapses all glass tokens back to solid Warm Paper / Matte Ink surfaces with zero blur.
 
 ---
@@ -172,6 +174,7 @@ Base unit: **4px** (`--space-1`..`--space-8`).
   3. Standalone browser preview: local mock fallback (no fake host diagnostics)
 - **Commands (`UiCommand` tagged enum)**:
   - `ready`
+  - `open_compact`
   - `open_advanced`
   - `update_config { patch }`
   - `preview_typing { raw }`
@@ -210,12 +213,14 @@ Base unit: **4px** (`--space-1`..`--space-8`).
 | `Global` | Mở menu nhanh | `Ctrl+Shift+Z` | `compact_hotkey` |
 | `Global` | Cứu chữ | `Ctrl+Shift+R` | `rescue_hotkey` |
 | `Global` | Đổi mã Clipboard | `Ctrl+Shift+F6` | `convert_hotkey` |
+| `Global` | Đổi chữ Hoa / Thường thông minh | `Shift+A` (khi bôi đen) | `smart_case_hotkey` |
 | `Global` | Tìm kiếm tệp | `Alt+Shift+Space` | `search_hotkey` |
 | `Global` | Dịch vùng chọn | `Ctrl+Shift+D` | `translate.hotkey_selection` |
 | `Global` | OCR màn hình | `Ctrl+Shift+O` | `translate.hotkey_ocr` |
 | `Global` | Bảng dịch 2 khung | `Ctrl+Shift+Q` | `translate.hotkey_quick_panel` |
 | `Local` | Chuyển tab Cài đặt | `Ctrl/Cmd+1..6` | — |
 | `Local` | Mở Cài đặt sâu (từ cửa sổ phụ) | `Ctrl/Cmd+,` | — |
+| `Local` | Về menu nhanh (từ Cài đặt sâu) | `Ctrl/Cmd+Shift+M` | — |
 | `Local` | Đổi Sáng / Tối | `Ctrl/Cmd+Shift+L` | — |
 | `Local` | Đổi Giấy mờ / Liquid | `Ctrl/Cmd+Shift+G` | — |
 | `Local` | Chính tả & Ngữ pháp | `Ctrl/Cmd+Shift+K` | — |

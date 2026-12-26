@@ -12,8 +12,8 @@ use std::ptr;
 
 use zgo_core::{
     AppConfig, AppProfile, CaseMode, GhostSuggestion, GrammarEngineMode, HabitStore, SessionAction,
-    SessionKey, TypingSession, charset_names, check_english_text_with_mode, convert_clipboard_text,
-    parse_github_release, verify_file_sha256sums,
+    SessionKey, SmartCaseMode, TypingSession, charset_names, check_english_text_with_mode,
+    convert_clipboard_text, cycle_smart_case, parse_github_release, verify_file_sha256sums,
 };
 use zgo_search::{SearchConfig, SearchEngine, SearchRequest};
 use zgo_translate::{
@@ -810,6 +810,43 @@ pub extern "C" fn zgo_charsets_json() -> *mut c_char {
         serde_json::to_string(&charset_names())
             .map(into_c_string)
             .unwrap_or(ptr::null_mut())
+    }))
+    .unwrap_or(ptr::null_mut())
+}
+
+/// Cycles smart letter case (`upper -> lower -> title -> upper`) while preserving technical
+/// acronyms, consonant-only abbreviations, and alphanumeric codes in uppercase.
+/// Returns JSON `{"text":"...","mode":"upper"|"lower"|"title"}`.
+///
+/// Free the returned string with [`zgo_string_free`].
+///
+/// # Safety
+/// Non-null pointers must reference valid NUL-terminated C strings.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zgo_cycle_smart_case(
+    text: *const c_char,
+    prev_mode: *const c_char,
+) -> *mut c_char {
+    catch_unwind(AssertUnwindSafe(|| {
+        if text.is_null() {
+            return ptr::null_mut();
+        }
+        // SAFETY: Checked non-null above; caller guarantees valid NUL-terminated C string.
+        let Ok(Some(text_str)) = (unsafe { cstr_to_opt_str(text) }) else {
+            return ptr::null_mut();
+        };
+        // SAFETY: Caller guarantees `prev_mode` is null or a valid NUL-terminated C string.
+        let Ok(prev_opt) = (unsafe { cstr_to_opt_str(prev_mode) }) else {
+            return ptr::null_mut();
+        };
+        let prev = prev_opt.and_then(SmartCaseMode::from_slug);
+        let (converted, applied) = cycle_smart_case(text_str, prev);
+        serde_json::to_string(&serde_json::json!({
+            "text": converted,
+            "mode": applied.as_str(),
+        }))
+        .map(into_c_string)
+        .unwrap_or(ptr::null_mut())
     }))
     .unwrap_or(ptr::null_mut())
 }
@@ -1712,6 +1749,36 @@ mod tests {
                 )
                 .is_null()
             );
+
+            assert!(zgo_cycle_smart_case(ptr::null(), ptr::null()).is_null());
+            let sample = CString::new("bản vẽ pdf sus304 hđmb").unwrap();
+            let r1: serde_json::Value = serde_json::from_str(&take_c_string(zgo_cycle_smart_case(
+                sample.as_ptr(),
+                ptr::null(),
+            )))
+            .unwrap();
+            assert_eq!(r1["mode"], "upper");
+            assert_eq!(r1["text"], "BẢN VẼ PDF SUS304 HĐMB");
+
+            let upper_slug = CString::new("upper").unwrap();
+            let t1 = CString::new(r1["text"].as_str().unwrap()).unwrap();
+            let r2: serde_json::Value = serde_json::from_str(&take_c_string(zgo_cycle_smart_case(
+                t1.as_ptr(),
+                upper_slug.as_ptr(),
+            )))
+            .unwrap();
+            assert_eq!(r2["mode"], "lower");
+            assert_eq!(r2["text"], "bản vẽ PDF SUS304 HĐMB");
+
+            let lower_slug = CString::new("lower").unwrap();
+            let t2 = CString::new(r2["text"].as_str().unwrap()).unwrap();
+            let r3: serde_json::Value = serde_json::from_str(&take_c_string(zgo_cycle_smart_case(
+                t2.as_ptr(),
+                lower_slug.as_ptr(),
+            )))
+            .unwrap();
+            assert_eq!(r3["mode"], "title");
+            assert_eq!(r3["text"], "Bản Vẽ PDF SUS304 HĐMB");
         }
     }
 

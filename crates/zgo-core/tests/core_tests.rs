@@ -1587,3 +1587,72 @@ fn rescue_turns_an_english_word_into_vietnamese() {
     type_str(&mut session, "windows ");
     assert_eq!(session.rescue_last_word(), SessionAction::PassThrough);
 }
+
+#[test]
+fn smart_case_preserves_acronyms_codes_and_cycles() {
+    use zgo_core::{SmartCaseMode, convert_smart_case, cycle_smart_case};
+
+    // 1. Lowercase technical phrase -> Upper -> Lower -> Title -> Upper
+    let input = "bản vẽ pdf sus304 hđmb al rc";
+    let (s1, m1) = cycle_smart_case(input, None);
+    assert_eq!(m1, SmartCaseMode::Upper);
+    assert_eq!(s1, "BẢN VẼ PDF SUS304 HĐMB AL RC");
+
+    let (s2, m2) = cycle_smart_case(&s1, Some(m1));
+    assert_eq!(m2, SmartCaseMode::Lower);
+    assert_eq!(s2, "bản vẽ PDF SUS304 HĐMB AL RC");
+
+    let (s3, m3) = cycle_smart_case(&s2, Some(m2));
+    assert_eq!(m3, SmartCaseMode::Title);
+    assert_eq!(s3, "Bản Vẽ PDF SUS304 HĐMB AL RC");
+
+    let (s4, m4) = cycle_smart_case(&s3, Some(m3));
+    assert_eq!(m4, SmartCaseMode::Upper);
+    assert_eq!(s4, "BẢN VẼ PDF SUS304 HĐMB AL RC");
+
+    // 2. All-uppercase Vietnamese sentence starts cycling at Lower while preserving codes
+    let all_up = "HỢP ĐỒNG MUA BÁN THÉP SUS304 VÀ NHÔM AL TẠI TPHCM";
+    let (down, dm) = cycle_smart_case(all_up, None);
+    assert_eq!(dm, SmartCaseMode::Lower);
+    assert_eq!(down, "hợp đồng mua bán thép SUS304 và nhôm AL tại TPHCM");
+
+    // 3. Slash/amp pairs & hyphenated/slashed alphanumeric codes
+    assert_eq!(
+        convert_smart_case(
+            "hồ sơ co/cq và r&d hđmb/2026 sus304-2b",
+            SmartCaseMode::Lower
+        ),
+        "hồ sơ CO/CQ và R&D HĐMB/2026 SUS304-2B"
+    );
+    assert_eq!(
+        convert_smart_case(
+            "hồ sơ co/cq và r&d hđmb/2026 sus304-2b",
+            SmartCaseMode::Title
+        ),
+        "Hồ Sơ CO/CQ Và R&D HĐMB/2026 SUS304-2B"
+    );
+
+    // 4. Deliberate uppercase ambiguous acronyms preserved in mixed-case sentences
+    assert_eq!(
+        convert_smart_case("Đèn LED và RAM cho hệ thống IT", SmartCaseMode::Lower),
+        "đèn LED và RAM cho hệ thống IT"
+    );
+    assert_eq!(
+        convert_smart_case("Đèn LED và RAM cho hệ thống IT", SmartCaseMode::Title),
+        "Đèn LED Và RAM Cho Hệ Thống IT"
+    );
+
+    // 5. Vietnamese diacritics & ordinary words must NOT be forced uppercase
+    assert_eq!(
+        convert_smart_case("CÓ ĐÃ DO IT HELLO SOFTWARE ZALO TIKI", SmartCaseMode::Lower),
+        "có đã do it hello software zalo tiki"
+    );
+    assert_eq!(
+        convert_smart_case("đường ước ộ", SmartCaseMode::Upper),
+        "ĐƯỜNG ƯỚC Ộ"
+    );
+    assert_eq!(
+        convert_smart_case("ĐƯỜNG ƯỚC Ộ", SmartCaseMode::Title),
+        "Đường Ước Ộ"
+    );
+}

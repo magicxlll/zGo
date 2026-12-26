@@ -514,6 +514,23 @@ fn handle_keyboard(n_code: i32, w_param: WPARAM, l_param: LPARAM) -> Option<LRES
         return consume_key(vk);
     }
 
+    // Configurable hotkey: cycle smart case of active selection.
+    let sc_packed = shared.smart_case_hotkey_packed.load(Ordering::Relaxed);
+    let active_prof = u8_to_app_profile(shared.active_profile.load(Ordering::Relaxed));
+    if sc_packed != 0
+        && !shared.active_excluded.load(Ordering::Relaxed)
+        && !shared.is_field_protected.load(Ordering::Relaxed)
+        && active_prof != AppProfile::CodeTerminal
+        && matches_translate_hotkey(sc_packed, ctrl, shift, alt, win, vk)
+    {
+        let is_shift_a = sc_packed == crate::state::encode_hotkey_preset("shift_a");
+        if !is_shift_a || shared.maybe_has_selection.load(Ordering::Relaxed) {
+            shared.maybe_has_selection.store(true, Ordering::Relaxed);
+            shared.post_tray(crate::state::WM_APP_CYCLE_SMART_CASE);
+            return consume_key(vk);
+        }
+    }
+
     // Configurable hotkey: open compact quick menu.
     if matches_translate_hotkey(
         shared.compact_hotkey_packed.load(Ordering::Relaxed),
@@ -614,6 +631,27 @@ fn handle_keyboard(n_code: i32, w_param: WPARAM, l_param: LPARAM) -> Option<LRES
             return consume_key(vk);
         }
     }
+
+    // Track keyboard selection gestures (Ctrl+A, Shift+Arrow/Home/End/PageUp/PageDown) lock-free.
+    let is_select_all = ctrl && !shift && !alt && !win && vk == b'A' as u16;
+    let is_shift_nav = shift
+        && !ctrl
+        && !alt
+        && !win
+        && matches!(
+            vk,
+            x if x == VK_LEFT.0
+                || x == VK_RIGHT.0
+                || x == VK_UP.0
+                || x == VK_DOWN.0
+                || x == VK_HOME.0
+                || x == VK_END.0
+                || x == VK_PRIOR.0
+                || x == VK_NEXT.0
+        );
+    shared
+        .maybe_has_selection
+        .store(is_select_all || is_shift_nav, Ordering::Relaxed);
 
     // Any system shortcut modifier held: hide ghost, reset typing buffer, and pass through.
     if ctrl || alt || win {

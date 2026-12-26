@@ -429,6 +429,15 @@ bool zgo_search_save_cache(const ZgoSearch* search);
 /** Reports a network failure so repeatedly failing providers move to the back. Safe on NULL. */
 void zgo_translator_note_failure(ZgoTranslator* translator, const char* provider_id);
 
+/**
+ * Cycles smart letter case (`upper` -> `lower` -> `title` -> `upper`) while preserving
+ * technical acronyms, consonant-only abbreviations, and alphanumeric codes in uppercase.
+ * `prev_mode` may be NULL, "", "upper", "lower", or "title".
+ * Returns JSON `{"text":"...","mode":"upper"|"lower"|"title"}`, or NULL on error.
+ * Free with `zgo_string_free`.
+ */
+char* zgo_cycle_smart_case(const char* text, const char* prev_mode);
+
 #ifdef __cplusplus
 }
 #endif

@@ -82,6 +82,8 @@ final class RustBridge {
     private(set) var activeProfileRaw: UInt32 = ZGO_PROFILE_NORMAL.rawValue
     private(set) var activeProfileSlug: String = "normal"
     private(set) var lastError: String?
+    private let smartCaseLock = NSLock()
+    private var lastCaseCycle: (original: String, current: String, mode: String, time: Date)?
 
     var onStateChanged: (() -> Void)?
     var onTranslateResult: (([String: Any]) -> Void)?
@@ -135,6 +137,8 @@ final class RustBridge {
                 self.onOpenCompact?()
             case .convertClipboard:
                 _ = self.convertClipboard(from: "tcvn3", to: "unicode", caseMode: "keep", stripDiacritics: false)
+            case .cycleSmartCase:
+                self.cycleSelectedTextCase()
             case .translateSelection:
                 self.translateService.translateSelection()
             case .translateScreenRegion:
@@ -704,6 +708,7 @@ final class RustBridge {
             "compact_hotkey": config.compact_hotkey,
             "rescue_hotkey": config.rescue_hotkey,
             "convert_hotkey": config.convert_hotkey,
+            "smart_case_hotkey": config.smart_case_hotkey,
             "short_finals": config.short_finals,
             "short_onsets": config.short_onsets,
             "teencode": config.teencode,
@@ -787,6 +792,7 @@ final class RustBridge {
                 searchHotkey: config.search_hotkey,
                 rescueHotkey: config.rescue_hotkey,
                 convertHotkey: config.convert_hotkey,
+                smartCaseHotkey: config.smart_case_hotkey,
                 translateHotkeys: translateService.hotkeys,
                 accelBackspace: config.accel_backspace_enabled,
                 terminalPaceMs: config.terminal_pace_ms,
@@ -892,6 +898,184 @@ final class RustBridge {
             ghostOverlay.follow(pid: pid)
         } else {
             focusProbe.stop()
+        }
+    }
+
+    private func callCycleSmartCase(text: String, prevMode: String?) -> (String, String)? {
+        let json: String?
+        if let prevMode = prevMode, !prevMode.isEmpty {
+            json = takeZgoString(zgo_cycle_smart_case(text, prevMode))
+        } else {
+            json = takeZgoString(zgo_cycle_smart_case(text, nil))
+        }
+        guard let obj = jsonObject(json),
+              let converted = obj["text"] as? String,
+              let mode = obj["mode"] as? String
+        else {
+            return nil
+        }
+        return (converted, mode)
+    }
+
+    private func postSyntheticKey(_ keyCode: CGKeyCode, flags: CGEventFlags, text: [UniChar] = []) {
+        let source = CGEventSource(stateID: .privateState)
+        for down in [true, false] {
+            guard let ev = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: down) else { continue }
+            ev.flags = flags
+            ev.setIntegerValueField(.eventSourceUserData, value: kZGoEventMarker)
+            ev.setIntegerValueField(.keyboardEventAutorepeat, value: 0)
+            if !text.isEmpty {
+                ev.keyboardSetUnicodeString(stringLength: text.count, unicodeString: text)
+            }
+            ev.post(tap: .cghidEventTap)
+        }
+    }
+
+    /// Cycles smart letter case (`upper -> lower -> title -> upper`) on the currently selected text.
+    /// Uses native Accessibility read/write first, falling back to `Cmd+C`/`Cmd+V` for browsers/apps
+    /// that do not expose writable `AXSelectedText`.
+    func cycleSelectedTextCase() {
+        let hotkey = config.smart_case_hotkey
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self = self else { return }
+
+            // Path 1: Native AX read/write when available and settable.
+            let sysWide = AXUIElementCreateSystemWide()
+            AXUIElementSetMessagingTimeout(sysWide, 0.1)
+            var focusedRef: CFTypeRef?
+            if AXUIElementCopyAttributeValue(sysWide, kAXFocusedUIElementAttribute as CFString, &focusedRef) == .success,
+               let focused = focusedRef,
+               CFGetTypeID(focused) == AXUIElementGetTypeID()
+            {
+                let el = focused as! AXUIElement
+                AXUIElementSetMessagingTimeout(el, 0.1)
+                var settable = DarwinBoolean(false)
+                var textRef: CFTypeRef?
+                var rangeRef: CFTypeRef?
+                if AXUIElementIsAttributeSettable(el, kAXSelectedTextAttribute as CFString, &settable) == .success,
+                   settable.boolValue,
+                   AXUIElementCopyAttributeValue(el, kAXSelectedTextAttribute as CFString, &textRef) == .success,
+                   let selected = textRef as? String,
+                   !selected.isEmpty,
+                   AXUIElementCopyAttributeValue(el, kAXSelectedTextRangeAttribute as CFString, &rangeRef) == .success,
+                   let rv = rangeRef,
+                   CFGetTypeID(rv) == AXValueGetTypeID()
+                {
+                    var origRange = CFRange(location: 0, length: 0)
+                    if AXValueGetValue(rv as! AXValue, .cfRange, &origRange) {
+                        let prevMode: String? = {
+                            self.smartCaseLock.lock()
+                            defer { self.smartCaseLock.unlock() }
+                            if let last = self.lastCaseCycle,
+                               Date().timeIntervalSince(last.time) < 5.0,
+                               last.current == selected
+                            {
+                                return last.mode
+                            }
+                            return nil
+                        }()
+                        if let (nextText, nextMode) = self.callCycleSmartCase(text: selected, prevMode: prevMode),
+                           AXUIElementSetAttributeValue(el, kAXSelectedTextAttribute as CFString, nextText as CFTypeRef) == .success
+                        {
+                            var newRange = CFRange(location: origRange.location, length: nextText.utf16.count)
+                            if let newVal = AXValueCreate(.cfRange, &newRange) {
+                                AXUIElementSetAttributeValue(el, kAXSelectedTextRangeAttribute as CFString, newVal)
+                            }
+                            self.smartCaseLock.lock()
+                            self.lastCaseCycle = (original: selected, current: nextText, mode: nextMode, time: Date())
+                            self.smartCaseLock.unlock()
+                            return
+                        }
+                    }
+                }
+            }
+
+            // Path 2: Universal Cmd+C / Cmd+V fallback.
+            let pasteboard = NSPasteboard.general
+            let previousClip = pasteboard.string(forType: .string)
+            let beforeCount = pasteboard.changeCount
+            DispatchQueue.main.sync {
+                self.translateService.ignoreClipboardUntil = Date().addingTimeInterval(1.5)
+            }
+            self.postSyntheticKey(0x08, flags: .maskCommand) // Cmd+C
+
+            let copyDeadline = Date().addingTimeInterval(0.22)
+            while pasteboard.changeCount == beforeCount && Date() < copyDeadline {
+                usleep(12_000)
+            }
+
+            let copiedCount = pasteboard.changeCount
+            let selected = (copiedCount != beforeCount) ? (pasteboard.string(forType: .string) ?? "") : ""
+            if !selected.isEmpty {
+                let prevMode: String? = {
+                    self.smartCaseLock.lock()
+                    defer { self.smartCaseLock.unlock() }
+                    if let last = self.lastCaseCycle,
+                       Date().timeIntervalSince(last.time) < 5.0,
+                       last.current == selected
+                    {
+                        return last.mode
+                    }
+                    return nil
+                }()
+                guard let (nextText, nextMode) = self.callCycleSmartCase(text: selected, prevMode: prevMode) else {
+                    return
+                }
+                pasteboard.clearContents()
+                pasteboard.setString(nextText, forType: .string)
+                let pasteCount = pasteboard.changeCount
+                self.postSyntheticKey(0x09, flags: .maskCommand) // Cmd+V
+                usleep(100_000)
+                if let previousClip = previousClip, pasteboard.changeCount == pasteCount {
+                    DispatchQueue.main.async {
+                        self.translateService.writeClipboardSuppressed(previousClip)
+                    }
+                }
+                self.smartCaseLock.lock()
+                self.lastCaseCycle = (original: selected, current: nextText, mode: nextMode, time: Date())
+                self.smartCaseLock.unlock()
+                return
+            }
+
+            // If user pressed Shift+A repeatedly within 5s in an app that collapsed selection on paste.
+            let cached: (original: String, current: String, mode: String, time: Date)? = {
+                self.smartCaseLock.lock()
+                defer { self.smartCaseLock.unlock() }
+                if let last = self.lastCaseCycle,
+                   Date().timeIntervalSince(last.time) < 5.0,
+                   last.current.count <= 300
+                {
+                    return last
+                }
+                return nil
+            }()
+            if let cached = cached,
+               let (nextText, nextMode) = self.callCycleSmartCase(text: cached.current, prevMode: cached.mode)
+            {
+                for _ in 0..<cached.current.count {
+                    self.postSyntheticKey(0x33, flags: []) // Backspace
+                }
+                usleep(20_000)
+                pasteboard.clearContents()
+                pasteboard.setString(nextText, forType: .string)
+                let pasteCount = pasteboard.changeCount
+                self.postSyntheticKey(0x09, flags: .maskCommand) // Cmd+V
+                usleep(100_000)
+                if let previousClip = previousClip, pasteboard.changeCount == pasteCount {
+                    DispatchQueue.main.async {
+                        self.translateService.writeClipboardSuppressed(previousClip)
+                    }
+                }
+                self.smartCaseLock.lock()
+                self.lastCaseCycle = (original: cached.original, current: nextText, mode: nextMode, time: Date())
+                self.smartCaseLock.unlock()
+                return
+            }
+
+            // Nothing was selected — restore literal 'A' so Shift+A is never lost.
+            if hotkey == "shift_a" {
+                self.postSyntheticKey(0x0A, flags: [], text: Array("A".utf16))
+            }
         }
     }
 

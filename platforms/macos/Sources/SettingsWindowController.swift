@@ -82,12 +82,66 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
         compactSlot.isOpen || advancedSlot.isOpen || translateSlot.isOpen || searchSlot.isOpen || permissionsSlot.isOpen
     }
 
+    private func positionWindow(_ win: NSWindow, centeredOn reference: NSWindow?) {
+        let targetScreen = reference?.screen ?? win.screen ?? NSScreen.main
+        let size = win.frame.size
+        var origin: NSPoint
+        if let ref = reference {
+            origin = NSPoint(
+                x: ref.frame.midX - size.width / 2.0,
+                y: ref.frame.midY - size.height / 2.0
+            )
+        } else if let visible = targetScreen?.visibleFrame {
+            origin = NSPoint(
+                x: visible.midX - size.width / 2.0,
+                y: visible.midY - size.height / 2.0
+            )
+        } else {
+            win.center()
+            return
+        }
+        if let visible = targetScreen?.visibleFrame {
+            origin.x = max(visible.minX, min(origin.x, visible.maxX - size.width))
+            origin.y = max(visible.minY, min(origin.y, visible.maxY - size.height))
+        }
+        win.setFrameOrigin(origin)
+    }
+
+    private func fadeOutAndHide(_ slot: ManagedWebWindow) {
+        guard let win = slot.window, win.isVisible else { return }
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = 0.12
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            win.animator().alphaValue = 0.0
+        }, completionHandler: { [weak win] in
+            guard let win = win else { return }
+            win.orderOut(nil)
+            win.alphaValue = 1.0
+        })
+    }
+
+    private func fadeIn(_ win: NSWindow) {
+        win.alphaValue = 0.0
+        win.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.16
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            win.animator().alphaValue = 1.0
+        }
+    }
+
     func showCompact() {
+        let ref = (advancedSlot.window?.isVisible == true) ? advancedSlot.window : nil
+        if ref != nil {
+            fadeOutAndHide(advancedSlot)
+        }
+
         if let existing = compactSlot.window {
+            positionWindow(existing, centeredOn: ref)
             applyThemeAppearance(bridge.config.theme)
-            existing.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
             pushSnapshot(to: compactSlot)
+            fadeIn(existing)
             return
         }
 
@@ -98,21 +152,22 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
             resourceName: "compact",
             size: size,
             minSize: size,
-            resizable: false
+            resizable: false,
+            centeredOn: ref
         )
     }
 
     func showAdvanced() {
-        // Close compact quick panel when transitioning to the full advanced window.
-        if let compactWin = compactSlot.window {
-            compactWin.close()
+        let ref = (compactSlot.window?.isVisible == true) ? compactSlot.window : nil
+        if ref != nil {
+            fadeOutAndHide(compactSlot)
         }
 
         if let existing = advancedSlot.window {
+            positionWindow(existing, centeredOn: ref)
             applyThemeAppearance(bridge.config.theme)
-            existing.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
             pushSnapshot(to: advancedSlot)
+            fadeIn(existing)
             return
         }
 
@@ -122,7 +177,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
             resourceName: "index",
             size: NSSize(width: 860, height: 600),
             minSize: NSSize(width: 520, height: 480),
-            resizable: true
+            resizable: true,
+            centeredOn: ref
         )
     }
 
@@ -260,13 +316,15 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
             if isLiquid {
                 win.isOpaque = false
                 win.backgroundColor = .clear
+                win.titlebarAppearsTransparent = true
                 fx.blendingMode = .behindWindow
-                fx.material = .hudWindow
+                fx.material = .popover
                 fx.state = .active
                 wv.setValue(false, forKey: "drawsBackground")
             } else {
                 win.isOpaque = true
                 win.backgroundColor = .windowBackgroundColor
+                win.titlebarAppearsTransparent = false
                 fx.state = .inactive
                 wv.setValue(true, forKey: "drawsBackground")
             }
@@ -287,7 +345,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
         resourceName: String,
         size: NSSize,
         minSize: NSSize,
-        resizable: Bool
+        resizable: Bool,
+        centeredOn reference: NSWindow? = nil
     ) {
         let contentController = WKUserContentController()
         contentController.add(WeakScriptMessageHandler(self), name: "zgo")
@@ -301,7 +360,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
         let fx = NSVisualEffectView(frame: frame)
         fx.autoresizingMask = [.width, .height]
         fx.blendingMode = .behindWindow
-        fx.material = .hudWindow
+        fx.material = .popover
         fx.state = .inactive
 
         let wv = WKWebView(frame: fx.bounds, configuration: wkConfig)
@@ -336,7 +395,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
         win.isReleasedWhenClosed = false
         win.delegate = self
         win.contentView = fx
-        win.center()
+        positionWindow(win, centeredOn: reference)
 
         slot.window = win
         slot.effectView = fx
@@ -354,8 +413,18 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
             )
         }
 
+        // Start transparent and fade in once `didFinish` fires (with 250ms safety fallback) to eliminate white flash.
+        win.alphaValue = 0.0
         win.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak win] in
+            guard let win = win, win.isVisible, win.alphaValue < 0.99 else { return }
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.16
+                ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                win.animator().alphaValue = 1.0
+            }
+        }
     }
 
     private func slot(for window: NSWindow) -> ManagedWebWindow? {
@@ -426,6 +495,13 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
         loadedSlot.isPageLoaded = true
         applySurfaceStyle(bridge.config.ui_style, theme: bridge.config.theme)
         pushSnapshot(to: loadedSlot)
+        if let win = loadedSlot.window, win.isVisible, win.alphaValue < 0.99 {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.16
+                ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                win.animator().alphaValue = 1.0
+            }
+        }
         if loadedSlot === searchSlot {
             pushJSON("{\"type\":\"search_status\",\"data\":\(bridge.currentSearchStatusJSON())}", to: searchSlot)
         } else if loadedSlot === permissionsSlot {
@@ -478,6 +554,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
             } else {
                 pushSnapshot()
             }
+
+        case "open_compact":
+            showCompact()
 
         case "open_advanced":
             showAdvanced()

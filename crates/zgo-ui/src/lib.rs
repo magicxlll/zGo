@@ -96,6 +96,8 @@ pub enum UiStyle {
 pub enum UiCommand {
     /// Signals that the UI finished initializing and requests the initial `UiSnapshot`.
     Ready,
+    /// Requests the host to switch back to the compact quick menu.
+    OpenCompact,
     /// Requests the host to open the full advanced settings window.
     OpenAdvanced,
     /// Applies a partial configuration patch onto the host's live config.
@@ -258,6 +260,10 @@ fn default_compact_hotkey() -> String {
 
 fn default_convert_hotkey() -> String {
     "ctrl_shift_f6".to_string()
+}
+
+fn default_smart_case_hotkey() -> String {
+    "shift_a".to_string()
 }
 
 /// Non-secret metadata for a single translation provider shown in UI.
@@ -467,6 +473,8 @@ pub struct UiSnapshot {
     pub rescue_hotkey: String,
     #[serde(default = "default_convert_hotkey")]
     pub convert_hotkey: String,
+    #[serde(default = "default_smart_case_hotkey")]
+    pub smart_case_hotkey: String,
     pub short_finals: bool,
     pub short_onsets: bool,
     pub teencode: bool,
@@ -541,6 +549,7 @@ impl Default for UiSnapshot {
             compact_hotkey: default_compact_hotkey(),
             rescue_hotkey: "ctrl_shift_r".to_string(),
             convert_hotkey: default_convert_hotkey(),
+            smart_case_hotkey: default_smart_case_hotkey(),
             short_finals: false,
             short_onsets: false,
             teencode: false,
@@ -720,6 +729,7 @@ mod tests {
     fn ui_command_roundtrip_all_variants() {
         let cases = vec![
             (UiCommand::Ready, json!({ "cmd": "ready" })),
+            (UiCommand::OpenCompact, json!({ "cmd": "open_compact" })),
             (UiCommand::OpenAdvanced, json!({ "cmd": "open_advanced" })),
             (
                 UiCommand::UpdateConfig {
@@ -920,6 +930,7 @@ mod tests {
         assert_eq!(parsed.ui_style, UiStyle::Paper);
         assert_eq!(parsed.compact_hotkey, "ctrl_shift_z");
         assert_eq!(parsed.convert_hotkey, "ctrl_shift_f6");
+        assert_eq!(parsed.smart_case_hotkey, "shift_a");
         assert_eq!(parsed.status.engine, "zGo Core");
         assert_eq!(parsed.status.app_profile, "normal");
         assert_eq!(parsed.ota.state, "idle");
@@ -1002,6 +1013,10 @@ mod tests {
             "prefers-reduced-transparency: reduce",
             "sel-compact-hotkey",
             "sel-convert-hotkey",
+            "sel-smart-case-hotkey",
+            "btn-open-compact",
+            "open_compact",
+            "ref-hk-smart-case",
             "hotkey-ref-card",
             "Global",
             "Local",

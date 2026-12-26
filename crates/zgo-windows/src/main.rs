@@ -23,6 +23,8 @@ mod secrets;
 #[cfg(windows)]
 mod sender;
 #[cfg(windows)]
+mod smart_case;
+#[cfg(windows)]
 mod state;
 #[cfg(windows)]
 mod translate_overlay;

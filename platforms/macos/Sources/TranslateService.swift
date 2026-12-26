@@ -22,7 +22,7 @@ final class TranslateService {
 
     private var clipboardTimer: Timer?
     private var lastChangeCount: Int = NSPasteboard.general.changeCount
-    private var ignoreClipboardUntil: Date = .distantPast
+    var ignoreClipboardUntil: Date = .distantPast
 
     var onStateChanged: (() -> Void)?
     var onTranslateResult: (([String: Any]) -> Void)?

@@ -1,6 +1,10 @@
 use std::{
     cell::RefCell,
-    sync::{Arc, OnceLock, atomic::Ordering},
+    sync::{
+        Arc, OnceLock,
+        atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering},
+    },
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 use windows::{
@@ -24,12 +28,12 @@ use windows::{
                 DefWindowProcW, DestroyMenu, DestroyWindow, GetCursorPos, GetSystemMetrics, HICON,
                 IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW, MENU_ITEM_FLAGS, MF_CHECKED, MF_DEFAULT,
                 MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSGFLT_ALLOW, PostMessageW,
-                RI_MOUSE_LEFT_BUTTON_DOWN, RI_MOUSE_MIDDLE_BUTTON_DOWN, RI_MOUSE_RIGHT_BUTTON_DOWN,
-                RegisterClassW, RegisterWindowMessageW, SM_CXSMICON, SM_CYSMICON,
-                SetForegroundWindow, SetMenuDefaultItem, TPM_BOTTOMALIGN, TPM_LEFTALIGN,
-                TrackPopupMenu, WM_CLIPBOARDUPDATE, WM_COMMAND, WM_CONTEXTMENU, WM_DESTROY,
-                WM_INPUT, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WNDCLASSW,
-                WS_POPUP,
+                RI_MOUSE_LEFT_BUTTON_DOWN, RI_MOUSE_LEFT_BUTTON_UP, RI_MOUSE_MIDDLE_BUTTON_DOWN,
+                RI_MOUSE_RIGHT_BUTTON_DOWN, RegisterClassW, RegisterWindowMessageW, SM_CXSMICON,
+                SM_CYSMICON, SetForegroundWindow, SetMenuDefaultItem, TPM_BOTTOMALIGN,
+                TPM_LEFTALIGN, TrackPopupMenu, WM_CLIPBOARDUPDATE, WM_COMMAND, WM_CONTEXTMENU,
+                WM_DESTROY, WM_INPUT, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP,
+                WNDCLASSW, WS_POPUP,
             },
         },
     },
@@ -38,14 +42,15 @@ use windows::{
 use zgo_core::{CaseMode, InputMethod};
 
 use crate::{
-    autostart, clipboard, diag, ghost_overlay, hook,
+    autostart, clipboard, diag, ghost_overlay, hook, smart_case,
     state::{
         IDI_TRAY_E, IDI_TRAY_V, SharedApp, TRAY_CLASS_NAME, WM_APP_CHECK_UPDATE,
-        WM_APP_CONVERT_CLIPBOARD, WM_APP_ELEVATED_NOTICE, WM_APP_OCR_TRANSLATE,
-        WM_APP_OPEN_ADVANCED, WM_APP_OPEN_SEARCH, WM_APP_OPEN_SETTINGS, WM_APP_OPEN_TRANSLATE,
-        WM_APP_PING, WM_APP_QUIT, WM_APP_REFRESH_TRAY, WM_APP_SYNC_CLIPBOARD_LISTENER,
-        WM_APP_TRANSLATE_SELECTION, WM_APP_TRAY_CALLBACK, WM_THREAD_QUIT, WM_THREAD_REINSTALL_HOOK,
-        WebviewEvent, WindowMode, ZGO_PING_ACK, input_method_label, to_wide_null,
+        WM_APP_CONVERT_CLIPBOARD, WM_APP_CYCLE_SMART_CASE, WM_APP_ELEVATED_NOTICE,
+        WM_APP_OCR_TRANSLATE, WM_APP_OPEN_ADVANCED, WM_APP_OPEN_SEARCH, WM_APP_OPEN_SETTINGS,
+        WM_APP_OPEN_TRANSLATE, WM_APP_PING, WM_APP_QUIT, WM_APP_REFRESH_TRAY,
+        WM_APP_SYNC_CLIPBOARD_LISTENER, WM_APP_TRANSLATE_SELECTION, WM_APP_TRAY_CALLBACK,
+        WM_THREAD_QUIT, WM_THREAD_REINSTALL_HOOK, WebviewEvent, WindowMode, ZGO_PING_ACK,
+        input_method_label, to_wide_null,
     },
     translate_overlay,
     translate_service::{self, TranslateJob},
@@ -480,11 +485,51 @@ extern "system" fn tray_wnd_proc(
                     )
                 };
                 if copied != u32::MAX && copied > 0 && raw.header.dwType == RIM_TYPEMOUSE.0 {
+                    static LMB_DOWN: AtomicBool = AtomicBool::new(false);
+                    static DRAG_DX: AtomicI32 = AtomicI32::new(0);
+                    static DRAG_DY: AtomicI32 = AtomicI32::new(0);
+                    static LAST_LMB_MS: AtomicU64 = AtomicU64::new(0);
+
                     let flags = unsafe { raw.data.mouse.Anonymous.Anonymous.usButtonFlags };
+                    let now = SystemTime::now()
+                        .duration_since(UNIX_EPOCH)
+                        .map(|d| d.as_millis() as u64)
+                        .unwrap_or(0);
+
+                    if (flags & (RI_MOUSE_LEFT_BUTTON_DOWN as u16)) != 0 {
+                        LMB_DOWN.store(true, Ordering::Relaxed);
+                        DRAG_DX.store(0, Ordering::Relaxed);
+                        DRAG_DY.store(0, Ordering::Relaxed);
+                        let prev = LAST_LMB_MS.swap(now, Ordering::Relaxed);
+                        if prev > 0 && now.saturating_sub(prev) < 500 {
+                            shared.maybe_has_selection.store(true, Ordering::Relaxed);
+                        } else {
+                            shared.maybe_has_selection.store(false, Ordering::Relaxed);
+                            smart_case::reset_cycle_state();
+                        }
+                    } else if (flags & (RI_MOUSE_LEFT_BUTTON_UP as u16)) != 0 {
+                        LMB_DOWN.store(false, Ordering::Relaxed);
+                    } else if LMB_DOWN.load(Ordering::Relaxed) {
+                        // SAFETY: `raw.header.dwType == RIM_TYPEMOUSE.0` verified above.
+                        let (last_x, last_y) =
+                            unsafe { (raw.data.mouse.lLastX, raw.data.mouse.lLastY) };
+                        let dx = DRAG_DX.fetch_add(last_x, Ordering::Relaxed) + last_x;
+                        let dy = DRAG_DY.fetch_add(last_y, Ordering::Relaxed) + last_y;
+                        if dx.abs() >= 5 || dy.abs() >= 5 {
+                            shared.maybe_has_selection.store(true, Ordering::Relaxed);
+                        }
+                    }
+
                     let btn_down_mask = (RI_MOUSE_LEFT_BUTTON_DOWN
                         | RI_MOUSE_RIGHT_BUTTON_DOWN
                         | RI_MOUSE_MIDDLE_BUTTON_DOWN)
                         as u16;
+                    if (flags & (RI_MOUSE_RIGHT_BUTTON_DOWN | RI_MOUSE_MIDDLE_BUTTON_DOWN) as u16)
+                        != 0
+                    {
+                        shared.maybe_has_selection.store(false, Ordering::Relaxed);
+                        smart_case::reset_cycle_state();
+                    }
                     if (flags & btn_down_mask) != 0 {
                         hook::on_global_mouse_click(shared);
                     }
@@ -537,6 +582,10 @@ extern "system" fn tray_wnd_proc(
             }
             WM_APP_CONVERT_CLIPBOARD => {
                 run_quick_clipboard_convert(hwnd, shared);
+                Some(windows::Win32::Foundation::LRESULT(0))
+            }
+            WM_APP_CYCLE_SMART_CASE => {
+                smart_case::spawn_cycle_smart_case(Arc::clone(shared));
                 Some(windows::Win32::Foundation::LRESULT(0))
             }
             WM_APP_TRANSLATE_SELECTION => {

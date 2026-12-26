@@ -404,61 +404,88 @@
       font-weight: 500;
     }
 
-    /* Liquid Glass Material Layer (macOS 27 aesthetic, light & dark adaptive) */
+    /* Liquid Glass Optical Material Layer (macOS 27 aesthetic, light & dark adaptive) */
     :root[data-style="liquid"] {
-      --glass-surface: rgba(255, 255, 255, 0.58);
-      --glass-subtle: rgba(255, 255, 255, 0.36);
-      --glass-border: rgba(255, 255, 255, 0.68);
-      --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 4px 16px rgba(15, 32, 27, 0.06);
-      --glass-blur: blur(22px) saturate(185%);
+      --glass-veil: rgba(244, 248, 246, 0.56);
+      --glass-surface: rgba(255, 255, 255, 0.46);
+      --glass-subtle: rgba(255, 255, 255, 0.28);
+      --glass-border: rgba(255, 255, 255, 0.72);
+      --glass-sheen: rgba(255, 255, 255, 0.52);
+      --glass-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.88),
+        inset 0 -1px 0 rgba(27, 107, 90, 0.06),
+        0 8px 26px rgba(15, 32, 27, 0.09);
+      --glass-blur: blur(28px) saturate(210%) brightness(1.04);
     }
     :root[data-style="liquid"][data-theme="dark"] {
-      --glass-surface: rgba(22, 28, 26, 0.54);
-      --glass-subtle: rgba(255, 255, 255, 0.07);
-      --glass-border: rgba(255, 255, 255, 0.14);
-      --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 6px 20px rgba(0, 0, 0, 0.28);
-      --glass-blur: blur(22px) saturate(185%);
+      --glass-veil: rgba(14, 20, 18, 0.58);
+      --glass-surface: rgba(26, 36, 33, 0.46);
+      --glass-subtle: rgba(255, 255, 255, 0.06);
+      --glass-border: rgba(255, 255, 255, 0.19);
+      --glass-sheen: rgba(255, 255, 255, 0.14);
+      --glass-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.22),
+        inset 0 -1px 0 rgba(0, 0, 0, 0.36),
+        0 10px 28px rgba(0, 0, 0, 0.34);
+      --glass-blur: blur(28px) saturate(210%) brightness(1.06);
     }
     @media (prefers-color-scheme: dark) {
       :root[data-style="liquid"]:not([data-theme="light"]) {
-        --glass-surface: rgba(22, 28, 26, 0.54);
-        --glass-subtle: rgba(255, 255, 255, 0.07);
-        --glass-border: rgba(255, 255, 255, 0.14);
-        --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 6px 20px rgba(0, 0, 0, 0.28);
-        --glass-blur: blur(22px) saturate(185%);
+        --glass-veil: rgba(14, 20, 18, 0.58);
+        --glass-surface: rgba(26, 36, 33, 0.46);
+        --glass-subtle: rgba(255, 255, 255, 0.06);
+        --glass-border: rgba(255, 255, 255, 0.19);
+        --glass-sheen: rgba(255, 255, 255, 0.14);
+        --glass-shadow:
+          inset 0 1px 0 rgba(255, 255, 255, 0.22),
+          inset 0 -1px 0 rgba(0, 0, 0, 0.36),
+          0 10px 28px rgba(0, 0, 0, 0.34);
+        --glass-blur: blur(28px) saturate(210%) brightness(1.06);
       }
     }
     :root[data-style="liquid"] body,
     :root[data-style="liquid"] .shell {
       background:
-        radial-gradient(120% 80% at 8% 0%, rgba(69, 181, 155, 0.14), transparent 54%),
-        radial-gradient(100% 70% at 96% 100%, rgba(27, 107, 90, 0.12), transparent 54%),
+        radial-gradient(95% 65% at 8% 0%, rgba(69, 181, 155, 0.22), transparent 58%),
+        radial-gradient(85% 60% at 96% 100%, rgba(27, 107, 90, 0.18), transparent 56%),
         var(--bg-canvas);
     }
     :root.is-native-liquid[data-style="liquid"],
-    :root.is-native-liquid[data-style="liquid"] body,
-    :root.is-native-liquid[data-style="liquid"] .shell {
+    :root.is-native-liquid[data-style="liquid"] body {
       background: transparent;
+    }
+    :root.is-native-liquid[data-style="liquid"] .shell {
+      background:
+        radial-gradient(90% 60% at 10% 0%, rgba(88, 198, 172, 0.16), transparent 58%),
+        radial-gradient(80% 55% at 94% 100%, rgba(27, 107, 90, 0.14), transparent 58%),
+        var(--glass-veil);
     }
     :root[data-style="liquid"] .list,
     :root[data-style="liquid"] .helper-row,
     :root[data-style="liquid"] .btn:not(.btn-primary) {
+      border-radius: 14px;
       background-color: var(--glass-surface);
       border-color: var(--glass-border);
       box-shadow: var(--glass-shadow);
       -webkit-backdrop-filter: var(--glass-blur);
       backdrop-filter: var(--glass-blur);
     }
+    :root[data-style="liquid"] .btn:not(.btn-primary) {
+      border-radius: 10px;
+    }
     @media (prefers-reduced-transparency: reduce) {
       :root[data-style="liquid"] {
+        --glass-veil: var(--bg-canvas);
         --glass-surface: var(--bg-surface);
         --glass-subtle: var(--bg-subtle);
         --glass-border: var(--border-hairline);
+        --glass-sheen: transparent;
         --glass-shadow: none;
         --glass-blur: none;
       }
       :root[data-style="liquid"] body,
-      :root[data-style="liquid"] .shell {
+      :root[data-style="liquid"] .shell,
+      :root.is-native-liquid[data-style="liquid"] .shell {
         background: var(--bg-canvas);
       }
     }

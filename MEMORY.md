@@ -366,3 +366,23 @@ Người dùng gõ thật 407 phím với `tools/key-trace` và báo ba lỗi:
   - Bổ sung lớp kính mờ thích ứng Sáng/Tối trên cả 5 tệp HTML, tự hạ về nền đặc khi `prefers-reduced-transparency: reduce` và giảm chuyển động khi `prefers-reduced-motion: reduce`.
   - macOS: bọc `WKWebView` trong `NSVisualEffectView` (`.behindWindow`, `.hudWindow`), bật `is-native-liquid` để hiện độ trong mờ thực sau cửa sổ.
 - **Kiểm chứng (`v0.0.17`):** `node --check` 5/5 HTML OK, `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (**98/98 PASS**), `./scripts/build-macos.sh` OK (`dist/macos/zGo.app`, ký chứng chỉ cố định zGo), `cargo xwin clippy --target x86_64-pc-windows-msvc -p zgo-windows -- -D warnings` OK (0 cảnh báo).
+
+---
+
+## 25. Liquid Glass quang học, nút về menu mini, Smart Case `Shift+A` & chuyển cửa sổ mượt (`v0.0.18`, `2026-12-26`)
+
+1. **Tinh chỉnh Liquid Glass (`crates/zgo-ui/assets/*.html`, `SettingsWindowController.swift`):**
+   - Thay nền `transparent` phẳng bằng lớp khúc xạ tinted `--glass-veil`, caustic gradients, `blur(28px) saturate(210%)`, viền specular + inner top bevel, curved sheen `::before`, bo góc `14px`/`10px`/`999px`, vệt sáng theo con trỏ `--lx`/`--ly` (tắt dưới `prefers-reduced-motion: reduce`), fallback đặc khi `prefers-reduced-transparency: reduce`.
+   - macOS chuyển `NSVisualEffectView` sang `material = .popover` + `titlebarAppearsTransparent = true`.
+2. **Nút trở về menu mini từ Cài đặt sâu (`index.html`, `zgo-ui`, macOS & Windows):**
+   - Thêm `#btn-open-compact` bên phải hàng `.brand` và phím tắt cục bộ `Ctrl/Cmd+Shift+M` gửi `UiCommand::OpenCompact` (`open_compact`).
+3. **Chuyển đổi nhanh chữ HOA / chữ thường / Viết Hoa Từng Từ (`Shift+A` khi bôi đen):**
+   - Lõi `crates/zgo-core/src/convert.rs`: `SmartCaseMode`, `convert_smart_case`, `next_smart_case_mode`, `cycle_smart_case` + `AppConfig.smart_case_hotkey` (mặc định `shift_a`, hỗ trợ `ctrl_shift_a`, `alt_shift_a`, `none`).
+   - Giữ chữ HOA cho mã có số (`SUS304`, `B25`, `DN50`…), từ viết tắt chuyên ngành/hành chính (`PDF`, `HĐMB`, `AL`, `RC`, `CO/CQ`, `R&D`…), từ viết tắt chỉ có phụ âm, và từ không dấu chủ ý viết HOA trong câu pha trộn (`LED`, `RAM`, `IT`).
+   - FFI `zgo_cycle_smart_case` + declaration trong `zgo_ffi.h`.
+   - macOS (`KeyboardTap.swift`, `RustBridge.swift`): heuristic chọn chuột/phím + AX check `0.035s`, ưu tiên đọc/ghi AX trực tiếp rồi fallback `Cmd+C`/`Cmd+V`, trả lại `'A'` nếu thực tế không bôi đen.
+   - Windows (`smart_case.rs`, `tray.rs`, `hook.rs`, `state.rs`): theo dõi `WM_INPUT` drag/double-click & `Ctrl+A`/`Shift+Nav` lock-free, bỏ qua khi `is_field_protected` hoặc `CodeTerminal`, copy/paste nền an toàn + tiêm lại `'A'` nếu không có vùng chọn.
+4. **Chuyển đổi mượt mà Mini ↔ Cài đặt sâu:**
+   - macOS (`SettingsWindowController.swift`): giữ ấm `WKWebView` (`orderOut(nil)` thay vì `.close()`), fade-out `0.12s` / fade-in `0.16s` căn theo tâm cửa sổ trước, fade-in khi mở lạnh sau `didFinish` (fallback `250ms`) chống nháy trắng.
+   - Windows (`webview.rs`): `reposition_and_resize_centered` tính kích thước + vị trí theo tâm cửa sổ trước trong 1 lệnh `SetWindowPos` nguyên tử + `@keyframes shell-enter` `150ms`.
+- **Kiểm chứng (`v0.0.18`):** `cc -std=c99 -Wall -Wextra -Werror` OK, `node --check` 5/5 HTML OK, `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (**99/99 PASS**), `./scripts/build-macos.sh` OK (`dist/macos/zGo.app`, ký chứng chỉ cố định zGo), `cargo xwin clippy --target x86_64-pc-windows-msvc -p zgo-windows -- -D warnings` OK (0 cảnh báo).

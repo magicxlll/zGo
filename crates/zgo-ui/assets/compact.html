@@ -98,53 +98,80 @@
       color-scheme: dark;
     }
 
-    /* Liquid Glass Material Layer (macOS 27 aesthetic, light & dark adaptive) */
+    /* Liquid Glass Optical Material Layer (macOS 27 aesthetic, light & dark adaptive) */
     :root[data-style="liquid"] {
-      --glass-surface: rgba(255, 255, 255, 0.56);
-      --glass-subtle: rgba(255, 255, 255, 0.36);
-      --glass-border: rgba(255, 255, 255, 0.68);
-      --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 4px 16px rgba(15, 32, 27, 0.06);
-      --glass-blur: blur(22px) saturate(185%);
+      --glass-veil: rgba(244, 248, 246, 0.56);
+      --glass-surface: rgba(255, 255, 255, 0.46);
+      --glass-subtle: rgba(255, 255, 255, 0.28);
+      --glass-border: rgba(255, 255, 255, 0.72);
+      --glass-rim: rgba(27, 107, 90, 0.14);
+      --glass-sheen: rgba(255, 255, 255, 0.58);
+      --glass-glint: rgba(255, 255, 255, 0.38);
+      --glass-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.88),
+        inset 0 -1px 0 rgba(27, 107, 90, 0.06),
+        0 8px 26px rgba(15, 32, 27, 0.09);
+      --glass-blur: blur(28px) saturate(210%) brightness(1.04);
     }
 
     :root[data-style="liquid"][data-theme="dark"] {
-      --glass-surface: rgba(22, 28, 26, 0.54);
-      --glass-subtle: rgba(255, 255, 255, 0.07);
-      --glass-border: rgba(255, 255, 255, 0.14);
-      --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 6px 20px rgba(0, 0, 0, 0.28);
-      --glass-blur: blur(22px) saturate(185%);
+      --glass-veil: rgba(14, 20, 18, 0.58);
+      --glass-surface: rgba(26, 36, 33, 0.46);
+      --glass-subtle: rgba(255, 255, 255, 0.06);
+      --glass-border: rgba(255, 255, 255, 0.19);
+      --glass-rim: rgba(88, 198, 172, 0.20);
+      --glass-sheen: rgba(255, 255, 255, 0.14);
+      --glass-glint: rgba(88, 198, 172, 0.16);
+      --glass-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.22),
+        inset 0 -1px 0 rgba(0, 0, 0, 0.36),
+        0 10px 28px rgba(0, 0, 0, 0.34);
+      --glass-blur: blur(28px) saturate(210%) brightness(1.06);
     }
 
     @media (prefers-color-scheme: dark) {
       :root[data-style="liquid"]:not([data-theme="light"]) {
-        --glass-surface: rgba(22, 28, 26, 0.54);
-        --glass-subtle: rgba(255, 255, 255, 0.07);
-        --glass-border: rgba(255, 255, 255, 0.14);
-        --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 6px 20px rgba(0, 0, 0, 0.28);
-        --glass-blur: blur(22px) saturate(185%);
+        --glass-veil: rgba(14, 20, 18, 0.58);
+        --glass-surface: rgba(26, 36, 33, 0.46);
+        --glass-subtle: rgba(255, 255, 255, 0.06);
+        --glass-border: rgba(255, 255, 255, 0.19);
+        --glass-rim: rgba(88, 198, 172, 0.20);
+        --glass-sheen: rgba(255, 255, 255, 0.14);
+        --glass-glint: rgba(88, 198, 172, 0.16);
+        --glass-shadow:
+          inset 0 1px 0 rgba(255, 255, 255, 0.22),
+          inset 0 -1px 0 rgba(0, 0, 0, 0.36),
+          0 10px 28px rgba(0, 0, 0, 0.34);
+        --glass-blur: blur(28px) saturate(210%) brightness(1.06);
       }
     }
 
     :root[data-style="liquid"] body,
     :root[data-style="liquid"] .shell {
       background:
-        radial-gradient(120% 80% at 10% 0%, rgba(69, 181, 155, 0.14), transparent 55%),
-        radial-gradient(100% 70% at 95% 100%, rgba(27, 107, 90, 0.12), transparent 55%),
+        radial-gradient(95% 65% at 10% 0%, rgba(69, 181, 155, 0.22), transparent 58%),
+        radial-gradient(85% 60% at 92% 96%, rgba(27, 107, 90, 0.18), transparent 56%),
+        radial-gradient(60% 50% at 52% 48%, rgba(255, 255, 255, 0.10), transparent 70%),
         var(--bg-canvas);
     }
 
     :root.is-native-liquid[data-style="liquid"],
-    :root.is-native-liquid[data-style="liquid"] body,
-    :root.is-native-liquid[data-style="liquid"] .shell {
+    :root.is-native-liquid[data-style="liquid"] body {
       background: transparent;
     }
 
+    :root.is-native-liquid[data-style="liquid"] .shell {
+      background:
+        radial-gradient(90% 60% at 12% 0%, rgba(88, 198, 172, 0.16), transparent 58%),
+        radial-gradient(80% 55% at 92% 100%, rgba(27, 107, 90, 0.14), transparent 58%),
+        var(--glass-veil);
+    }
+
     :root[data-style="liquid"] .hero-card,
-    :root[data-style="liquid"] .card,
-    :root[data-style="liquid"] .dock-btn,
-    :root[data-style="liquid"] .util-btn,
-    :root[data-style="liquid"] .app-pill,
-    :root[data-style="liquid"] .ota-btn {
+    :root[data-style="liquid"] .card {
+      position: relative;
+      overflow: hidden;
+      border-radius: 14px;
       background-color: var(--glass-surface);
       border-color: var(--glass-border);
       box-shadow: var(--glass-shadow);
@@ -152,30 +179,77 @@
       backdrop-filter: var(--glass-blur);
     }
 
+    :root[data-style="liquid"] .hero-card::before,
+    :root[data-style="liquid"] .card::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      pointer-events: none;
+      background:
+        linear-gradient(165deg, var(--glass-sheen) 0%, transparent 40%),
+        radial-gradient(180px circle at var(--lx, 50%) var(--ly, -20%), var(--glass-glint), transparent 68%);
+      opacity: 0.72;
+    }
+
+    :root[data-style="liquid"] .dock-btn,
+    :root[data-style="liquid"] .util-btn,
+    :root[data-style="liquid"] .app-pill,
+    :root[data-style="liquid"] .ota-btn {
+      border-radius: 10px;
+      background-color: var(--glass-surface);
+      border-color: var(--glass-border);
+      box-shadow: var(--glass-shadow);
+      -webkit-backdrop-filter: var(--glass-blur);
+      backdrop-filter: var(--glass-blur);
+    }
+
+    :root[data-style="liquid"] .app-pill,
+    :root[data-style="liquid"] .ota-btn {
+      border-radius: var(--radius-pill);
+    }
+
     :root[data-style="liquid"] .method-seg,
     :root[data-style="liquid"] .hero-toggle {
+      border-radius: 11px;
       background-color: var(--glass-subtle);
       border-color: var(--glass-border);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
       -webkit-backdrop-filter: var(--glass-blur);
       backdrop-filter: var(--glass-blur);
     }
 
     :root[data-style="liquid"] .hero-card.is-vi {
       border-color: var(--accent);
+      box-shadow: var(--glass-shadow), 0 0 0 1px var(--glass-rim);
     }
 
     @media (prefers-reduced-transparency: reduce) {
       :root[data-style="liquid"] {
+        --glass-veil: var(--bg-canvas);
         --glass-surface: var(--bg-surface);
         --glass-subtle: var(--bg-subtle);
         --glass-border: var(--border-hairline);
+        --glass-rim: transparent;
+        --glass-sheen: transparent;
+        --glass-glint: transparent;
         --glass-shadow: none;
         --glass-blur: none;
       }
       :root[data-style="liquid"] body,
-      :root[data-style="liquid"] .shell {
+      :root[data-style="liquid"] .shell,
+      :root.is-native-liquid[data-style="liquid"] .shell {
         background: var(--bg-canvas);
       }
+      :root[data-style="liquid"] .hero-card::before,
+      :root[data-style="liquid"] .card::before {
+        display: none;
+      }
+    }
+
+    @keyframes shell-enter {
+      from { opacity: 0; transform: translateY(3px) scale(0.992); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
     }
 
     *, *::before, *::after { box-sizing: border-box; }
@@ -239,6 +313,7 @@
       background-color: var(--bg-canvas);
       border-top: 2px solid var(--accent);
       overflow: hidden;
+      animation: shell-enter 150ms var(--ease-out);
     }
 
     /* Top Utility Bar (no duplicate logo/wordmark) */
@@ -945,7 +1020,7 @@
       <span class="inline-status" id="inline-status" role="status" aria-live="polite">Ctrl+Shift+Z</span>
       <button type="button" class="ota-btn" id="btn-check-ota" aria-label="Kiểm tra cập nhật" data-tip-static="Kiểm tra cập nhật · Ctrl+U" data-tip-scope="Local">
         <span class="ota-dot is-ok" id="ota-dot" aria-hidden="true"></span>
-        <span id="compact-ver">v0.0.17</span>
+        <span id="compact-ver">v0.0.18</span>
       </button>
     </footer>
   </main>
@@ -990,6 +1065,7 @@
         compact_hotkey: "ctrl_shift_z",
         rescue_hotkey: "ctrl_shift_r",
         convert_hotkey: "ctrl_shift_f6",
+        smart_case_hotkey: "shift_a",
         search_hotkey: "alt_shift_space",
         translate: {
           auto_clipboard: false,
@@ -999,7 +1075,7 @@
         },
         ota: {
           state: "idle",
-          current_version: "0.0.17",
+          current_version: "0.0.18",
           latest_version: "",
           update_available: false,
           message: "",
@@ -1007,7 +1083,7 @@
         },
         status: {
           engine: "zGo Core",
-          version: "0.0.17",
+          version: "0.0.18",
           hook_active: false,
           focused_app: "",
           app_profile: "normal",
@@ -1049,6 +1125,7 @@
           case "compact": return fmtHotkey(state.compact_hotkey || "ctrl_shift_z");
           case "rescue": return `Cứu chữ: ${fmtHotkey(state.rescue_hotkey || "ctrl_shift_r")}`;
           case "convert": return fmtHotkey(state.convert_hotkey || "ctrl_shift_f6");
+          case "smart_case": return `Đổi Hoa/Thường: ${fmtHotkey(state.smart_case_hotkey || "shift_a")}`;
           case "search": return fmtHotkey(state.search_hotkey || "alt_shift_space");
           case "tr_sel": return `Dịch chọn: ${fmtHotkey(tr.hotkey_selection || "ctrl_shift_d")}`;
           case "tr_ocr": return fmtHotkey(tr.hotkey_ocr || "ctrl_shift_o");
@@ -1095,7 +1172,7 @@
             state.ota = { ...state.ota, state: "checking", message: "Đang kiểm tra…" };
             renderOta();
             window.setTimeout(() => {
-              state.ota = { ...state.ota, state: "up_to_date", current_version: "0.0.17", update_available: false, message: "Mới nhất" };
+              state.ota = { ...state.ota, state: "up_to_date", current_version: "0.0.18", update_available: false, message: "Mới nhất" };
               renderOta();
               setInlineStatus("Đã mới nhất", "success");
             }, 420);
@@ -1152,7 +1229,7 @@
       function renderOta() {
         const ota = state.ota || {};
         const st = state.status || {};
-        const curVer = ota.current_version || st.version || "0.0.17";
+        const curVer = ota.current_version || st.version || "0.0.18";
         const btn = $("btn-check-ota");
         const dot = $("ota-dot");
         const verEl = $("compact-ver");
@@ -1326,6 +1403,18 @@
         else if (e.shiftKey && k === "k") { e.preventDefault(); patchConfig({ english_autocorrect: !state.english_autocorrect }); }
         else if (k === "u") { e.preventDefault(); $("btn-check-ota").click(); }
       });
+
+      /* Pointer-tracked specular highlight for Liquid Glass */
+      if (!window.matchMedia || !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        document.querySelectorAll(".hero-card, .card").forEach((el) => {
+          el.addEventListener("pointermove", (e) => {
+            if (document.documentElement.dataset.style !== "liquid") return;
+            const r = el.getBoundingClientRect();
+            el.style.setProperty("--lx", `${(((e.clientX - r.left) / r.width) * 100).toFixed(1)}%`);
+            el.style.setProperty("--ly", `${(((e.clientY - r.top) / r.height) * 100).toFixed(1)}%`);
+          }, { passive: true });
+        });
+      }
 
       render();
       post({ cmd: "ready" });

@@ -54,6 +54,7 @@ pub const WM_APP_SYNC_CLIPBOARD_LISTENER: u32 = WM_APP + 11;
 pub const WM_APP_OPEN_TRANSLATE: u32 = WM_APP + 12;
 pub const WM_APP_OPEN_SEARCH: u32 = WM_APP + 13;
 pub const WM_APP_ELEVATED_NOTICE: u32 = WM_APP + 14;
+pub const WM_APP_CYCLE_SMART_CASE: u32 = WM_APP + 15;
 
 /// Distinct non-zero reply returned by `WM_APP_PING` so newer builds can identify
 /// and take over from older or wedged instances that return `0` via `DefWindowProcW`.
@@ -193,6 +194,9 @@ pub struct SharedApp {
     pub compact_hotkey_packed: AtomicU32,
     pub rescue_hotkey_packed: AtomicU32,
     pub convert_hotkey_packed: AtomicU32,
+    pub smart_case_hotkey_packed: AtomicU32,
+    pub maybe_has_selection: AtomicBool,
+    pub is_field_protected: AtomicBool,
     pub search_indexing: AtomicBool,
 
     pub ota_busy: AtomicBool,
@@ -231,6 +235,7 @@ impl SharedApp {
         let compact_hk = encode_hotkey_preset(&config.compact_hotkey);
         let rescue_hk = encode_hotkey_preset(&config.rescue_hotkey);
         let convert_hk = encode_hotkey_preset(&config.convert_hotkey);
+        let smart_case_hk = encode_hotkey_preset(&config.smart_case_hotkey);
         let ota_initial = OtaSnapshot {
             current_version: env!("CARGO_PKG_VERSION").to_string(),
             ..OtaSnapshot::default()
@@ -278,6 +283,9 @@ impl SharedApp {
             compact_hotkey_packed: AtomicU32::new(compact_hk),
             rescue_hotkey_packed: AtomicU32::new(rescue_hk),
             convert_hotkey_packed: AtomicU32::new(convert_hk),
+            smart_case_hotkey_packed: AtomicU32::new(smart_case_hk),
+            maybe_has_selection: AtomicBool::new(false),
+            is_field_protected: AtomicBool::new(false),
             search_indexing: AtomicBool::new(false),
             ota_busy: AtomicBool::new(false),
             app_quitting: AtomicBool::new(false),
@@ -328,6 +336,10 @@ impl SharedApp {
         );
         self.convert_hotkey_packed.store(
             encode_hotkey_preset(&config.convert_hotkey),
+            Ordering::Release,
+        );
+        self.smart_case_hotkey_packed.store(
+            encode_hotkey_preset(&config.smart_case_hotkey),
             Ordering::Release,
         );
         self.terminal_pace_ms
@@ -474,10 +486,12 @@ impl SharedApp {
             .unwrap_or_default();
         let profile = u8_to_app_profile(self.active_profile.load(Ordering::Acquire));
         let policy = InputPolicy::resolve(&config, profile, &hints);
-        if let Ok(mut session) = self.session.lock()
-            && generation.is_none_or(|g| g == self.focus_generation.load(Ordering::Acquire))
-        {
-            session.set_policy(policy);
+        if generation.is_none_or(|g| g == self.focus_generation.load(Ordering::Acquire)) {
+            self.is_field_protected
+                .store(!policy.compose || hints.is_password, Ordering::Release);
+            if let Ok(mut session) = self.session.lock() {
+                session.set_policy(policy);
+            }
         }
     }
 
@@ -635,6 +649,7 @@ impl SharedApp {
             compact_hotkey: config.compact_hotkey,
             rescue_hotkey: config.rescue_hotkey,
             convert_hotkey: config.convert_hotkey,
+            smart_case_hotkey: config.smart_case_hotkey,
             short_finals: config.short_finals,
             short_onsets: config.short_onsets,
             teencode: config.teencode,
@@ -807,6 +822,9 @@ pub fn encode_hotkey_preset(slug: &str) -> u32 {
         "shift_esc" => (0b010u32 << 16) | 0x1B, // VK_ESCAPE
         "ctrl_shift_f6" => (0b011u32 << 16) | 0x75, // VK_F6
         "ctrl_alt_c" => (0b101u32 << 16) | (b'C' as u32),
+        "shift_a" => (0b010u32 << 16) | (b'A' as u32),
+        "ctrl_shift_a" => (0b011u32 << 16) | (b'A' as u32),
+        "alt_shift_a" => (0b110u32 << 16) | (b'A' as u32),
         other => encode_translate_hotkey(other),
     }
 }
