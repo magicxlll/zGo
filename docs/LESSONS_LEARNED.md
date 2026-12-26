@@ -80,3 +80,7 @@
 20. **Trình duyệt có thể im lặng về trang đang mở; không biết thì phải thận trọng [GLOBAL:security]:**
     - Chrome trên macOS chỉ dựng cây trợ năng sau khi có ứng dụng đọc `AXRole` của nó. Bộ nhận diện trang ngân hàng vì vậy không chạy mà không báo lỗi gì.
     - Quy tắc: Không đọc được ô nhập trong trình duyệt thì coi như có thể nhạy cảm: không học, không gợi ý. Kiểm bằng cả trang thường và trang nhạy cảm với cùng thao tác, vì "không thấy gợi ý" một mình không chứng minh được gì.
+
+21. **Ghost Inline overlap, cắt cụt chữ & trôi hệ thống thiết kế giữa các cửa sổ web [GLOBAL:uiux]:**
+    - Trên macOS, `AXBoundsForRange` với con trỏ rỗng có thể trả tọa độ X trễ sau ký tự vừa gõ, còn `maxSuffixWidth = 220` và thiếu bù cell-inset khiến `NSTextField` cắt `...` sớm; trên Windows, `measure_overlay_size` tính padding lệch với `paint_overlay` và kẹp cạnh phải màn hình bằng cách đẩy ngược sang trái đè lên chữ đang viết.
+    - Quy tắc: Đối chiếu thêm glyph trước (`cfRange.location - 1`) khi `length == 0`, không bao giờ kéo overlay ngược sang trái khi tràn phải (chuyển lên/xuống dòng kề bên), dùng chung một `OverlayMetrics` giữa hàm đo và hàm vẽ, giữ nền mờ trong suốt và keycap `Tab` nhỏ dịu. Toàn bộ cửa sổ HTML phải khóa chung token bán kính/chuyển động từ `DESIGN.md` và quét tự động chuỗi bên thứ ba trong unit test.

@@ -15,7 +15,7 @@ use windows::{
             BeginPaint, CLIP_DEFAULT_PRECIS, ClientToScreen, CreateFontW, CreatePen,
             CreateRoundRectRgn, CreateSolidBrush, DEFAULT_CHARSET, DEFAULT_PITCH, DRAW_TEXT_FORMAT,
             DT_CENTER, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DeleteObject, DrawTextW,
-            EndPaint, FW_MEDIUM, FW_NORMAL, FillRect, GetMonitorInfoW, GetTextExtentPoint32W, HDC,
+            EndPaint, FW_NORMAL, FillRect, GetMonitorInfoW, GetTextExtentPoint32W, HDC,
             InvalidateRect, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
             OUT_DEFAULT_PRECIS, PAINTSTRUCT, PS_SOLID, RoundRect, SelectObject, SetBkMode,
             SetTextColor, SetWindowRgn, TRANSPARENT,
@@ -51,7 +51,7 @@ const TIMER_GHOST_DEBOUNCE: usize = 1;
 const TIMER_GHOST_FADE: usize = 2;
 const GHOST_PAUSE_MS: u32 = 65;
 const GHOST_FADE_TICK_MS: u32 = 16;
-const GHOST_FADE_STEPS: [u8; 4] = [58, 120, 174, 212];
+const GHOST_FADE_STEPS: [u8; 4] = [36, 78, 118, 154];
 
 #[derive(Debug, Clone)]
 pub enum GhostMsg {
@@ -298,19 +298,23 @@ fn draw_text_safe(hdc: HDC, text: &str, rc: &mut RECT, format: DRAW_TEXT_FORMAT)
     }
 }
 
-fn measure_overlay_size(hwnd: HWND, text: &str, dpi: u32) -> (i32, i32) {
-    let hdc = unsafe { windows::Win32::Graphics::Gdi::GetDC(hwnd) };
-    if hdc.0.is_null() {
-        return (scale_px(120, dpi), scale_px(26, dpi));
-    }
+struct OverlayMetrics {
+    pad_x: i32,
+    gap: i32,
+    pill_w: i32,
+    pill_h: i32,
+    width: i32,
+    height: i32,
+}
 
+fn compute_overlay_metrics(hdc: HDC, text: &str, dpi: u32, max_width: i32) -> OverlayMetrics {
     let font_main = create_ui_font(scale_px(13, dpi), FW_NORMAL.0 as i32);
-    let font_pill = create_ui_font(scale_px(10, dpi), FW_MEDIUM.0 as i32);
+    let font_pill = create_ui_font(scale_px(8, dpi), FW_NORMAL.0 as i32);
 
     let wide_text = to_wide_null(text);
-    let text_len = wide_text.len().saturating_sub(1) as i32;
+    let text_len = wide_text.len().saturating_sub(1);
     let wide_pill = to_wide_null("Tab");
-    let pill_len = wide_pill.len().saturating_sub(1) as i32;
+    let pill_len = wide_pill.len().saturating_sub(1);
 
     let mut main_sz = windows::Win32::Foundation::SIZE::default();
     let mut pill_sz = windows::Win32::Foundation::SIZE::default();
@@ -318,41 +322,89 @@ fn measure_overlay_size(hwnd: HWND, text: &str, dpi: u32) -> (i32, i32) {
     unsafe {
         let old = SelectObject(hdc, font_main);
         if text_len > 0 {
-            let _ = GetTextExtentPoint32W(hdc, &wide_text[..text_len as usize], &mut main_sz);
+            let _ = GetTextExtentPoint32W(hdc, &wide_text[..text_len], &mut main_sz);
         }
         SelectObject(hdc, font_pill);
         if pill_len > 0 {
-            let _ = GetTextExtentPoint32W(hdc, &wide_pill[..pill_len as usize], &mut pill_sz);
+            let _ = GetTextExtentPoint32W(hdc, &wide_pill[..pill_len], &mut pill_sz);
         }
         SelectObject(hdc, old);
         let _ = DeleteObject(font_main);
         let _ = DeleteObject(font_pill);
-        let _ = windows::Win32::Graphics::Gdi::ReleaseDC(hwnd, hdc);
     }
 
     let pad_x = scale_px(6, dpi);
     let gap = scale_px(5, dpi);
-    let pill_pad_x = scale_px(4, dpi);
-    let w = (pad_x * 2 + main_sz.cx + gap + pill_sz.cx + pill_pad_x * 2)
-        .clamp(scale_px(52, dpi), scale_px(380, dpi));
-    let h = main_sz.cy.max(scale_px(15, dpi)) + scale_px(6, dpi);
-    (w, h)
+    let pill_pad_x = scale_px(3, dpi);
+    let pill_w = pill_sz.cx + pill_pad_x * 2;
+    let pill_h = (pill_sz.cy + scale_px(2, dpi)).max(scale_px(12, dpi));
+    let slack_x = scale_px(8, dpi);
+    let max_w = max_width.clamp(scale_px(52, dpi), scale_px(560, dpi));
+    let width = (pad_x * 2 + main_sz.cx + slack_x + gap + pill_w).clamp(scale_px(52, dpi), max_w);
+    let height = main_sz.cy.max(scale_px(16, dpi)) + scale_px(8, dpi);
+
+    OverlayMetrics {
+        pad_x,
+        gap,
+        pill_w,
+        pill_h,
+        width,
+        height,
+    }
 }
 
-fn clamp_to_monitor(x: i32, y: i32, w: i32, h: i32) -> (i32, i32) {
-    let pt = POINT { x, y };
+fn measure_overlay_size(hwnd: HWND, text: &str, dpi: u32, max_width: i32) -> (i32, i32) {
+    let hdc = unsafe { windows::Win32::Graphics::Gdi::GetDC(hwnd) };
+    if hdc.0.is_null() {
+        return (scale_px(140, dpi), scale_px(26, dpi));
+    }
+    let m = compute_overlay_metrics(hdc, text, dpi, max_width);
+    unsafe {
+        let _ = windows::Win32::Graphics::Gdi::ReleaseDC(hwnd, hdc);
+    }
+    (m.width, m.height)
+}
+
+fn monitor_work_area(pt: POINT) -> Option<RECT> {
     let hmon = unsafe { MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST) };
     let mut mi = MONITORINFO {
         cbSize: size_of::<MONITORINFO>() as u32,
         ..Default::default()
     };
     if unsafe { GetMonitorInfoW(hmon, &mut mi) }.as_bool() {
-        let wa = mi.rcWork;
-        let nx = x.min(wa.right - w).max(wa.left);
-        let ny = y.min(wa.bottom - h).max(wa.top);
+        Some(mi.rcWork)
+    } else {
+        None
+    }
+}
+
+/// Places the overlay strictly after the caret without shifting left onto typed text.
+fn place_overlay(caret: RECT, w: i32, h: i32, dpi: u32) -> (i32, i32) {
+    let caret_h = (caret.bottom - caret.top).max(scale_px(14, dpi));
+    let raw_x = caret.right + scale_px(6, dpi);
+    let raw_y = caret.top + (caret_h - h) / 2;
+    let margin = scale_px(8, dpi);
+
+    let Some(wa) = monitor_work_area(POINT {
+        x: caret.right,
+        y: caret.top,
+    }) else {
+        return (raw_x, raw_y);
+    };
+
+    if raw_x + w > wa.right - margin {
+        let mut alt_y = caret.bottom + scale_px(4, dpi);
+        if alt_y + h > wa.bottom - margin {
+            alt_y = caret.top - h - scale_px(4, dpi);
+        }
+        let ny = alt_y.min(wa.bottom - h - margin).max(wa.top + margin);
+        let nx = raw_x.min(wa.right - w - margin).max(wa.left + margin);
         return (nx, ny);
     }
-    (x, y)
+
+    let nx = raw_x.max(wa.left + margin);
+    let ny = raw_y.min(wa.bottom - h - margin).max(wa.top + margin);
+    (nx, ny)
 }
 
 fn hide_overlay_window(hwnd: HWND) {
@@ -374,11 +426,15 @@ fn show_overlay_window(hwnd: HWND, text: String, dark: bool) -> bool {
         return false;
     };
 
-    let (w, h) = measure_overlay_size(hwnd, &text, dpi);
-    let caret_h = (caret.bottom - caret.top).max(scale_px(14, dpi));
-    let raw_x = caret.right + scale_px(2, dpi);
-    let raw_y = caret.top + (caret_h - h) / 2;
-    let (x, y) = clamp_to_monitor(raw_x, raw_y, w, h);
+    let wa_max_w = monitor_work_area(POINT {
+        x: caret.right,
+        y: caret.top,
+    })
+    .map(|wa| (wa.right - wa.left - scale_px(16, dpi)).max(scale_px(120, dpi)))
+    .unwrap_or_else(|| scale_px(560, dpi));
+
+    let (w, h) = measure_overlay_size(hwnd, &text, dpi, wa_max_w);
+    let (x, y) = place_overlay(caret, w, h, dpi);
 
     let was_visible = RENDER_STATE.with(|cell| {
         let mut st = cell.borrow_mut();
@@ -393,7 +449,7 @@ fn show_overlay_window(hwnd: HWND, text: String, dark: bool) -> bool {
         prev
     });
 
-    let radius = scale_px(8, dpi);
+    let radius = scale_px(6, dpi);
     unsafe {
         if !was_visible {
             let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), GHOST_FADE_STEPS[0], LWA_ALPHA);
@@ -483,21 +539,21 @@ fn paint_overlay(hwnd: HWND) {
 
     let (bg_col, border_col, text_col, pill_bg_col, pill_border_col, pill_text_col) = if dark {
         (
-            rgb(0x18, 0x18, 0x15),
-            rgb(0x32, 0x32, 0x2C),
-            rgb(0x9C, 0x99, 0x90),
-            rgb(0x23, 0x23, 0x1F),
-            rgb(0x3E, 0x3E, 0x37),
-            rgb(0x8C, 0x8A, 0x81),
+            rgb(0x1A, 0x1A, 0x17),
+            rgb(0x2E, 0x2E, 0x29),
+            rgb(0xA3, 0xA1, 0x98),
+            rgb(0x1F, 0x1F, 0x1B),
+            rgb(0x36, 0x36, 0x30),
+            rgb(0x76, 0x74, 0x6C),
         )
     } else {
         (
             rgb(0xFC, 0xFB, 0xF8),
-            rgb(0xE0, 0xDE, 0xD5),
-            rgb(0x78, 0x76, 0x6F),
-            rgb(0xEF, 0xED, 0xE8),
-            rgb(0xD6, 0xD3, 0xC8),
-            rgb(0x6E, 0x6C, 0x65),
+            rgb(0xE4, 0xE2, 0xDA),
+            rgb(0x7B, 0x79, 0x71),
+            rgb(0xF5, 0xF4, 0xEF),
+            rgb(0xDD, 0xDB, 0xD2),
+            rgb(0x96, 0x94, 0x8C),
         )
     };
 
@@ -508,35 +564,27 @@ fn paint_overlay(hwnd: HWND) {
         let border_pen = CreatePen(PS_SOLID, 1, border_col);
         let old_brush = SelectObject(hdc, bg_brush);
         let old_pen = SelectObject(hdc, border_pen);
-        let radius = scale_px(10, dpi);
+        let radius = scale_px(6, dpi);
         let _ = RoundRect(hdc, 0, 0, rc.right, rc.bottom, radius, radius);
 
         let _ = SetBkMode(hdc, TRANSPARENT);
 
-        let font_pill = create_ui_font(scale_px(10, dpi), FW_MEDIUM.0 as i32);
+        let m = compute_overlay_metrics(hdc, &text, dpi, rc.right.max(scale_px(560, dpi)));
+        let font_pill = create_ui_font(scale_px(8, dpi), FW_NORMAL.0 as i32);
         let old_font = SelectObject(hdc, font_pill);
-        let pill_label = to_wide_null("Tab");
-        let pill_len = pill_label.len() - 1;
-        let mut pill_sz = windows::Win32::Foundation::SIZE::default();
-        let _ = GetTextExtentPoint32W(hdc, &pill_label[..pill_len], &mut pill_sz);
 
-        let pad_x = scale_px(8, dpi);
-        let gap = scale_px(6, dpi);
-        let pill_pad_x = scale_px(5, dpi);
-        let pill_w = pill_sz.cx + pill_pad_x * 2;
-        let pill_h = pill_sz.cy + scale_px(3, dpi);
-        let pill_right = rc.right - pad_x;
-        let pill_left = (pill_right - pill_w).max(pad_x);
-        let pill_top = (rc.bottom - pill_h) / 2;
-        let pill_bottom = pill_top + pill_h;
+        let pill_right = rc.right - m.pad_x;
+        let pill_left = (pill_right - m.pill_w).max(m.pad_x);
+        let pill_top = (rc.bottom - m.pill_h) / 2;
+        let pill_bottom = pill_top + m.pill_h;
 
         let font_main = create_ui_font(scale_px(13, dpi), FW_NORMAL.0 as i32);
         SelectObject(hdc, font_main);
         let _ = SetTextColor(hdc, text_col);
         let mut text_rc = RECT {
-            left: pad_x,
+            left: m.pad_x,
             top: 0,
-            right: (pill_left - gap).max(pad_x),
+            right: (pill_left - m.gap).max(m.pad_x),
             bottom: rc.bottom,
         };
         draw_text_safe(
@@ -550,7 +598,7 @@ fn paint_overlay(hwnd: HWND) {
         let pill_pen = CreatePen(PS_SOLID, 1, pill_border_col);
         SelectObject(hdc, pill_brush);
         SelectObject(hdc, pill_pen);
-        let pill_radius = scale_px(6, dpi);
+        let pill_radius = scale_px(4, dpi);
         let _ = RoundRect(
             hdc,
             pill_left,

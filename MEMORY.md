@@ -335,3 +335,16 @@ Người dùng gõ thật 407 phím với `tools/key-trace` và báo ba lỗi:
 - **Đã thử bằng phím thật trên macOS:** Safari (ô văn bản, mật khẩu, chat, gợi ý), dịch vùng chọn trong TextEdit (clipboard được trả lại), báo "Không có vùng chọn", Esc, Tab trong Terminal.
 - **Phát hành:** v0.0.15 công khai ngày 2026-12-26 theo yêu cầu của người dùng. Gói macOS chỉ có `arm64`. Bản Windows chưa được gõ thử trên máy thật; ghi chú phát hành có nêu.
 - **Khi phát hành:** không commit giữa lúc gắn thẻ và lúc `release-macos.sh --upload` xong; bản v0.1.x có số cao hơn nên `--publish` đặt nhãn "Latest" rõ ràng.
+
+---
+
+## 23. Kiểm toán Hallmark, tinh gọn UI/UX icon-led & sửa lỗi Ghost Inline (`v0.0.16`, `2026-12-26`)
+
+- **Sửa Ghost Inline (`GhostOverlayController.swift` & `ghost_overlay.rs`):**
+  - **Không đè chữ đang viết:** macOS đối chiếu thêm `AXBoundsForRange` của ký tự ngay trước (`cfRange.location - 1`), loại trừ rect `(0,0)` / caret rỗng quá rộng, ẩn ngay panel trước khi dời khi gõ tiếp (`keepShowing` 30ms); cả macOS và Windows đặt gợi ý cách con trỏ (`+8px` / `+6px`) và khi tràn mép phải thì chuyển sang dòng kề bên thay vì kéo ngược sang trái đè lên chữ.
+  - **Hiển thị đủ chữ gợi ý:** macOS đo trực tiếp bằng `NSAttributedString.size()` + bù `8px` cell inset, trần rộng động `min(520, max(280, screen*0.42))`, cao theo text; Windows dùng chung `compute_overlay_metrics` cho cả đo và vẽ, nâng trần `560px` + bù `8px` ClearType.
+  - **Nền mờ trong suốt & `Tab` nhỏ dịu:** macOS dùng alpha nền `0.56`/`0.62`, viền `0.5px`, `Tab` `8.5pt` mờ `0.32–0.34`; Windows hạ fade alpha `[36, 78, 118, 154]`, `Tab` `8px` `FW_NORMAL` màu dịu.
+- **Đồng bộ & tinh gọn 5 giao diện HTML (`crates/zgo-ui/assets/*.html`):**
+  - Khóa chung token *Warm Paper & Matte Ink* (`--radius-xs/sm/md/pill`, `--ease-out`, `border-top: 2px solid var(--accent)`, SVG `brand-mark`, `Hallmark · pre-emit critique`).
+  - Xóa sạch tên bên thứ ba trên UI/comment/placeholder (và mở rộng kiểm tra tự động trong `crates/zgo-ui/src/lib.rs`), xóa toàn bộ đoạn văn hướng dẫn kiểu AI (`.page-desc`, `.row-desc`, banner sọc trái `permissions.html`), chuyển sang bố cục **icon + nhãn ngắn + công tắc + droplist** (`compact.html` 4-cột quick dock gọn trong `380×500`, `search.html` gộp 11 chip lọc vào droplist + công tắc `.switch`, `index.html` thay 5 thẻ kiểu gõ bằng droplist & làm dịu ghost trong sandbox, `translate.html` gọn thanh ngôn ngữ & dùng icon).
+- **Kiểm chứng:** `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (**98/98 PASS**), `node --check` 5 HTML scripts OK, `./scripts/build-macos.sh` OK (`dist/macos/zGo.app`, ký chứng chỉ cố định zGo), `cargo xwin clippy` x64 Windows PASS (0 warnings).

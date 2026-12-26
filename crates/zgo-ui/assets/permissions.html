@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>zGo — Cấp quyền hệ thống</title>
+  <title>zGo — Quyền hệ thống</title>
   <style>
     /* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5 */
-    /* First-launch permissions onboarding sheet — Warm Paper & Matte Ink, 100% offline */
+    /* Minimal icon-led permissions sheet — Warm Paper & Matte Ink, 100% offline */
 
     :root {
       --bg-canvas: #F7F6F3;
@@ -37,6 +37,7 @@
 
       --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
       --dur-fast: 110ms;
+      --dur-mid: 170ms;
       color-scheme: light;
     }
 
@@ -112,10 +113,27 @@
       outline-offset: 2px;
     }
 
+    .icon {
+      width: 16px;
+      height: 16px;
+      flex: 0 0 16px;
+      stroke: currentColor;
+      stroke-width: 1.65;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      fill: none;
+    }
+
+    .icon-sm {
+      width: 14px;
+      height: 14px;
+      flex: 0 0 14px;
+    }
+
     .shell {
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 14px;
       min-height: 100vh;
       padding: 18px 20px 16px;
       border-top: 2px solid var(--accent);
@@ -123,7 +141,7 @@
 
     .head {
       display: flex;
-      align-items: flex-start;
+      align-items: center;
       justify-content: space-between;
       gap: 12px;
     }
@@ -132,12 +150,13 @@
       display: flex;
       align-items: center;
       gap: 10px;
+      min-width: 0;
     }
 
     .brand-mark {
-      width: 28px;
-      height: 28px;
-      flex: 0 0 28px;
+      width: 26px;
+      height: 26px;
+      flex: 0 0 26px;
     }
 
     .title {
@@ -145,14 +164,9 @@
       font-family: var(--font-display);
       font-size: 20px;
       font-weight: 600;
+      font-style: normal;
       letter-spacing: -0.02em;
       line-height: 1.15;
-    }
-
-    .subtitle {
-      margin: 4px 0 0;
-      font-size: 12.5px;
-      color: var(--ink-muted);
     }
 
     .chip {
@@ -160,7 +174,7 @@
       align-items: center;
       gap: 6px;
       height: 24px;
-      padding: 0 9px;
+      padding: 0 10px;
       border-radius: var(--radius-pill);
       border: 1px solid var(--border-strong);
       background-color: var(--bg-surface);
@@ -190,20 +204,6 @@
       color: var(--warning);
     }
 
-    .banner {
-      padding: 10px 12px;
-      border: 1px solid var(--border-strong);
-      border-left: 3px solid var(--accent);
-      border-radius: var(--radius-md);
-      background-color: var(--bg-surface);
-      font-size: 12px;
-      color: var(--ink-primary);
-    }
-
-    .banner strong {
-      font-weight: 600;
-    }
-
     .list {
       display: flex;
       flex-direction: column;
@@ -215,14 +215,27 @@
 
     .perm-row {
       display: flex;
-      align-items: flex-start;
+      align-items: center;
       justify-content: space-between;
       gap: 12px;
-      padding: 12px 14px;
+      padding: 13px 14px;
     }
 
     .perm-row + .perm-row {
       border-top: 1px solid var(--border-hairline);
+    }
+
+    .perm-left {
+      display: flex;
+      align-items: flex-start;
+      gap: 11px;
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+
+    .perm-icon {
+      margin-top: 2px;
+      color: var(--ink-muted);
     }
 
     .perm-info {
@@ -233,7 +246,7 @@
     .perm-title-line {
       display: flex;
       align-items: center;
-      gap: 7px;
+      gap: 8px;
       flex-wrap: wrap;
     }
 
@@ -246,8 +259,8 @@
     .tag {
       display: inline-flex;
       align-items: center;
-      height: 17px;
-      padding: 0 5px;
+      height: 18px;
+      padding: 0 6px;
       border-radius: var(--radius-xs);
       border: 1px solid var(--border-hairline);
       background-color: var(--bg-subtle);
@@ -256,6 +269,7 @@
       font-weight: 600;
       letter-spacing: 0.02em;
       text-transform: uppercase;
+      white-space: nowrap;
     }
 
     .tag.is-req {
@@ -270,31 +284,17 @@
       color: var(--accent);
     }
 
-    .perm-desc {
-      margin: 4px 0 0;
-      font-size: 11.5px;
-      color: var(--ink-muted);
-      line-height: 1.4;
-    }
-
     .perm-path {
-      margin: 5px 0 0;
+      margin-top: 5px;
       font-family: var(--font-mono);
       font-size: 10.5px;
-      color: var(--ink-primary);
+      color: var(--ink-muted);
       background-color: var(--bg-subtle);
       border: 1px solid var(--border-hairline);
       border-radius: var(--radius-xs);
-      padding: 3px 6px;
+      padding: 2px 6px;
       display: inline-block;
-    }
-
-    .perm-actions {
-      display: flex;
-      flex-direction: column;
-      align-items: flex-end;
-      gap: 6px;
-      flex: 0 0 auto;
+      overflow-wrap: anywhere;
     }
 
     .btn {
@@ -302,8 +302,8 @@
       align-items: center;
       justify-content: center;
       gap: 6px;
-      height: 29px;
-      padding: 0 11px;
+      height: 30px;
+      padding: 0 12px;
       border: 1px solid var(--border-strong);
       border-radius: var(--radius-sm);
       background-color: var(--bg-surface);
@@ -311,12 +311,18 @@
       font-size: 12px;
       font-weight: 500;
       white-space: nowrap;
+      flex: 0 0 auto;
       transition: background-color var(--dur-fast) var(--ease-out),
-                  border-color var(--dur-fast) var(--ease-out);
+                  border-color var(--dur-fast) var(--ease-out),
+                  transform var(--dur-fast) var(--ease-out);
     }
 
     .btn:hover:not(:disabled) {
       background-color: var(--bg-subtle);
+    }
+
+    .btn:active:not(:disabled) {
+      transform: translateY(1px);
     }
 
     .btn:disabled {
@@ -337,8 +343,8 @@
     }
 
     .btn-sm {
-      height: 26px;
-      padding: 0 9px;
+      height: 28px;
+      padding: 0 10px;
       font-size: 11.5px;
     }
 
@@ -346,20 +352,27 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
-      flex-wrap: wrap;
+      gap: 10px;
       padding: 9px 12px;
-      border: 1px dashed var(--border-strong);
+      border: 1px solid var(--border-hairline);
       border-radius: var(--radius-md);
-      background-color: var(--bg-subtle);
-      font-size: 11.5px;
-      color: var(--ink-muted);
+      background-color: var(--bg-surface);
+    }
+
+    .helper-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
     }
 
     .helper-path {
       font-family: var(--font-mono);
-      font-size: 10.5px;
-      color: var(--ink-primary);
+      font-size: 11px;
+      color: var(--ink-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
     .footer {
@@ -374,12 +387,16 @@
     .footer-left {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 10px;
+      min-width: 0;
     }
 
     .status-note {
       font-size: 11.5px;
       color: var(--ink-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
     .status-note.is-ok {
@@ -396,87 +413,98 @@
   </style>
 </head>
 <body>
-  <main class="shell" aria-label="Thiết lập quyền hệ thống cho zGo">
+  <main class="shell" aria-label="Quyền hệ thống">
     <header class="head">
-      <div>
-        <div class="brand-row">
-          <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
-            <rect x="2" y="2" width="60" height="60" rx="14" fill="#1B6B5A"/>
-            <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="13.25" fill="none" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="1.5"/>
-            <path d="M35.5 14.5 L42.5 11 L36.8 19.6 L33.2 19.6 Z" fill="#F7F6F3"/>
-            <path d="M19 25 H45 V29.6 L26.9 46.8 H45.5 V52 H18.5 V47.4 L36.6 30.2 H19 Z" fill="#F7F6F3"/>
-          </svg>
-          <h1 class="title">Kích hoạt quyền cho zGo</h1>
-        </div>
-        <p class="subtitle">Hoàn tất các quyền bên dưới để bộ gõ tiếng Việt, gợi ý tại chỗ và tìm kiếm hoạt động ổn định trên macOS.</p>
+      <div class="brand-row">
+        <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
+          <rect x="2" y="2" width="60" height="60" rx="14" fill="#1B6B5A"/>
+          <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="13.25" fill="none" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="1.5"/>
+          <path d="M35.5 14.5 L42.5 11 L36.8 19.6 L33.2 19.6 Z" fill="#F7F6F3"/>
+          <path d="M19 25 H45 V29.6 L26.9 46.8 H45.5 V52 H18.5 V47.4 L36.6 30.2 H19 Z" fill="#F7F6F3"/>
+        </svg>
+        <h1 class="title">Quyền hệ thống</h1>
       </div>
       <span class="chip is-warn" id="listener-chip">
         <span class="dot"></span>
-        <span id="listener-chip-text">Chưa sẵn sàng</span>
+        <span id="listener-chip-text">Chờ cấp quyền</span>
       </span>
     </header>
 
-    <section class="banner" id="os27-banner">
-      <strong>Lưu ý quan trọng trên <span id="os-ver-label">macOS 27.3</span>:</strong>
-      Apple đã tách mục <em>Accessibility</em> cũ (chỉ dành cho trình đọc màn hình). Hãy thêm <strong>zGo.app</strong> vào
-      <strong>Privacy &amp; Security &rarr; System &amp; App Protection Override</strong> và chọn <strong>Bypass System Protections</strong> để gõ tiếng Việt trong mọi ứng dụng.
-    </section>
-
-    <section class="list" aria-label="Danh sách quyền cần kích hoạt">
+    <section class="list" aria-label="Danh sách quyền">
       <div class="perm-row">
-        <div class="perm-info">
-          <div class="perm-title-line">
-            <span class="perm-name" id="ax-title">1. Điều khiển &amp; Bảo vệ Hệ thống</span>
-            <span class="tag is-req" id="ax-tag">Bắt buộc</span>
+        <div class="perm-left">
+          <svg class="icon perm-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 3l7 3v6c0 5-3.5 8-7 9-3.5-1-7-4-7-9V6l7-3z"/>
+            <path d="M9 12l2 2 4-4"/>
+          </svg>
+          <div class="perm-info">
+            <div class="perm-title-line">
+              <span class="perm-name" id="ax-title">Điều khiển hệ thống</span>
+              <span class="tag is-req" id="ax-tag">Bắt buộc</span>
+            </div>
+            <span class="perm-path" id="ax-path">Privacy &amp; Security &rarr; System &amp; App Protection Override</span>
           </div>
-          <p class="perm-desc" id="ax-desc">Cho phép chèn dấu tiếng Việt, gợi ý mờ tại con trỏ và nhận diện ứng dụng đang gõ.</p>
-          <span class="perm-path" id="ax-path">System Settings &rarr; Privacy &amp; Security &rarr; System &amp; App Protection Override</span>
         </div>
-        <div class="perm-actions">
-          <button type="button" class="btn btn-sm btn-primary" id="btn-open-ax">Mở cài đặt</button>
-        </div>
+        <button type="button" class="btn btn-sm btn-primary" id="btn-open-ax">Mở</button>
       </div>
 
       <div class="perm-row">
-        <div class="perm-info">
-          <div class="perm-title-line">
-            <span class="perm-name">2. Giám sát Bàn phím (Input Monitoring)</span>
-            <span class="tag" id="in-tag">Khuyến nghị</span>
+        <div class="perm-left">
+          <svg class="icon perm-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="2" y="5" width="20" height="14" rx="2"/>
+            <path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 15h10"/>
+          </svg>
+          <div class="perm-info">
+            <div class="perm-title-line">
+              <span class="perm-name">Giám sát bàn phím</span>
+              <span class="tag" id="in-tag">Khuyến nghị</span>
+            </div>
+            <span class="perm-path">Privacy &amp; Security &rarr; Input Monitoring</span>
           </div>
-          <p class="perm-desc">Cho phép lắng nghe phím gõ Telex / VNI và phím tắt toàn hệ thống (dữ liệu xử lý hoàn toàn cục bộ).</p>
-          <span class="perm-path">System Settings &rarr; Privacy &amp; Security &rarr; Input Monitoring</span>
         </div>
-        <div class="perm-actions">
-          <button type="button" class="btn btn-sm btn-primary" id="btn-open-in">Mở cài đặt</button>
-        </div>
+        <button type="button" class="btn btn-sm" id="btn-open-in">Mở</button>
       </div>
 
       <div class="perm-row">
-        <div class="perm-info">
-          <div class="perm-title-line">
-            <span class="perm-name">3. Ghi Màn hình (Screen Recording)</span>
-            <span class="tag" id="sr-tag">Tùy chọn</span>
+        <div class="perm-left">
+          <svg class="icon perm-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="13" rx="2"/>
+            <path d="M8 21h8M12 17v4"/>
+          </svg>
+          <div class="perm-info">
+            <div class="perm-title-line">
+              <span class="perm-name">Ghi màn hình (OCR)</span>
+              <span class="tag" id="sr-tag">Tùy chọn</span>
+            </div>
+            <span class="perm-path">Privacy &amp; Security &rarr; Screen Recording</span>
           </div>
-          <p class="perm-desc">Chỉ cần khi sử dụng tính năng chụp vùng màn hình để nhận diện chữ và dịch (OCR).</p>
-          <span class="perm-path">System Settings &rarr; Privacy &amp; Security &rarr; Screen Recording</span>
         </div>
-        <div class="perm-actions">
-          <button type="button" class="btn btn-sm" id="btn-open-sr">Mở cài đặt</button>
-        </div>
+        <button type="button" class="btn btn-sm" id="btn-open-sr">Mở</button>
       </div>
     </section>
 
     <div class="helper-row">
-      <span>Không thấy <strong>zGo</strong> trong danh sách? Bấm nút bên phải rồi kéo <span class="helper-path" id="app-path">/Applications/zGo.app</span> thả vào ô quyền.</span>
-      <button type="button" class="btn btn-sm" id="btn-reveal-app">Hiện zGo trong Finder</button>
+      <div class="helper-left">
+        <svg class="icon icon-sm perm-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
+        </svg>
+        <span class="helper-path" id="app-path">/Applications/zGo.app</span>
+      </div>
+      <button type="button" class="btn btn-sm" id="btn-reveal-app">Mở Finder</button>
     </div>
 
     <footer class="footer">
       <div class="footer-left">
-        <button type="button" class="btn" id="btn-refresh">Kiểm tra lại</button>
-        <span class="status-note" id="summary-note">Đang tự kiểm tra mỗi giây...</span>
+        <button type="button" class="btn" id="btn-refresh">
+          <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
+            <path d="M21 3v6h-6"/>
+          </svg>
+          <span>Kiểm tra lại</span>
+        </button>
+        <span class="status-note" id="summary-note">Tự kiểm tra…</span>
       </div>
-      <button type="button" class="btn btn-primary" id="btn-finish">Hoàn tất &amp; Mở zGo</button>
+      <button type="button" class="btn btn-primary" id="btn-finish">Hoàn tất</button>
     </footer>
   </main>
 
@@ -528,16 +556,12 @@
         const active = Boolean(data.listener_active);
         const is27 = Boolean(data.is_macos_27_or_later);
 
-        $("os27-banner").hidden = !is27;
-        if (data.macos_version) {
-          $("os-ver-label").textContent = `macOS ${data.macos_version}`;
-        }
         if (is27) {
-          $("ax-title").textContent = "1. Điều khiển & Bảo vệ Hệ thống";
-          $("ax-path").textContent = "System Settings → Privacy & Security → System & App Protection Override";
+          $("ax-title").textContent = "Điều khiển hệ thống";
+          $("ax-path").textContent = "Privacy & Security → System & App Protection Override";
         } else {
-          $("ax-title").textContent = "1. Quyền Trợ năng (Accessibility)";
-          $("ax-path").textContent = "System Settings → Privacy & Security → Accessibility";
+          $("ax-title").textContent = "Quyền Trợ năng";
+          $("ax-path").textContent = "Privacy & Security → Accessibility";
         }
         if (data.app_path) {
           $("app-path").textContent = data.app_path;
@@ -550,11 +574,10 @@
         const btnAx = $("btn-open-ax");
         const btnIn = $("btn-open-in");
         const btnSr = $("btn-open-sr");
-        btnAx.textContent = ax ? "Đã kích hoạt" : "Mở cài đặt";
+        btnAx.textContent = ax ? "Đã bật" : "Mở";
         btnAx.className = ax ? "btn btn-sm" : "btn btn-sm btn-primary";
-        btnIn.textContent = inp ? "Đã kích hoạt" : "Mở cài đặt";
-        btnIn.className = inp ? "btn btn-sm" : "btn btn-sm";
-        btnSr.textContent = sr ? "Đã kích hoạt" : "Mở cài đặt";
+        btnIn.textContent = inp ? "Đã bật" : "Mở";
+        btnSr.textContent = sr ? "Đã bật" : "Mở";
 
         const chip = $("listener-chip");
         const chipText = $("listener-chip-text");
@@ -562,21 +585,19 @@
 
         if (ax && active) {
           chip.className = "chip is-ok";
-          chipText.textContent = "Bộ bắt phím đang chạy";
+          chipText.textContent = "Đang hoạt động";
           note.className = "status-note is-ok";
-          note.textContent = inp
-            ? "Đã đủ quyền. Bạn có thể gõ tiếng Việt ngay."
-            : "Bộ bắt phím đã chạy (Input Monitoring đang tắt hoặc lệch cdhash cũ).";
+          note.textContent = "Sẵn sàng";
         } else if (ax) {
           chip.className = "chip is-warn";
-          chipText.textContent = "Đang kích hoạt...";
+          chipText.textContent = "Đang kích hoạt…";
           note.className = "status-note";
-          note.textContent = "Đã có quyền điều khiển — nếu chưa chạy, hãy bật thêm Input Monitoring rồi bấm \"Kiểm tra lại\".";
+          note.textContent = "Chờ bộ bắt phím…";
         } else {
           chip.className = "chip is-warn";
-          chipText.textContent = "Cần cấp quyền";
+          chipText.textContent = "Chờ cấp quyền";
           note.className = "status-note";
-          note.textContent = "Tự kiểm tra mỗi giây khi bạn bật quyền trong System Settings.";
+          note.textContent = "Tự kiểm tra…";
         }
       }
 

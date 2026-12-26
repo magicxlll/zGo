@@ -1,12 +1,14 @@
-<!DOCTYPE html>
-<html lang="vi">
+<!doctype html>
+<html lang="vi" data-theme="system">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>zGo — Tìm kiếm tức thì</title>
+  <title>zGo Tìm kiếm</title>
   <style>
+    /* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5 */
+    /* Precision file & content search lens — Warm Paper & Matte Ink, 100% offline */
+
     :root {
-      color-scheme: light;
       --bg-canvas: #F7F6F3;
       --bg-surface: #FFFFFF;
       --bg-subtle: #EFEDE8;
@@ -23,19 +25,27 @@
       --warning: #8F5B00;
       --warning-soft: #FBF3DC;
       --focus-ring: #1B6B5A;
+      --thumb-bg: #FFFFFF;
+      --thumb-border: rgba(22, 22, 20, 0.14);
+      --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%235F5E58' stroke-width='1.65' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.5l3 3 3-3'/%3E%3C/svg%3E");
 
       --font-display: 'Iowan Old Style', 'Palatino Linotype', 'Georgia', serif;
       --font-ui: 'Segoe UI Variable Text', 'SF Pro Text', 'Helvetica Neue', system-ui, sans-serif;
       --font-mono: 'Cascadia Mono', 'SF Mono', 'JetBrains Mono', ui-monospace, monospace;
-      --radius-sm: 8px;
-      --radius-md: 12px;
+
+      --radius-xs: 4px;
+      --radius-sm: 6px;
+      --radius-md: 8px;
       --radius-pill: 999px;
-      --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+
+      --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+      --dur-fast: 110ms;
+      --dur-mid: 170ms;
+      color-scheme: light;
     }
 
     @media (prefers-color-scheme: dark) {
       :root:not([data-theme="light"]) {
-        color-scheme: dark;
         --bg-canvas: #121210;
         --bg-surface: #1A1A17;
         --bg-subtle: #23231F;
@@ -52,11 +62,14 @@
         --warning: #E5B454;
         --warning-soft: #332711;
         --focus-ring: #58C6AC;
+        --thumb-bg: #F2F1EC;
+        --thumb-border: rgba(13, 20, 18, 0.32);
+        --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%23A3A198' stroke-width='1.65' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.5l3 3 3-3'/%3E%3C/svg%3E");
+        color-scheme: dark;
       }
     }
 
     :root[data-theme="dark"] {
-      color-scheme: dark;
       --bg-canvas: #121210;
       --bg-surface: #1A1A17;
       --bg-subtle: #23231F;
@@ -73,9 +86,15 @@
       --warning: #E5B454;
       --warning-soft: #332711;
       --focus-ring: #58C6AC;
+      --thumb-bg: #F2F1EC;
+      --thumb-border: rgba(13, 20, 18, 0.32);
+      --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%23A3A198' stroke-width='1.65' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.5l3 3 3-3'/%3E%3C/svg%3E");
+      color-scheme: dark;
     }
 
     *, *::before, *::after { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+
     html, body {
       margin: 0;
       padding: 0;
@@ -88,10 +107,33 @@
       overflow-x: clip;
       -webkit-font-smoothing: antialiased;
     }
+
+    button, input, select { font-family: var(--font-ui); color: inherit; }
     :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-    [hidden] { display: none !important; }
+
     @media (prefers-reduced-motion: reduce) {
-      *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
+      *, *::before, *::after {
+        animation-duration: .001ms !important;
+        transition-duration: .001ms !important;
+      }
+    }
+
+    .icon {
+      width: 14px;
+      height: 14px;
+      flex: 0 0 14px;
+      stroke: currentColor;
+      stroke-width: 1.65;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      fill: none;
+    }
+
+    .icon-lens {
+      width: 16px;
+      height: 16px;
+      flex: 0 0 16px;
+      color: var(--accent);
     }
 
     .shell {
@@ -100,57 +142,87 @@
       height: 100vh;
       min-height: 400px;
       padding: 12px 14px 10px;
-      gap: 9px;
+      gap: 10px;
+      border-top: 2px solid var(--accent);
     }
 
-    /* Hero Precision Search Lens */
+    /* Search Lens Bar */
     .lens-bar {
       display: flex;
       align-items: center;
-      gap: 10px;
-      padding: 8px 12px;
+      gap: 8px;
+      padding: 7px 10px 7px 12px;
       border-radius: var(--radius-md);
       background: var(--bg-surface);
       border: 1px solid var(--border-strong);
       flex: 0 0 auto;
-      transition: border-color 140ms var(--ease-out), box-shadow 140ms var(--ease-out);
+      transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
     }
+
     .lens-bar:focus-within {
       border-color: var(--accent);
       box-shadow: 0 0 0 3px var(--accent-soft);
     }
+
     .lens-input {
       flex: 1 1 auto;
       min-width: 0;
       border: 0;
       background: transparent;
       color: var(--ink-primary);
-      font-family: var(--font-ui);
-      font-size: 16px;
+      font-size: 15px;
       font-weight: 500;
       outline: none;
     }
-    .lens-input::placeholder { color: var(--ink-muted); font-weight: 400; }
+
+    .lens-input::placeholder {
+      color: var(--ink-muted);
+      font-weight: 400;
+    }
+
+    .select {
+      appearance: none;
+      -webkit-appearance: none;
+      height: 28px;
+      padding: 0 26px 0 9px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-hairline);
+      background-color: var(--bg-subtle);
+      background-image: var(--select-chevron);
+      background-repeat: no-repeat;
+      background-position: right 8px center;
+      background-size: 12px 12px;
+      color: var(--ink-primary);
+      font-size: 11.5px;
+      font-weight: 500;
+      cursor: pointer;
+      flex: 0 0 auto;
+      transition: border-color var(--dur-fast) var(--ease-out);
+    }
+
+    .select:hover { border-color: var(--border-strong); }
 
     .seg {
       display: inline-flex;
       padding: 2px;
-      border-radius: 7px;
+      border-radius: var(--radius-sm);
       border: 1px solid var(--border-hairline);
       background: var(--bg-subtle);
       flex: 0 0 auto;
     }
+
     .seg button {
       border: 0;
       background: transparent;
       color: var(--ink-muted);
-      font: inherit;
       font-size: 11.5px;
       font-weight: 500;
       padding: 3px 8px;
-      border-radius: 5px;
+      border-radius: var(--radius-xs);
       cursor: pointer;
+      white-space: nowrap;
     }
+
     .seg button[aria-pressed="true"] {
       background: var(--bg-surface);
       color: var(--accent);
@@ -165,35 +237,6 @@
       white-space: nowrap;
     }
 
-    /* Filter Chips & Fuzzy Banner */
-    .filter-row {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      overflow-x: auto;
-      flex: 0 0 auto;
-      padding-bottom: 1px;
-    }
-    .cat-chip {
-      border: 1px solid var(--border-hairline);
-      background: var(--bg-surface);
-      color: var(--ink-muted);
-      font: inherit;
-      font-size: 11.5px;
-      font-weight: 500;
-      padding: 3px 9px;
-      border-radius: var(--radius-pill);
-      cursor: pointer;
-      white-space: nowrap;
-    }
-    .cat-chip:hover { border-color: var(--border-strong); color: var(--ink-primary); }
-    .cat-chip[aria-pressed="true"] {
-      border-color: var(--accent);
-      background: var(--accent-soft);
-      color: var(--accent);
-      font-weight: 600;
-    }
-
     .typo-bar {
       padding: 5px 10px;
       border-radius: var(--radius-sm);
@@ -206,17 +249,17 @@
       gap: 6px;
       flex: 0 0 auto;
     }
+
     .typo-bar button {
       border: 0;
       background: transparent;
       color: var(--warning);
-      font: inherit;
       font-weight: 700;
       text-decoration: underline;
       cursor: pointer;
     }
 
-    /* Split 58/42 Results + Preview Body */
+    /* Split 58/42 Results + Preview */
     .body-split {
       flex: 1 1 auto;
       min-height: 0;
@@ -227,11 +270,13 @@
       background: var(--bg-surface);
       overflow: hidden;
     }
+
     .results-col {
       overflow-y: auto;
       border-right: 1px solid var(--border-hairline);
       padding: 4px;
     }
+
     .result-row {
       display: flex;
       align-items: flex-start;
@@ -244,34 +289,37 @@
       color: inherit;
       text-align: left;
       cursor: pointer;
+      transition: background-color var(--dur-fast) var(--ease-out);
     }
+
     .result-row:hover { background: var(--bg-subtle); }
     .result-row.is-selected {
       background: var(--accent-soft);
       border-color: var(--accent);
     }
+
     .row-icon {
       width: 28px;
       height: 28px;
-      border-radius: 6px;
+      border-radius: var(--radius-sm);
       background: var(--bg-subtle);
       color: var(--ink-muted);
       display: grid;
       place-items: center;
       flex: 0 0 28px;
       font-family: var(--font-mono);
-      font-size: 9.5px;
+      font-size: 9px;
       font-weight: 700;
       margin-top: 1px;
     }
+
     .result-row.is-selected .row-icon {
       background: var(--accent);
       color: var(--accent-ink);
     }
-    .row-main {
-      min-width: 0;
-      flex: 1 1 auto;
-    }
+
+    .row-main { min-width: 0; flex: 1 1 auto; }
+
     .row-name {
       font-size: 13px;
       font-weight: 600;
@@ -280,6 +328,7 @@
       overflow: hidden;
       text-overflow: ellipsis;
     }
+
     .row-path {
       font-family: var(--font-mono);
       font-size: 11px;
@@ -288,6 +337,7 @@
       overflow: hidden;
       text-overflow: ellipsis;
     }
+
     .row-meta {
       display: flex;
       flex-direction: column;
@@ -295,19 +345,22 @@
       gap: 3px;
       flex: 0 0 auto;
     }
+
     .match-badge {
       font-family: var(--font-mono);
       font-size: 9.5px;
       font-weight: 600;
       padding: 1px 5px;
-      border-radius: 4px;
+      border-radius: var(--radius-xs);
       background: var(--bg-subtle);
       color: var(--ink-muted);
     }
+
     .match-badge.is-content {
       background: var(--accent-soft);
       color: var(--accent);
     }
+
     mark.hl {
       background: var(--accent-soft);
       color: var(--accent);
@@ -317,13 +370,12 @@
     }
 
     .empty-state {
-      padding: 36px 20px;
+      padding: 40px 20px;
       text-align: center;
       color: var(--ink-muted);
       font-size: 13px;
     }
 
-    /* Preview Pane */
     .preview-col {
       display: flex;
       flex-direction: column;
@@ -331,21 +383,25 @@
       min-height: 0;
       background: var(--bg-canvas);
       padding: 14px;
-      gap: 10px;
+      gap: 9px;
     }
+
     .prev-title {
       font-family: var(--font-display);
       font-size: 17px;
       font-weight: 600;
+      font-style: normal;
       margin: 0;
       overflow-wrap: break-word;
     }
+
     .prev-path {
       font-family: var(--font-mono);
       font-size: 11px;
       color: var(--ink-muted);
       word-break: break-all;
     }
+
     .prev-snippet {
       flex: 1 1 auto;
       min-height: 0;
@@ -360,6 +416,7 @@
       white-space: pre-wrap;
       overflow-wrap: break-word;
     }
+
     .prev-actions {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -378,18 +435,58 @@
       border: 1px solid var(--border-hairline);
       background: var(--bg-surface);
       color: var(--ink-primary);
-      font: inherit;
       font-size: 12px;
       font-weight: 500;
       cursor: pointer;
       white-space: nowrap;
+      transition: background-color var(--dur-fast) var(--ease-out),
+                  border-color var(--dur-fast) var(--ease-out),
+                  transform var(--dur-fast) var(--ease-out);
     }
+
     .btn:hover:not(:disabled) { background: var(--bg-subtle); border-color: var(--border-strong); }
-    .btn-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+    .btn:active:not(:disabled) { transform: translateY(1px); }
+    .btn-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
     .btn-primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
     .btn:disabled { opacity: 0.45; cursor: not-allowed; }
 
-    /* Drawer for Folders & Index Settings */
+    /* Matte Toggle Switch */
+    .switch {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      width: 34px;
+      height: 20px;
+      padding: 2px;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-pill);
+      background-color: var(--bg-subtle);
+      cursor: pointer;
+      flex: 0 0 34px;
+      transition: background-color var(--dur-mid) var(--ease-out),
+                  border-color var(--dur-mid) var(--ease-out);
+    }
+
+    .switch[aria-checked="true"] {
+      background-color: var(--accent);
+      border-color: var(--accent);
+    }
+
+    .switch-thumb {
+      width: 14px;
+      height: 14px;
+      border-radius: var(--radius-pill);
+      background-color: var(--thumb-bg);
+      border: 1px solid var(--thumb-border);
+      transition: transform var(--dur-mid) var(--ease-out);
+    }
+
+    .switch[aria-checked="true"] .switch-thumb {
+      transform: translateX(14px);
+      border-color: transparent;
+    }
+
+    /* Settings Drawer */
     .settings-drawer {
       padding: 10px 12px;
       border-radius: var(--radius-md);
@@ -400,22 +497,54 @@
       gap: 8px;
       flex: 0 0 auto;
     }
+
+    .drawer-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .drawer-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink-primary);
+    }
+
+    .drawer-controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .switch-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 11.5px;
+      color: var(--ink-muted);
+      cursor: pointer;
+    }
+
     .roots-list {
       display: flex;
       flex-wrap: wrap;
       gap: 5px;
     }
+
     .root-chip {
       display: inline-flex;
       align-items: center;
       gap: 5px;
       padding: 2px 8px;
-      border-radius: 6px;
+      border-radius: var(--radius-xs);
       background: var(--bg-subtle);
       border: 1px solid var(--border-hairline);
       font-family: var(--font-mono);
       font-size: 11px;
     }
+
     .root-chip button {
       border: 0;
       background: transparent;
@@ -425,6 +554,26 @@
       font-size: 13px;
     }
 
+    .root-form {
+      display: flex;
+      gap: 6px;
+    }
+
+    .root-input {
+      flex: 1 1 auto;
+      height: 29px;
+      padding: 0 10px;
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-sm);
+      background: var(--bg-canvas);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--ink-primary);
+      outline: none;
+    }
+
+    .root-input:focus { border-color: var(--accent); }
+
     .footer {
       display: flex;
       align-items: center;
@@ -432,18 +581,29 @@
       gap: 8px;
       flex: 0 0 auto;
     }
+
     .kbd-hint {
       font-size: 11px;
       color: var(--ink-muted);
       display: flex;
       align-items: center;
       gap: 6px;
+      min-width: 0;
+      overflow: hidden;
     }
+
+    .footer-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex: 0 0 auto;
+    }
+
     kbd {
       font-family: var(--font-mono);
       font-size: 10px;
       padding: 1px 4px;
-      border-radius: 4px;
+      border-radius: var(--radius-xs);
       background: var(--bg-subtle);
       border: 1px solid var(--border-hairline);
       border-bottom: 2px solid var(--border-strong);
@@ -453,7 +613,7 @@
     .scroll-area { scrollbar-width: thin; scrollbar-color: transparent transparent; }
     .scroll-area:hover, .scroll-area.is-scrolling { scrollbar-color: var(--border-strong) transparent; }
     .scroll-area::-webkit-scrollbar { width: 6px; height: 6px; }
-    .scroll-area::-webkit-scrollbar-thumb { background: transparent; border-radius: 99px; }
+    .scroll-area::-webkit-scrollbar-thumb { background: transparent; border-radius: var(--radius-pill); }
     .scroll-area:hover::-webkit-scrollbar-thumb, .scroll-area.is-scrolling::-webkit-scrollbar-thumb { background: var(--border-strong); }
 
     @media (max-width: 640px) {
@@ -465,63 +625,91 @@
 <body>
   <div class="shell">
     <div class="lens-bar">
-      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" style="color:var(--accent);flex:0 0 16px;" aria-hidden="true"><circle cx="7" cy="7" r="4.8"/><path d="M10.7 10.7 14 14"/></svg>
-      <input id="q-input" class="lens-input" type="text" placeholder="Tìm tên tệp hoặc nội dung (vd: bao cao ext:pdf -draft)..." autocomplete="off" spellcheck="false">
-      <div class="seg" role="group" aria-label="Chế độ tìm kiếm">
+      <svg class="icon icon-lens" viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="11" cy="11" r="6"/>
+        <path d="M20 20l-4.2-4.2"/>
+      </svg>
+      <input id="q-input" class="lens-input" type="text" placeholder="Tìm tệp hoặc nội dung…" autocomplete="off" spellcheck="false">
+      <select id="sel-cat" class="select" aria-label="Loại tệp">
+        <option value="all">Mọi loại</option>
+        <option value="folder">Thư mục</option>
+        <option value="document">Tài liệu</option>
+        <option value="pdf">PDF</option>
+        <option value="spreadsheet">Bảng tính</option>
+        <option value="code">Mã nguồn</option>
+        <option value="text">Văn bản</option>
+        <option value="image">Hình ảnh</option>
+        <option value="audio">Âm thanh</option>
+        <option value="video">Video</option>
+        <option value="archive">Tệp nén</option>
+      </select>
+      <div class="seg" role="group" aria-label="Phạm vi">
         <button type="button" data-mode="all" aria-pressed="true">Tất cả</button>
-        <button type="button" data-mode="names" aria-pressed="false">Tên tệp</button>
+        <button type="button" data-mode="names" aria-pressed="false">Tên</button>
         <button type="button" data-mode="contents" aria-pressed="false">Nội dung</button>
       </div>
-      <span class="stat-num" id="q-stats">0 mục</span>
-    </div>
-
-    <div class="filter-row scroll-area" role="group" aria-label="Lọc loại tệp">
-      <button type="button" class="cat-chip" data-cat="all" aria-pressed="true">Tất cả</button>
-      <button type="button" class="cat-chip" data-cat="folder" aria-pressed="false">Thư mục</button>
-      <button type="button" class="cat-chip" data-cat="document" aria-pressed="false">Tài liệu</button>
-      <button type="button" class="cat-chip" data-cat="pdf" aria-pressed="false">PDF</button>
-      <button type="button" class="cat-chip" data-cat="spreadsheet" aria-pressed="false">Bảng tính</button>
-      <button type="button" class="cat-chip" data-cat="code" aria-pressed="false">Mã nguồn</button>
-      <button type="button" class="cat-chip" data-cat="text" aria-pressed="false">Văn bản</button>
-      <button type="button" class="cat-chip" data-cat="image" aria-pressed="false">Hình ảnh</button>
-      <button type="button" class="cat-chip" data-cat="audio" aria-pressed="false">Âm thanh</button>
-      <button type="button" class="cat-chip" data-cat="video" aria-pressed="false">Video</button>
-      <button type="button" class="cat-chip" data-cat="archive" aria-pressed="false">Tệp nén</button>
+      <span class="stat-num" id="q-stats">0</span>
     </div>
 
     <div class="typo-bar" id="typo-bar" hidden>
-      <span>Không tìm thấy. Ý bạn là</span>
+      <span>Ý bạn là</span>
       <button type="button" id="btn-typo-fix">—</button>
       <span>?</span>
     </div>
 
     <div class="body-split">
-      <div class="results-col scroll-area" id="results-list" role="listbox" aria-label="Kết quả tìm kiếm">
-        <div class="empty-state">Đang nạp chỉ mục...</div>
+      <div class="results-col scroll-area" id="results-list" role="listbox" aria-label="Kết quả">
+        <div class="empty-state">Đang nạp…</div>
       </div>
 
       <aside class="preview-col" aria-label="Xem trước">
-        <h2 class="prev-title" id="prev-name">Chọn một mục để xem trước</h2>
+        <h2 class="prev-title" id="prev-name">Xem trước</h2>
         <div class="prev-path" id="prev-path">—</div>
         <div class="stat-num" id="prev-meta">—</div>
-        <div class="prev-snippet scroll-area" id="prev-snippet">Hỗ trợ lọc nhanh: ext:pdf;docx, type:code, size:&gt;1mb, modified:7d, "cụm chính xác", -loại_trừ.</div>
+        <div class="prev-snippet scroll-area" id="prev-snippet">Chọn mục để xem nội dung.</div>
         <div class="prev-actions">
-          <button type="button" class="btn btn-primary" id="btn-open-file" disabled>Mở tệp</button>
-          <button type="button" class="btn" id="btn-reveal" disabled>Mở thư mục</button>
-          <button type="button" class="btn" id="btn-copy-path" disabled>Chép đường dẫn</button>
-          <button type="button" class="btn" id="btn-translate-snip" disabled>Dịch đoạn trích</button>
+          <button type="button" class="btn btn-primary" id="btn-open-file" disabled>
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M14 3h7v7M10 14L21 3"/>
+              <path d="M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/>
+            </svg>
+            <span>Mở</span>
+          </button>
+          <button type="button" class="btn" id="btn-reveal" disabled>
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
+            </svg>
+            <span>Thư mục</span>
+          </button>
+          <button type="button" class="btn" id="btn-copy-path" disabled>
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="9" y="9" width="11" height="11" rx="2"/>
+              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+            </svg>
+            <span>Đường dẫn</span>
+          </button>
+          <button type="button" class="btn" id="btn-translate-snip" disabled>
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 6h10M9 4v2M6 6c0 4 3 7 6 9M12 6c-1 3-3 6-6 9"/>
+              <path d="M14 19l3-8 3 8M15 16.5h4"/>
+            </svg>
+            <span>Dịch</span>
+          </button>
         </div>
       </aside>
     </div>
 
     <section class="settings-drawer" id="drawer" hidden>
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-        <span style="font-size:12px;font-weight:600;">Thư mục lập chỉ mục &amp; Phím tắt</span>
-        <div style="display:flex;align-items:center;gap:8px;">
-          <label style="font-size:11.5px;color:var(--ink-muted);display:flex;align-items:center;gap:4px;">
-            <input type="checkbox" id="chk-index-content" checked> Đọc nội dung
-          </label>
-          <select id="sel-hotkey" class="btn" style="height:26px;padding:0 6px;font-size:11.5px;" aria-label="Phím tắt Tìm kiếm">
+      <div class="drawer-head">
+        <span class="drawer-title">Thư mục &amp; Phím tắt</span>
+        <div class="drawer-controls">
+          <div class="switch-label">
+            <span>Đọc nội dung</span>
+            <button type="button" class="switch" role="switch" id="chk-index-content" aria-checked="true" aria-label="Đọc nội dung">
+              <span class="switch-thumb"></span>
+            </button>
+          </div>
+          <select id="sel-hotkey" class="select" aria-label="Phím tắt Tìm kiếm">
             <option value="alt_shift_space">Alt + Shift + Space</option>
             <option value="ctrl_shift_f">Ctrl + Shift + F</option>
             <option value="ctrl_alt_space">Ctrl + Alt + Space</option>
@@ -531,24 +719,35 @@
         </div>
       </div>
       <div class="roots-list" id="roots-list"></div>
-      <form id="root-form" style="display:flex;gap:6px;">
-        <input id="root-input" class="btn" style="flex:1;justify-content:flex-start;text-align:left;cursor:text;font-family:var(--font-mono);" placeholder="Thêm đường dẫn thư mục (vd: D:\TaiLieu)..." autocomplete="off">
+      <form id="root-form" class="root-form">
+        <input id="root-input" class="root-input" placeholder="Đường dẫn thư mục…" autocomplete="off">
         <button type="submit" class="btn btn-primary">Thêm</button>
       </form>
     </section>
 
     <footer class="footer">
       <div class="kbd-hint">
-        <span id="idx-status" class="stat-num">0 tệp</span>
+        <span id="idx-status" class="stat-num">0 mục</span>
         <span>·</span>
-        <kbd>↑↓</kbd><span>chọn</span>
-        <kbd>Enter</kbd><span>mở</span>
-        <kbd>Ctrl+Enter</kbd><span>thư mục</span>
-        <kbd>Esc</kbd><span>đóng</span>
+        <kbd>↑↓</kbd>
+        <kbd>Enter</kbd>
+        <kbd>Ctrl+Enter</kbd>
+        <kbd>Esc</kbd>
       </div>
-      <div style="display:flex;gap:6px;">
-        <button type="button" class="btn" id="btn-reindex">Quét lại</button>
-        <button type="button" class="btn" id="btn-drawer">Thư mục</button>
+      <div class="footer-actions">
+        <button type="button" class="btn" id="btn-reindex">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
+            <path d="M21 3v6h-6"/>
+          </svg>
+          <span>Quét lại</span>
+        </button>
+        <button type="button" class="btn" id="btn-drawer">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
+          </svg>
+          <span>Thư mục</span>
+        </button>
         <button type="button" class="btn" id="btn-open-translate">Dịch</button>
         <button type="button" class="btn" id="btn-open-settings">Cài đặt</button>
       </div>
@@ -576,15 +775,14 @@
       window.__zgoPost = post;
 
       function applyTheme(theme) {
-        if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
-        else document.documentElement.removeAttribute("data-theme");
+        document.documentElement.dataset.theme =
+          theme === "light" || theme === "dark" ? theme : "system";
       }
 
       function esc(s) {
         return String(s || "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c]));
       }
 
-      // Folds text for comparison: `map[i]` is the index in `text` that produced folded unit `i`.
       function foldText(text) {
         let folded = "";
         const map = [];
@@ -619,7 +817,6 @@
             }
           }
           if (start < 0) break;
-          // Combining marks that follow the last matched letter belong to it.
           out += esc(text.slice(copied, map[start])) + '<mark class="hl">' + esc(text.slice(map[start], map[end])) + "</mark>";
           copied = map[end];
           from = end;
@@ -638,9 +835,7 @@
         if (!hits.length) {
           const empty = document.createElement("div");
           empty.className = "empty-state";
-          empty.textContent = status.total_entries === 0
-            ? "Chưa có dữ liệu chỉ mục. Nhấn Quét lại hoặc thêm thư mục."
-            : "Không có kết quả phù hợp.";
+          empty.textContent = status.total_entries === 0 ? "Chưa có chỉ mục" : "Không có kết quả";
           list.appendChild(empty);
           updatePreview();
           return;
@@ -689,10 +884,10 @@
         $("btn-reveal").disabled = !has;
         $("btn-copy-path").disabled = !has;
         if (!has) {
-          $("prev-name").textContent = "Chọn một mục để xem trước";
+          $("prev-name").textContent = "Xem trước";
           $("prev-path").textContent = "—";
           $("prev-meta").textContent = "—";
-          $("prev-snippet").textContent = "Hỗ trợ lọc nhanh: ext:pdf;docx, type:code, size:>1mb, modified:7d, \"cụm chính xác\", -loại_trừ.";
+          $("prev-snippet").textContent = "Chọn mục để xem nội dung.";
           $("btn-translate-snip").disabled = true;
           return;
         }
@@ -704,16 +899,16 @@
           $("prev-snippet").innerHTML = highlightText(h.snippet, $("q-input").value);
           $("btn-translate-snip").disabled = false;
         } else {
-          $("prev-snippet").textContent = h.is_dir ? "Thư mục hệ thống." : "Không có trích đoạn văn bản (định dạng nhị phân hoặc chưa đọc nội dung).";
+          $("prev-snippet").textContent = h.is_dir ? "Thư mục" : "Không có trích đoạn";
           $("btn-translate-snip").disabled = true;
         }
       }
 
       function renderStatus() {
         $("idx-status").textContent = status.indexing
-          ? "Đang quét..."
+          ? "Đang quét…"
           : `${status.total_entries} mục · ${status.indexed_contents} tài liệu`;
-        $("chk-index-content").checked = Boolean(status.index_contents);
+        $("chk-index-content").setAttribute("aria-checked", String(Boolean(status.index_contents)));
         $("sel-hotkey").value = status.hotkey || "alt_shift_space";
         const rList = $("roots-list");
         rList.textContent = "";
@@ -725,7 +920,7 @@
           const del = document.createElement("button");
           del.type = "button";
           del.textContent = "×";
-          del.setAttribute("aria-label", `Bỏ thư mục ${r}`);
+          del.setAttribute("aria-label", `Bỏ ${r}`);
           del.addEventListener("click", () => {
             const next = (status.roots || []).filter((x) => x !== r);
             post({ cmd: "search_update_config", patch: { roots: next } });
@@ -755,7 +950,7 @@
         } else if (msg.type === "search_results" && msg.data) {
           hits = msg.data.hits || [];
           selectedIdx = hits.length > 0 ? 0 : -1;
-          $("q-stats").textContent = `${msg.data.total || 0} mục · ${msg.data.elapsed_ms || 0} ms`;
+          $("q-stats").textContent = `${msg.data.total || 0} · ${msg.data.elapsed_ms || 0} ms`;
           const typo = msg.data.did_you_mean;
           if (typo) {
             $("typo-bar").hidden = false;
@@ -800,12 +995,10 @@
           runQuery();
         });
       });
-      document.querySelectorAll("[data-cat]").forEach((b) => {
-        b.addEventListener("click", () => {
-          category = b.dataset.cat;
-          document.querySelectorAll("[data-cat]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
-          runQuery();
-        });
+
+      $("sel-cat").addEventListener("change", (e) => {
+        category = e.target.value;
+        runQuery();
       });
 
       $("btn-typo-fix").addEventListener("click", () => {
@@ -836,8 +1029,10 @@
       $("btn-open-translate").addEventListener("click", () => post({ cmd: "open_translate" }));
       $("btn-open-settings").addEventListener("click", () => post({ cmd: "open_advanced" }));
 
-      $("chk-index-content").addEventListener("change", (e) => {
-        post({ cmd: "search_update_config", patch: { index_contents: Boolean(e.target.checked) } });
+      $("chk-index-content").addEventListener("click", () => {
+        const next = $("chk-index-content").getAttribute("aria-checked") !== "true";
+        $("chk-index-content").setAttribute("aria-checked", String(next));
+        post({ cmd: "search_update_config", patch: { index_contents: next } });
       });
       $("sel-hotkey").addEventListener("change", (e) => {
         post({ cmd: "search_update_config", patch: { hotkey: e.target.value } });

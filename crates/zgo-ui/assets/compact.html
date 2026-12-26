@@ -6,10 +6,9 @@
   <title>zGo</title>
   <style>
     /* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5 */
-    /* Compact handheld stationery tool card — 380x500, zero scroll, 100% offline */
+    /* Compact stationery tool card — 380x500, zero scroll, 100% offline */
 
     :root {
-      /* Light mode — Warm Bone / Stationery */
       --bg-canvas: #F7F6F3;
       --bg-surface: #FFFFFF;
       --bg-subtle: #EFEDE8;
@@ -29,24 +28,20 @@
       --thumb-bg: #FFFFFF;
       --thumb-border: rgba(22, 22, 20, 0.14);
 
-      /* Locked offline typography (upright roman display) */
       --font-display: 'Iowan Old Style', 'Palatino Linotype', 'Georgia', serif;
       --font-ui: 'Segoe UI Variable Text', 'SF Pro Text', 'Helvetica Neue', system-ui, sans-serif;
       --font-mono: 'Cascadia Mono', 'SF Mono', 'JetBrains Mono', ui-monospace, monospace;
 
-      /* Spacing (4pt base) */
       --space-1: 4px;
       --space-2: 8px;
       --space-3: 12px;
       --space-4: 16px;
 
-      /* Radii */
       --radius-xs: 4px;
       --radius-sm: 6px;
       --radius-md: 8px;
       --radius-pill: 999px;
 
-      /* Motion */
       --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
       --dur-fast: 110ms;
       --dur-mid: 170ms;
@@ -56,7 +51,6 @@
 
     @media (prefers-color-scheme: dark) {
       :root:not([data-theme="light"]) {
-        /* Dark mode — Warm Obsidian / Matte Ink */
         --bg-canvas: #121210;
         --bg-surface: #1A1A17;
         --bg-subtle: #23231F;
@@ -143,22 +137,27 @@
       height: 14px;
       flex: 0 0 14px;
       stroke: currentColor;
-      stroke-width: 1.75;
+      stroke-width: 1.65;
       stroke-linecap: round;
       stroke-linejoin: round;
       fill: none;
     }
 
-    /* Fine top lacquer hairline echoing archival paper sheets */
+    .icon-sm {
+      width: 13px;
+      height: 13px;
+      flex: 0 0 13px;
+    }
+
     .shell {
       position: relative;
       display: flex;
       flex-direction: column;
-      gap: 6px;
+      gap: 8px;
       width: 100%;
       height: 100vh;
       max-height: 500px;
-      padding: 9px 14px 10px;
+      padding: 10px 14px 10px;
       background-color: var(--bg-canvas);
       border-top: 2px solid var(--accent);
       overflow: hidden;
@@ -177,7 +176,7 @@
     .brand {
       display: flex;
       align-items: center;
-      gap: 7px;
+      gap: 8px;
       min-width: 0;
     }
 
@@ -198,32 +197,9 @@
       color: var(--ink-primary);
     }
 
-    .ver-wrap {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      padding: 2px 6px;
-      background-color: var(--bg-subtle);
-      border: 1px solid var(--border-hairline);
-      border-radius: var(--radius-xs);
-      font-family: var(--font-mono);
-      font-size: 10.5px;
-      color: var(--ink-muted);
-      font-variant-numeric: tabular-nums;
-      white-space: nowrap;
-    }
-
-    .ota-dot {
-      width: 6px;
-      height: 6px;
-      border-radius: var(--radius-pill);
-      background-color: var(--accent);
-      flex: 0 0 6px;
-    }
-
     .theme-seg {
       display: inline-grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-columns: repeat(3, 26px);
       gap: 1px;
       padding: 2px;
       background-color: var(--bg-subtle);
@@ -233,15 +209,15 @@
     }
 
     .theme-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
       height: 22px;
-      padding: 0 6px;
+      padding: 0;
       border: 1px solid transparent;
-      border-radius: 4px;
+      border-radius: var(--radius-xs);
       background: transparent;
       color: var(--ink-muted);
-      font-size: 10.5px;
-      font-weight: 500;
-      white-space: nowrap;
       transition: background-color var(--dur-fast) var(--ease-out),
                   color var(--dur-fast) var(--ease-out),
                   border-color var(--dur-fast) var(--ease-out);
@@ -253,19 +229,18 @@
 
     .theme-btn[aria-pressed="true"] {
       background-color: var(--bg-surface);
-      color: var(--ink-primary);
+      color: var(--accent);
       border-color: var(--border-hairline);
-      font-weight: 600;
     }
 
-    /* Hero Switch Card */
+    /* Hero V / E Switch Card */
     .hero-card {
       position: relative;
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
-      padding: 10px 13px;
+      padding: 10px 12px;
       background-color: var(--bg-surface);
       border: 1px solid var(--border-hairline);
       border-radius: var(--radius-md);
@@ -279,48 +254,46 @@
       border-color: var(--accent);
     }
 
-    /* Whisper-fine geometric syllable orbit ornament */
     .hero-orbit {
       position: absolute;
-      right: -18px;
-      top: -22px;
-      width: 112px;
-      height: 112px;
+      right: -20px;
+      top: -24px;
+      width: 108px;
+      height: 108px;
       color: var(--accent);
-      opacity: 0.08;
+      opacity: 0.07;
       pointer-events: none;
     }
 
     .hero-card:not(.is-vi) .hero-orbit {
       color: var(--ink-muted);
-      opacity: 0.07;
+      opacity: 0.06;
     }
 
     .hero-left {
       display: flex;
       align-items: center;
-      gap: 12px;
+      gap: 11px;
       min-width: 0;
       flex: 1 1 auto;
       position: relative;
       z-index: 1;
     }
 
-    .mode-badge-btn {
-      position: relative;
+    .mode-seal {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      width: 42px;
-      height: 42px;
-      flex: 0 0 42px;
+      width: 38px;
+      height: 38px;
+      flex: 0 0 38px;
       padding: 0;
-      border-radius: var(--radius-pill);
+      border-radius: var(--radius-md);
       border: 1px solid var(--border-strong);
       background-color: var(--bg-subtle);
       color: var(--ink-primary);
       font-family: var(--font-display);
-      font-size: 20px;
+      font-size: 19px;
       font-weight: 600;
       font-style: normal;
       line-height: 1;
@@ -330,31 +303,13 @@
                   transform var(--dur-fast) var(--ease-out);
     }
 
-    .mode-badge-btn::after {
-      content: "";
-      position: absolute;
-      inset: -4px;
-      border-radius: var(--radius-pill);
-      border: 1px solid var(--border-hairline);
-      pointer-events: none;
-      transition: border-color var(--dur-mid) var(--ease-out);
-    }
-
-    .hero-card.is-vi .mode-badge-btn {
+    .hero-card.is-vi .mode-seal {
       background-color: var(--accent);
       border-color: var(--accent);
       color: var(--accent-ink);
     }
 
-    .hero-card.is-vi .mode-badge-btn::after {
-      border-color: var(--accent-soft);
-    }
-
-    .mode-badge-btn:hover {
-      transform: scale(1.03);
-    }
-
-    .mode-badge-btn:active {
+    .mode-seal:active {
       transform: scale(0.96);
     }
 
@@ -365,7 +320,7 @@
 
     .hero-title {
       font-family: var(--font-display);
-      font-size: 18px;
+      font-size: 17px;
       font-weight: 600;
       font-style: normal;
       line-height: 1.15;
@@ -380,9 +335,8 @@
       display: flex;
       align-items: center;
       gap: 6px;
-      margin-top: 4px;
+      margin-top: 3px;
       min-width: 0;
-      flex-wrap: nowrap;
     }
 
     .hero-app {
@@ -397,8 +351,7 @@
     .code-pill {
       display: inline-flex;
       align-items: center;
-      gap: 4px;
-      height: 18px;
+      height: 17px;
       padding: 0 6px;
       border-radius: var(--radius-pill);
       background-color: var(--accent-soft);
@@ -424,15 +377,15 @@
     }
 
     .hero-seg-btn {
-      width: 30px;
-      height: 28px;
+      width: 29px;
+      height: 26px;
       padding: 0;
       border: 1px solid transparent;
-      border-radius: 4px;
+      border-radius: var(--radius-xs);
       background: transparent;
       color: var(--ink-muted);
       font-family: var(--font-mono);
-      font-size: 12px;
+      font-size: 11.5px;
       font-weight: 700;
       transition: background-color var(--dur-fast) var(--ease-out),
                   color var(--dur-fast) var(--ease-out),
@@ -456,25 +409,6 @@
     }
 
     /* Quick Input Method Selector */
-    .block {
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-      flex: 0 0 auto;
-    }
-
-    .block-label {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 0 2px;
-      font-size: 10.5px;
-      font-weight: 600;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-      color: var(--ink-muted);
-    }
-
     .method-seg {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -483,13 +417,14 @@
       background-color: var(--bg-subtle);
       border: 1px solid var(--border-hairline);
       border-radius: var(--radius-sm);
+      flex: 0 0 auto;
     }
 
     .method-btn {
-      height: 26px;
+      height: 28px;
       padding: 0 4px;
       border: 1px solid transparent;
-      border-radius: 4px;
+      border-radius: var(--radius-xs);
       background: transparent;
       color: var(--ink-muted);
       font-size: 12px;
@@ -516,7 +451,7 @@
       font-weight: 600;
     }
 
-    /* 4 Essential Hairline Toggles */
+    /* 5 Essential Icon-Led Toggle Rows */
     .card {
       background-color: var(--bg-surface);
       border: 1px solid var(--border-hairline);
@@ -530,8 +465,8 @@
       align-items: center;
       justify-content: space-between;
       gap: 10px;
-      height: 32px;
-      padding: 0 11px;
+      height: 34px;
+      padding: 0 12px;
       min-width: 0;
     }
 
@@ -541,23 +476,20 @@
 
     .row-main {
       display: flex;
-      align-items: baseline;
-      gap: 6px;
+      align-items: center;
+      gap: 9px;
       min-width: 0;
       overflow: hidden;
+    }
+
+    .row-icon {
+      color: var(--ink-muted);
     }
 
     .row-label {
       font-size: 12.5px;
       font-weight: 500;
       color: var(--ink-primary);
-      white-space: nowrap;
-    }
-
-    .row-hint {
-      font-family: var(--font-mono);
-      font-size: 10.5px;
-      color: var(--ink-muted);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -607,88 +539,100 @@
       border-color: transparent;
     }
 
-    /* Quick utility row */
-    .util-row {
+    /* 4-Column Quick Dock */
+    .quick-dock {
       display: grid;
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-      gap: 8px;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 6px;
       flex: 0 0 auto;
     }
 
-    .btn {
-      display: inline-flex;
+    .dock-btn {
+      display: flex;
+      flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 6px;
-      height: 29px;
-      padding: 0 10px;
+      gap: 4px;
+      height: 46px;
+      padding: 0 4px;
       border: 1px solid var(--border-hairline);
       border-radius: var(--radius-sm);
       background-color: var(--bg-surface);
       color: var(--ink-primary);
-      font-size: 12px;
+      font-size: 11px;
       font-weight: 500;
       white-space: nowrap;
       overflow: hidden;
-      text-overflow: ellipsis;
       transition: background-color var(--dur-fast) var(--ease-out),
                   border-color var(--dur-fast) var(--ease-out),
                   color var(--dur-fast) var(--ease-out),
                   transform var(--dur-fast) var(--ease-out);
     }
 
-    .btn:hover:not(:disabled):not([data-state="loading"]) {
+    .dock-btn .icon {
+      color: var(--ink-muted);
+    }
+
+    .dock-btn:hover:not(:disabled):not([data-state="loading"]) {
       background-color: var(--bg-subtle);
       border-color: var(--border-strong);
     }
 
-    .btn:active:not(:disabled):not([data-state="loading"]) {
+    .dock-btn:hover:not(:disabled):not([data-state="loading"]) .icon {
+      color: var(--accent);
+    }
+
+    .dock-btn:active:not(:disabled):not([data-state="loading"]) {
       transform: translateY(1px);
     }
 
-    .btn:disabled {
+    .dock-btn:disabled {
       opacity: 0.48;
       cursor: not-allowed;
     }
 
-    .btn[data-state="loading"] {
+    .dock-btn[data-state="loading"] {
       pointer-events: none;
       opacity: 0.85;
     }
 
-    .btn[data-state="success"] {
+    .dock-btn[data-state="success"] {
       border-color: var(--accent);
       background-color: var(--accent-soft);
       color: var(--accent);
     }
 
-    .btn[data-state="error"] {
+    .dock-btn[data-state="success"] .icon {
+      color: var(--accent);
+    }
+
+    .dock-btn[data-state="error"] {
       border-color: var(--danger);
       background-color: var(--danger-soft);
       color: var(--danger);
     }
 
-    .btn[data-state="warning"] {
+    .dock-btn[data-state="warning"] {
       border-color: var(--warning);
       background-color: var(--warning-soft);
       color: var(--warning);
     }
 
     .spinner {
-      width: 11px;
-      height: 11px;
+      width: 12px;
+      height: 12px;
       border: 1.75px solid currentColor;
       border-right-color: transparent;
       border-radius: var(--radius-pill);
       animation: spin 680ms linear infinite;
-      flex: 0 0 11px;
+      flex: 0 0 12px;
     }
 
     @keyframes spin {
       to { transform: rotate(360deg); }
     }
 
-    /* Fixed-height inline feedback line (prevents vertical shift/overflow) */
+    /* Reserved single-line status */
     .inline-status {
       display: flex;
       align-items: center;
@@ -704,19 +648,11 @@
       transition: color var(--dur-fast) var(--ease-out);
     }
 
-    .inline-status.is-success {
-      color: var(--accent);
-    }
+    .inline-status.is-success { color: var(--accent); }
+    .inline-status.is-warning { color: var(--warning); }
+    .inline-status.is-error { color: var(--danger); }
 
-    .inline-status.is-warning {
-      color: var(--warning);
-    }
-
-    .inline-status.is-error {
-      color: var(--danger);
-    }
-
-    /* Footer Primary Action + Bottom-Right Update Icon & Version */
+    /* Footer Primary CTA + Bottom-Right Update Icon & Version */
     .footer-bar {
       margin-top: auto;
       display: flex;
@@ -740,9 +676,29 @@
       font-size: 13px;
       font-weight: 600;
       letter-spacing: -0.005em;
+      white-space: nowrap;
       transition: background-color var(--dur-fast) var(--ease-out),
                   border-color var(--dur-fast) var(--ease-out),
                   transform var(--dur-fast) var(--ease-out);
+    }
+
+    .footer-cta:hover {
+      background-color: var(--accent-hover);
+      border-color: var(--accent-hover);
+    }
+
+    .footer-cta:active {
+      transform: translateY(1px);
+    }
+
+    .footer-cta .arrow {
+      font-family: var(--font-mono);
+      font-weight: 500;
+      transition: transform var(--dur-fast) var(--ease-out);
+    }
+
+    .footer-cta:hover .arrow {
+      transform: translateX(2px);
     }
 
     .ota-corner {
@@ -805,7 +761,7 @@
       color: var(--danger);
     }
 
-    .ota-icon-btn .ota-dot {
+    .ota-dot {
       position: absolute;
       top: -2px;
       right: -2px;
@@ -825,25 +781,6 @@
       white-space: nowrap;
     }
 
-    .footer-cta:hover {
-      background-color: var(--accent-hover);
-      border-color: var(--accent-hover);
-    }
-
-    .footer-cta:active {
-      transform: translateY(1px);
-    }
-
-    .footer-cta .arrow {
-      font-family: var(--font-mono);
-      font-weight: 500;
-      transition: transform var(--dur-fast) var(--ease-out);
-    }
-
-    .footer-cta:hover .arrow {
-      transform: translateX(2px);
-    }
-
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after {
         animation-duration: 0.01ms !important;
@@ -854,8 +791,7 @@
   </style>
 </head>
 <body>
-  <main class="shell" aria-label="Thiết lập tinh gọn zGo">
-    <!-- Top Bar -->
+  <main class="shell" aria-label="Thiết lập nhanh zGo">
     <header class="topbar">
       <div class="brand">
         <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
@@ -867,15 +803,28 @@
         <span class="brand-name">zGo</span>
       </div>
 
-      <div class="theme-seg" role="group" aria-label="Giao diện màu">
-        <button type="button" class="theme-btn" data-theme-choice="system" aria-pressed="true">Máy</button>
-        <button type="button" class="theme-btn" data-theme-choice="light" aria-pressed="false">Sáng</button>
-        <button type="button" class="theme-btn" data-theme-choice="dark" aria-pressed="false">Tối</button>
+      <div class="theme-seg" role="group" aria-label="Giao diện">
+        <button type="button" class="theme-btn" data-theme-choice="system" aria-pressed="true" aria-label="Theo hệ thống" title="Hệ thống">
+          <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="12" rx="2"/>
+            <path d="M8 20h8M12 16v4"/>
+          </svg>
+        </button>
+        <button type="button" class="theme-btn" data-theme-choice="light" aria-pressed="false" aria-label="Sáng" title="Sáng">
+          <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+          </svg>
+        </button>
+        <button type="button" class="theme-btn" data-theme-choice="dark" aria-pressed="false" aria-label="Tối" title="Tối">
+          <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>
+          </svg>
+        </button>
       </div>
     </header>
 
-    <!-- Hero V/E Switch Card -->
-    <section class="hero-card is-vi" id="hero-card" aria-label="Chế độ gõ hiện tại">
+    <section class="hero-card is-vi" id="hero-card" aria-label="Chế độ gõ">
       <svg class="hero-orbit" viewBox="0 0 120 120" fill="none" stroke="currentColor" aria-hidden="true">
         <circle cx="60" cy="60" r="34" stroke-width="1"/>
         <circle cx="60" cy="60" r="46" stroke-width="0.75" stroke-dasharray="3 4"/>
@@ -883,42 +832,37 @@
       </svg>
 
       <div class="hero-left">
-        <button type="button" class="mode-badge-btn" id="btn-hero-badge" aria-label="Chuyển đổi tiếng Việt hoặc tiếng Anh">V</button>
+        <div class="mode-seal" id="hero-seal" aria-hidden="true">V</div>
         <div class="hero-info">
           <div class="hero-title" id="hero-title">Tiếng Việt</div>
           <div class="hero-meta">
-            <span class="hero-app" id="hero-app">Sẵn sàng trên mọi ứng dụng</span>
+            <span class="hero-app" id="hero-app">Sẵn sàng</span>
             <span class="code-pill" id="code-pill" hidden>Code</span>
           </div>
         </div>
       </div>
 
-      <div class="hero-toggle" role="group" aria-label="Chọn nhanh Việt Anh">
+      <div class="hero-toggle" role="group" aria-label="Việt / Anh">
         <button type="button" class="hero-seg-btn vi" id="btn-vi" aria-pressed="true">V</button>
         <button type="button" class="hero-seg-btn en" id="btn-en" aria-pressed="false">E</button>
       </div>
     </section>
 
-    <!-- Quick Input Method -->
-    <section class="block" aria-label="Kiểu gõ nhanh">
-      <div class="block-label">
-        <span>Kiểu gõ</span>
-        <span id="method-hint" style="font-family: var(--font-mono); letter-spacing: 0; text-transform: none;">Telex</span>
-      </div>
-      <div class="method-seg" role="radiogroup" aria-label="Chọn kiểu gõ nhanh">
-        <button type="button" class="method-btn" role="radio" data-method="telex" aria-checked="true">Telex</button>
-        <button type="button" class="method-btn" role="radio" data-method="vni" aria-checked="false">VNI</button>
-        <button type="button" class="method-btn" role="radio" data-method="simple_telex" aria-checked="false">Simple</button>
-        <button type="button" class="method-btn" role="radio" data-method="viqr" aria-checked="false">VIQR</button>
-      </div>
-    </section>
+    <div class="method-seg" role="radiogroup" aria-label="Kiểu gõ">
+      <button type="button" class="method-btn" role="radio" data-method="telex" aria-checked="true">Telex</button>
+      <button type="button" class="method-btn" role="radio" data-method="vni" aria-checked="false">VNI</button>
+      <button type="button" class="method-btn" role="radio" data-method="simple_telex" aria-checked="false">Simple</button>
+      <button type="button" class="method-btn" role="radio" data-method="viqr" aria-checked="false">VIQR</button>
+    </div>
 
-    <!-- 4 Essential Toggles -->
-    <section class="card" aria-label="Tùy chọn thiết yếu">
+    <section class="card" aria-label="Tùy chọn nhanh">
       <div class="row">
         <div class="row-main">
+          <svg class="icon row-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 19h16M8 15l4-9 4 9M9.5 12h5"/>
+            <path d="M13 3l2.5-1.5"/>
+          </svg>
           <span class="row-label">Đặt dấu mới</span>
-          <span class="row-hint">hoà, thuý</span>
         </div>
         <button type="button" class="switch" role="switch" id="sw-modern-tone" aria-checked="true" aria-label="Đặt dấu mới">
           <span class="switch-thumb"></span>
@@ -927,6 +871,10 @@
 
       <div class="row">
         <div class="row-main">
+          <svg class="icon row-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M9 14L4 9l5-5"/>
+            <path d="M20 20v-7a4 4 0 0 0-4-4H4"/>
+          </svg>
           <span class="row-label">Khôi phục tiếng Anh</span>
         </div>
         <button type="button" class="switch" role="switch" id="sw-auto-restore" aria-checked="true" aria-label="Khôi phục tiếng Anh">
@@ -936,23 +884,38 @@
 
       <div class="row">
         <div class="row-main">
-          <span class="row-label">Tối ưu Terminal &amp; IDE</span>
+          <svg class="icon row-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <polyline points="8 7 3 12 8 17"/>
+            <polyline points="16 7 21 12 16 17"/>
+            <line x1="13.5" y1="5" x2="10.5" y2="19"/>
+          </svg>
+          <span class="row-label">Tối ưu lập trình</span>
         </div>
-        <button type="button" class="switch" role="switch" id="sw-code-mode" aria-checked="true" aria-label="Tối ưu Terminal và IDE">
+        <button type="button" class="switch" role="switch" id="sw-code-mode" aria-checked="true" aria-label="Tối ưu lập trình">
           <span class="switch-thumb"></span>
         </button>
       </div>
 
       <div class="row">
         <div class="row-main">
-          <span class="row-label">Trợ lý gõ thông minh</span>
+          <svg class="icon row-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>
+            <circle cx="12" cy="12" r="3"/>
+          </svg>
+          <span class="row-label">Gợi ý trực tiếp</span>
         </div>
-        <button type="button" class="switch" role="switch" id="sw-ghost" aria-checked="true" aria-label="Trợ lý gõ thông minh">
+        <button type="button" class="switch" role="switch" id="sw-ghost" aria-checked="true" aria-label="Gợi ý trực tiếp">
           <span class="switch-thumb"></span>
         </button>
       </div>
+
       <div class="row">
         <div class="row-main">
+          <svg class="icon row-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="8" y="3" width="8" height="4" rx="1"/>
+            <path d="M16 5h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2"/>
+            <path d="M9 13h6"/>
+          </svg>
           <span class="row-label">Tự dịch Clipboard</span>
         </div>
         <button type="button" class="switch" role="switch" id="sw-auto-clip-tr" aria-checked="false" aria-label="Tự dịch Clipboard">
@@ -961,51 +924,55 @@
       </div>
     </section>
 
-    <!-- Quick Translate & Search Row (3-column compact fit, zero vertical scroll) -->
-    <div class="util-row" style="grid-template-columns: repeat(3, minmax(0, 1fr));">
-      <button type="button" class="btn" id="btn-open-tr-win">
+    <div class="quick-dock" role="group" aria-label="Tiện ích nhanh">
+      <button type="button" class="dock-btn" id="btn-open-tr-win">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 6h10M9 4v2M6 6c0 4 3 7 6 9M12 6c-1 3-3 6-6 9"/>
+          <path d="M14 19l3-8 3 8M15 16.5h4"/>
+        </svg>
         <span>Dịch</span>
       </button>
 
-      <button type="button" class="btn" id="btn-ocr-tr">
+      <button type="button" class="dock-btn" id="btn-ocr-tr">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/>
+          <rect x="8" y="8" width="8" height="8" rx="1"/>
+        </svg>
         <span>OCR</span>
       </button>
 
-      <button type="button" class="btn" id="btn-open-search-win">
+      <button type="button" class="dock-btn" id="btn-open-search-win">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="11" cy="11" r="6"/>
+          <path d="M20 20l-4.2-4.2"/>
+        </svg>
         <span>Tìm tệp</span>
       </button>
-    </div>
 
-    <!-- Quick Utility Row -->
-    <div class="util-row" style="grid-template-columns: 1fr;">
-      <button type="button" class="btn" id="btn-convert">
-        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-          <rect x="8" y="3" width="8" height="4" rx="1"/>
-          <path d="M16 5h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2"/>
-          <path d="M9 13h6M12 10l3 3-3 3"/>
+      <button type="button" class="dock-btn" id="btn-convert" title="Chuyển mã Clipboard sang Unicode">
+        <svg class="icon" id="btn-convert-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 8h14l-3-3M20 16H6l3 3"/>
         </svg>
-        <span id="btn-convert-text">Chuyển mã Clipboard (TCVN3 → Unicode)</span>
+        <span id="btn-convert-text">Đổi mã</span>
       </button>
     </div>
 
-    <!-- Reserved inline status line -->
-    <div class="inline-status" id="inline-status" role="status" aria-live="polite">zGo v0.0.15 — Sẵn sàng</div>
+    <div class="inline-status" id="inline-status" role="status" aria-live="polite">zGo v0.0.16</div>
 
-    <!-- Footer Primary CTA + Bottom-Right Update Icon & Version -->
     <div class="footer-bar">
       <button type="button" class="footer-cta" id="btn-open-advanced">
         <span>Thiết lập chuyên sâu</span>
         <span class="arrow" aria-hidden="true">&rarr;</span>
       </button>
       <div class="ota-corner">
-        <button type="button" class="ota-icon-btn" id="btn-check-ota" aria-label="Kiểm tra cập nhật" title="Kiểm tra cập nhật (v0.0.15)">
+        <button type="button" class="ota-icon-btn" id="btn-check-ota" aria-label="Kiểm tra cập nhật" title="Kiểm tra cập nhật (v0.0.16)">
           <svg class="icon ota-icon-svg" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
             <path d="M21 3v6h-6"/>
           </svg>
           <span class="ota-dot" id="ota-dot" hidden aria-hidden="true"></span>
         </button>
-        <span class="ota-corner-ver" id="compact-ver">v0.0.15</span>
+        <span class="ota-corner-ver" id="compact-ver">v0.0.16</span>
       </div>
     </div>
   </main>
@@ -1053,7 +1020,7 @@
         },
         ota: {
           state: "idle",
-          current_version: "0.0.15",
+          current_version: "0.0.16",
           latest_version: "",
           update_available: false,
           message: "",
@@ -1061,7 +1028,7 @@
         },
         status: {
           engine: "zGo Core",
-          version: "0.0.15",
+          version: "0.0.16",
           hook_active: false,
           focused_app: "",
           app_profile: "normal",
@@ -1101,12 +1068,12 @@
         el.className = level ? `inline-status is-${level}` : "inline-status";
         if (level) {
           statusTimer = window.setTimeout(() => {
-            const ver = (state.status && state.status.version) || "0.0.15";
+            const ver = (state.status && state.status.version) || "0.0.16";
             el.className = "inline-status";
             el.textContent = state.ota && state.ota.update_available && state.ota.latest_version
               ? `Có bản mới v${state.ota.latest_version}`
-              : `zGo v${ver} — Sẵn sàng`;
-          }, 3400);
+              : `zGo v${ver}`;
+          }, 3200);
         }
       }
 
@@ -1125,10 +1092,10 @@
             render();
             break;
           case "capture_ocr_translate":
-            setInlineStatus("Đang chờ chọn vùng màn hình OCR...", "warning");
+            setInlineStatus("Đang chọn vùng OCR…", "warning");
             break;
           case "translate_clipboard":
-            setInlineStatus("Đang dịch nội dung Clipboard...", "success");
+            setInlineStatus("Đang dịch Clipboard…", "success");
             break;
           case "convert_clipboard":
             window.setTimeout(() => {
@@ -1137,32 +1104,32 @@
                 data: {
                   ok: true,
                   status: "warning",
-                  message: "Xem trước trình duyệt: chưa kết nối clipboard."
+                  message: "Chưa kết nối clipboard"
                 }
               });
             }, 260);
             break;
           case "check_update":
-            state.ota = { ...state.ota, state: "checking", message: "Đang kiểm tra cập nhật..." };
+            state.ota = { ...state.ota, state: "checking", message: "Đang kiểm tra…" };
             render();
             window.setTimeout(() => {
               state.ota = {
                 ...state.ota,
                 state: "up_to_date",
-                current_version: "0.0.15",
+                current_version: "0.0.16",
                 update_available: false,
-                message: "Bạn đang dùng bản mới nhất (v0.0.15)."
+                message: "Đã mới nhất (v0.0.16)"
               };
               render();
-              setInlineStatus("Đã ở bản mới nhất v0.0.15", "success");
+              setInlineStatus("Đã mới nhất (v0.0.16)", "success");
             }, 420);
             break;
           case "install_update":
-            state.ota = { ...state.ota, state: "downloading", progress_percent: 45, message: "Đang tải bản cập nhật..." };
+            state.ota = { ...state.ota, state: "downloading", progress_percent: 45, message: "Đang tải…" };
             render();
             break;
           case "open_advanced":
-            setInlineStatus("Đang mở thiết lập chuyên sâu...", "success");
+            setInlineStatus("Đang mở thiết lập…", "success");
             break;
         }
       }
@@ -1179,6 +1146,7 @@
           const btn = $("btn-convert");
           const oldSpinner = btn.querySelector(".spinner");
           if (oldSpinner) oldSpinner.remove();
+          $("btn-convert-icon").hidden = false;
           btn.disabled = false;
           const level = msg.data.status === "warning" || msg.data.warning
             ? "warning"
@@ -1187,14 +1155,14 @@
               : "error";
           btn.setAttribute("data-state", level);
           $("btn-convert-text").textContent = level === "success"
-            ? "Hoàn tất"
+            ? "Xong"
             : level === "warning"
-              ? "Xem trước"
+              ? "Bỏ qua"
               : "Lỗi";
-          setInlineStatus(msg.data.message || "Đã xử lý clipboard.", level);
+          setInlineStatus(msg.data.message || "Đã xử lý clipboard", level);
           window.setTimeout(() => {
             btn.removeAttribute("data-state");
-            $("btn-convert-text").textContent = "Chuyển mã";
+            $("btn-convert-text").textContent = "Đổi mã";
           }, 1900);
         }
       };
@@ -1214,7 +1182,7 @@
       function renderOta() {
         const ota = state.ota || {};
         const st = state.status || {};
-        const curVer = ota.current_version || st.version || "0.0.15";
+        const curVer = ota.current_version || st.version || "0.0.16";
         const btn = $("btn-check-ota");
         const dot = $("ota-dot");
         const verEl = $("compact-ver");
@@ -1227,17 +1195,17 @@
         if (ota.state === "checking" || ota.state === "downloading" || ota.state === "verifying" || ota.state === "installing") {
           btn.setAttribute("data-state", "loading");
           btn.disabled = true;
-          btn.title = ota.message || "Đang xử lý cập nhật...";
+          btn.title = ota.message || "Đang cập nhật…";
           btn.setAttribute("aria-label", btn.title);
           verEl.textContent = (ota.state === "downloading" || ota.state === "verifying") ? `${pct}%` : `v${curVer}`;
         } else if (ota.update_available && ota.latest_version) {
           btn.setAttribute("data-state", "success");
-          btn.title = `Cập nhật ngay lên v${ota.latest_version}`;
+          btn.title = `Cập nhật v${ota.latest_version}`;
           btn.setAttribute("aria-label", btn.title);
           verEl.textContent = `v${ota.latest_version}`;
         } else if (ota.state === "error") {
           btn.setAttribute("data-state", "error");
-          btn.title = ota.message || "Lỗi cập nhật — nhấn để thử lại";
+          btn.title = ota.message || "Lỗi cập nhật";
           btn.setAttribute("aria-label", btn.title);
           verEl.textContent = `v${curVer}`;
         } else {
@@ -1264,29 +1232,24 @@
         applyTheme(state.theme || "system");
 
         const st = state.status || {};
-        const ver = st.version || "0.0.15";
+        const ver = st.version || "0.0.16";
         $("compact-ver").textContent = `v${ver}`;
 
-        // Hero V/E
         const isVi = Boolean(state.vietnamese);
         $("hero-card").classList.toggle("is-vi", isVi);
-        $("btn-hero-badge").textContent = isVi ? "V" : "E";
+        $("hero-seal").textContent = isVi ? "V" : "E";
         $("hero-title").textContent = isVi ? "Tiếng Việt" : "Tiếng Anh";
         $("btn-vi").setAttribute("aria-pressed", String(isVi));
         $("btn-en").setAttribute("aria-pressed", String(!isVi));
 
-        $("hero-app").textContent = st.focused_app || "Sẵn sàng trên mọi ứng dụng";
+        $("hero-app").textContent = st.focused_app || "Sẵn sàng";
         $("code-pill").hidden = st.app_profile !== "code_terminal";
 
-        // Input method
         const method = state.input_method || "telex";
-        const METHOD_LABEL = { telex: "Telex", vni: "VNI", simple_telex: "Simple", telex_w: "Telex W", viqr: "VIQR" };
-        $("method-hint").textContent = METHOD_LABEL[method] || method;
         document.querySelectorAll(".method-btn").forEach((b) => {
           b.setAttribute("aria-checked", String(b.dataset.method === method));
         });
 
-        // 4 Essential switches
         setSwitch($("sw-modern-tone"), state.modern_tone_placement);
         setSwitch($("sw-auto-restore"), state.auto_restore_english);
         setSwitch($("sw-code-mode"), state.code_mode);
@@ -1302,12 +1265,10 @@
         render();
       }
 
-      // Wire events
       document.querySelectorAll("[data-theme-choice]").forEach((btn) => {
         btn.addEventListener("click", () => patchConfig({ theme: btn.dataset.themeChoice }));
       });
 
-      $("btn-hero-badge").addEventListener("click", () => patchConfig({ vietnamese: !state.vietnamese }));
       $("btn-vi").addEventListener("click", () => patchConfig({ vietnamese: true }));
       $("btn-en").addEventListener("click", () => patchConfig({ vietnamese: false }));
 
@@ -1331,21 +1292,16 @@
         render();
       });
 
-      if ($("btn-ocr-tr")) $("btn-ocr-tr").addEventListener("click", () => {
-        setInlineStatus("Đang mở bộ chọn vùng OCR...");
+      $("btn-ocr-tr").addEventListener("click", () => {
+        setInlineStatus("Đang chọn vùng OCR…");
         post({ cmd: "capture_ocr_translate" });
       });
 
-      if ($("btn-clip-tr")) $("btn-clip-tr").addEventListener("click", () => {
-        setInlineStatus("Đang dịch Clipboard...");
-        post({ cmd: "translate_clipboard" });
-      });
-
-      if ($("btn-open-tr-win")) $("btn-open-tr-win").addEventListener("click", () => {
+      $("btn-open-tr-win").addEventListener("click", () => {
         post({ cmd: "open_translate" });
       });
 
-      if ($("btn-open-search-win")) $("btn-open-search-win").addEventListener("click", () => {
+      $("btn-open-search-win").addEventListener("click", () => {
         post({ cmd: "open_search" });
       });
 
@@ -1353,11 +1309,12 @@
         const btn = $("btn-convert");
         btn.setAttribute("data-state", "loading");
         btn.disabled = true;
+        $("btn-convert-icon").hidden = true;
         const sp = document.createElement("span");
         sp.className = "spinner";
         sp.setAttribute("aria-hidden", "true");
         btn.prepend(sp);
-        $("btn-convert-text").textContent = "Đang chuyển...";
+        $("btn-convert-text").textContent = "Đang đổi…";
         post({
           cmd: "convert_clipboard",
           from: "tcvn3",
@@ -1369,15 +1326,15 @@
 
       $("btn-check-ota").addEventListener("click", () => {
         if (state.ota && state.ota.update_available && state.ota.state === "available") {
-          state.ota = { ...(state.ota || {}), state: "downloading", message: "Đang tải bản cập nhật..." };
+          state.ota = { ...(state.ota || {}), state: "downloading", message: "Đang tải…" };
           renderOta();
-          setInlineStatus("Đang tải bản cập nhật...", "warning");
+          setInlineStatus("Đang tải…", "warning");
           post({ cmd: "install_update" });
           return;
         }
-        state.ota = { ...(state.ota || {}), state: "checking", message: "Đang kiểm tra bản cập nhật mới..." };
+        state.ota = { ...(state.ota || {}), state: "checking", message: "Đang kiểm tra…" };
         renderOta();
-        setInlineStatus("Đang kiểm tra bản cập nhật mới...");
+        setInlineStatus("Đang kiểm tra…");
         post({ cmd: "check_update" });
       });
 
@@ -1385,7 +1342,6 @@
         post({ cmd: "open_advanced" });
       });
 
-      // Boot
       render();
       post({ cmd: "ready" });
     })();

@@ -660,6 +660,16 @@ mod tests {
             "valorant",
             "cs2",
             "dota2",
+            "lucian",
+            "seokwoooo",
+            "wezterm",
+            "alacritty",
+            "apple",
+            ">harper<",
+            "harper (",
+            "trong autocad",
+            "hỗ trợ autocad",
+            "appload",
         ];
 
         for term in banned_terms {

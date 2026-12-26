@@ -68,8 +68,8 @@ final class GhostOverlayController {
         p.isMovable = false
 
         containerView.wantsLayer = true
-        containerView.layer?.cornerRadius = 6
-        containerView.layer?.borderWidth = 1
+        containerView.layer?.cornerRadius = 5
+        containerView.layer?.borderWidth = 0.5
 
         suffixLabel.font = NSFont.systemFont(ofSize: 12.5, weight: .regular)
         suffixLabel.lineBreakMode = .byTruncatingTail
@@ -78,12 +78,15 @@ final class GhostOverlayController {
         suffixLabel.isEditable = false
         suffixLabel.isSelectable = false
         suffixLabel.drawsBackground = false
+        suffixLabel.cell?.usesSingleLineMode = true
+        suffixLabel.cell?.wraps = false
+        suffixLabel.cell?.isScrollable = false
 
         pillContainer.wantsLayer = true
-        pillContainer.layer?.cornerRadius = 4
-        pillContainer.layer?.borderWidth = 1
+        pillContainer.layer?.cornerRadius = 3
+        pillContainer.layer?.borderWidth = 0.5
 
-        pillLabel.font = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .medium)
+        pillLabel.font = NSFont.monospacedSystemFont(ofSize: 8.5, weight: .regular)
         pillLabel.alignment = .center
         pillLabel.isBezeled = false
         pillLabel.isEditable = false
@@ -113,19 +116,19 @@ final class GhostOverlayController {
         }
 
         if isDark {
-            containerView.layer?.backgroundColor = NSColor(srgbRed: 0x1A / 255.0, green: 0x1A / 255.0, blue: 0x17 / 255.0, alpha: 0.96).cgColor
-            containerView.layer?.borderColor = NSColor(srgbRed: 0x2E / 255.0, green: 0x2E / 255.0, blue: 0x29 / 255.0, alpha: 1.0).cgColor
-            suffixLabel.textColor = NSColor(srgbRed: 0xA3 / 255.0, green: 0xA1 / 255.0, blue: 0x98 / 255.0, alpha: 1.0)
-            pillContainer.layer?.backgroundColor = NSColor(srgbRed: 0x23 / 255.0, green: 0x23 / 255.0, blue: 0x1F / 255.0, alpha: 1.0).cgColor
-            pillContainer.layer?.borderColor = NSColor(srgbRed: 0x42 / 255.0, green: 0x42 / 255.0, blue: 0x3B / 255.0, alpha: 1.0).cgColor
-            pillLabel.textColor = NSColor(srgbRed: 0xF2 / 255.0, green: 0xF1 / 255.0, blue: 0xEC / 255.0, alpha: 1.0)
+            containerView.layer?.backgroundColor = NSColor(srgbRed: 26 / 255.0, green: 26 / 255.0, blue: 23 / 255.0, alpha: 0.56).cgColor
+            containerView.layer?.borderColor = NSColor(srgbRed: 242 / 255.0, green: 241 / 255.0, blue: 236 / 255.0, alpha: 0.11).cgColor
+            suffixLabel.textColor = NSColor(srgbRed: 242 / 255.0, green: 241 / 255.0, blue: 236 / 255.0, alpha: 0.54)
+            pillContainer.layer?.backgroundColor = NSColor(srgbRed: 242 / 255.0, green: 241 / 255.0, blue: 236 / 255.0, alpha: 0.04).cgColor
+            pillContainer.layer?.borderColor = NSColor(srgbRed: 242 / 255.0, green: 241 / 255.0, blue: 236 / 255.0, alpha: 0.13).cgColor
+            pillLabel.textColor = NSColor(srgbRed: 242 / 255.0, green: 241 / 255.0, blue: 236 / 255.0, alpha: 0.34)
         } else {
-            containerView.layer?.backgroundColor = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.96).cgColor
-            containerView.layer?.borderColor = NSColor(srgbRed: 0xE4 / 255.0, green: 0xE2 / 255.0, blue: 0xDA / 255.0, alpha: 1.0).cgColor
-            suffixLabel.textColor = NSColor(srgbRed: 0x5F / 255.0, green: 0x5E / 255.0, blue: 0x58 / 255.0, alpha: 1.0)
-            pillContainer.layer?.backgroundColor = NSColor(srgbRed: 0xEF / 255.0, green: 0xED / 255.0, blue: 0xE8 / 255.0, alpha: 1.0).cgColor
-            pillContainer.layer?.borderColor = NSColor(srgbRed: 0xCE / 255.0, green: 0xCB / 255.0, blue: 0xC0 / 255.0, alpha: 1.0).cgColor
-            pillLabel.textColor = NSColor(srgbRed: 0x16 / 255.0, green: 0x16 / 255.0, blue: 0x14 / 255.0, alpha: 1.0)
+            containerView.layer?.backgroundColor = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.62).cgColor
+            containerView.layer?.borderColor = NSColor(srgbRed: 22 / 255.0, green: 22 / 255.0, blue: 20 / 255.0, alpha: 0.09).cgColor
+            suffixLabel.textColor = NSColor(srgbRed: 22 / 255.0, green: 22 / 255.0, blue: 20 / 255.0, alpha: 0.46)
+            pillContainer.layer?.backgroundColor = NSColor(srgbRed: 22 / 255.0, green: 22 / 255.0, blue: 20 / 255.0, alpha: 0.03).cgColor
+            pillContainer.layer?.borderColor = NSColor(srgbRed: 22 / 255.0, green: 22 / 255.0, blue: 20 / 255.0, alpha: 0.11).cgColor
+            pillLabel.textColor = NSColor(srgbRed: 22 / 255.0, green: 22 / 255.0, blue: 20 / 255.0, alpha: 0.32)
         }
     }
 
@@ -215,8 +218,12 @@ final class GhostOverlayController {
             $0.visible = rest
             return $0.generation
         }
+        // Hide immediately so the pill never lingers over the newly typed character while the caret updates.
+        DispatchQueue.main.async { [weak self] in
+            self?.panel?.orderOut(nil)
+        }
         // Give the application a moment to insert the character and move its caret.
-        queue.asyncAfter(deadline: .now() + 0.015) { [weak self] in
+        queue.asyncAfter(deadline: .now() + 0.030) { [weak self] in
             guard let self = self, self.isCurrent(generation) else { return }
             let caret = self.queryFocusedCaretRect()
             DispatchQueue.main.async {
@@ -244,24 +251,34 @@ final class GhostOverlayController {
         suffixLabel.stringValue = trimmed
         pillLabel.stringValue = "Tab"
 
-        let maxSuffixWidth: CGFloat = 220
-        let suffixSize = suffixLabel.sizeThatFits(NSSize(width: maxSuffixWidth, height: 20))
-        let suffixWidth = min(maxSuffixWidth, ceil(suffixSize.width))
-        let pillTextSize = pillLabel.sizeThatFits(NSSize(width: 48, height: 16))
-        let pillWidth = ceil(pillTextSize.width) + 10
-        let pillHeight: CGFloat = 16
+        let targetScreen = screenContaining(point: NSPoint(x: caretFrame.midX, y: caretFrame.midY)) ?? NSScreen.main
+        let visibleFrame = targetScreen?.visibleFrame
+        let maxSuffixWidth: CGFloat
+        if let vf = visibleFrame {
+            maxSuffixWidth = min(520, max(280, vf.width * 0.42))
+        } else {
+            maxSuffixWidth = 380
+        }
 
-        let padX: CGFloat = 7
-        let gap: CGFloat = 6
-        let height: CGFloat = 24
+        let suffixFont = suffixLabel.font ?? NSFont.systemFont(ofSize: 12.5, weight: .regular)
+        let measured = NSAttributedString(string: trimmed, attributes: [.font: suffixFont]).size()
+        let suffixWidth = min(maxSuffixWidth, ceil(measured.width) + 8)
+        let suffixHeight = ceil(measured.height)
+        let pillTextSize = pillLabel.sizeThatFits(NSSize(width: 48, height: 14))
+        let pillWidth = ceil(pillTextSize.width) + 7
+        let pillHeight: CGFloat = 13
+
+        let padX: CGFloat = 6
+        let gap: CGFloat = 5
+        let height: CGFloat = max(24, suffixHeight + 8)
         let width = padX + suffixWidth + gap + pillWidth + padX
 
         containerView.frame = NSRect(x: 0, y: 0, width: width, height: height)
         suffixLabel.frame = NSRect(
             x: padX,
-            y: round((height - suffixSize.height) / 2),
+            y: round((height - suffixHeight) / 2),
             width: suffixWidth,
-            height: ceil(suffixSize.height)
+            height: suffixHeight
         )
         pillContainer.frame = NSRect(
             x: padX + suffixWidth + gap,
@@ -271,27 +288,33 @@ final class GhostOverlayController {
         )
         pillLabel.frame = NSRect(
             x: 0,
-            y: round((pillHeight - pillTextSize.height) / 2) - 0.5,
+            y: round((pillHeight - pillTextSize.height) / 2),
             width: pillWidth,
             height: ceil(pillTextSize.height)
         )
 
-        var originX = caretFrame.maxX + 4
+        var originX = caretFrame.maxX + 8
         var originY = caretFrame.midY - (height / 2)
 
-        if let targetScreen = screenContaining(point: NSPoint(x: caretFrame.midX, y: caretFrame.midY)) ?? NSScreen.main {
-            let visible = targetScreen.visibleFrame
-            if originX + width > visible.maxX - 6 {
-                originX = max(visible.minX + 6, visible.maxX - width - 6)
-            }
-            if originX < visible.minX + 6 {
-                originX = visible.minX + 6
-            }
-            if originY + height > visible.maxY - 6 {
-                originY = visible.maxY - height - 6
-            }
-            if originY < visible.minY + 6 {
-                originY = visible.minY + 6
+        if let visible = visibleFrame {
+            if originX + width > visible.maxX - 8 {
+                // Never clamp left onto already typed text; move to an adjacent line instead.
+                var altY = caretFrame.minY - height - 5
+                if altY < visible.minY + 8 {
+                    altY = caretFrame.maxY + 5
+                }
+                originY = min(max(visible.minY + 8, altY), visible.maxY - height - 8)
+                originX = max(visible.minX + 8, min(originX, visible.maxX - width - 8))
+            } else {
+                if originX < visible.minX + 8 {
+                    originX = visible.minX + 8
+                }
+                if originY + height > visible.maxY - 8 {
+                    originY = visible.maxY - height - 8
+                }
+                if originY < visible.minY + 8 {
+                    originY = visible.minY + 8
+                }
             }
         }
 
@@ -327,22 +350,12 @@ final class GhostOverlayController {
         return Self.caretRect(of: focusedElement) ?? Self.spotBelow(focusedElement)
     }
 
-    private static func caretRect(of field: AXUIElement) -> CGRect? {
-        var rangeValue: CFTypeRef?
-        let rangeErr = AXUIElementCopyAttributeValue(
-            field,
-            kAXSelectedTextRangeAttribute as CFString,
-            &rangeValue
-        )
-        guard rangeErr == .success, let rangeRaw = rangeValue else {
-            return nil
-        }
-
+    private static func boundsForRange(_ range: AXValue, in field: AXUIElement) -> CGRect? {
         var boundsValue: CFTypeRef?
         let boundsErr = AXUIElementCopyParameterizedAttributeValue(
             field,
             kAXBoundsForRangeParameterizedAttribute as CFString,
-            rangeRaw,
+            range,
             &boundsValue
         )
         guard boundsErr == .success, let boundsRaw = boundsValue else {
@@ -352,19 +365,59 @@ final class GhostOverlayController {
             return nil
         }
 
-        var axRect = CGRect.zero
-        let ok = AXValueGetValue(boundsRaw as! AXValue, .cgRect, &axRect)
-        guard ok else { return nil }
-
-        guard axRect.origin.x.isFinite,
-              axRect.origin.y.isFinite,
-              axRect.size.width.isFinite,
-              axRect.size.height.isFinite,
-              axRect.size.width >= 0,
-              axRect.size.height > 0,
-              axRect.size.height <= 120
+        var rect = CGRect.zero
+        guard AXValueGetValue(boundsRaw as! AXValue, .cgRect, &rect) else { return nil }
+        guard rect.origin.x.isFinite,
+              rect.origin.y.isFinite,
+              rect.size.width.isFinite,
+              rect.size.height.isFinite,
+              rect.size.width >= 0,
+              rect.size.height > 0,
+              rect.size.height <= 120
         else {
             return nil
+        }
+        return rect
+    }
+
+    private static func caretRect(of field: AXUIElement) -> CGRect? {
+        var rangeValue: CFTypeRef?
+        let rangeErr = AXUIElementCopyAttributeValue(
+            field,
+            kAXSelectedTextRangeAttribute as CFString,
+            &rangeValue
+        )
+        guard rangeErr == .success,
+              let rangeRaw = rangeValue,
+              CFGetTypeID(rangeRaw) == AXValueGetTypeID()
+        else {
+            return nil
+        }
+
+        let rangeAX = rangeRaw as! AXValue
+        var cfRange = CFRange(location: 0, length: 0)
+        let hasRange = AXValueGetValue(rangeAX, .cfRange, &cfRange)
+
+        guard let axRect = boundsForRange(rangeAX, in: field) else {
+            return nil
+        }
+        if axRect.origin == .zero {
+            return nil
+        }
+        if hasRange && cfRange.length == 0 && axRect.size.width > 40 {
+            return nil
+        }
+
+        // Cross-check the preceding glyph so editors that report a stale caret X never get overlapped.
+        if hasRange && cfRange.length == 0 && cfRange.location > 0 {
+            var prevRange = CFRange(location: cfRange.location - 1, length: 1)
+            if let prevAX = AXValueCreate(.cfRange, &prevRange),
+               let prevRect = boundsForRange(prevAX, in: field),
+               abs(prevRect.midY - axRect.midY) <= max(axRect.height, prevRect.height) * 0.65
+            {
+                let x = max(axRect.maxX, prevRect.maxX)
+                return CGRect(x: x, y: axRect.origin.y, width: 0, height: axRect.size.height)
+            }
         }
         return axRect
     }

@@ -1,12 +1,14 @@
-<!DOCTYPE html>
-<html lang="vi">
+<!doctype html>
+<html lang="vi" data-theme="system">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>zGo — Dịch văn bản</title>
+  <title>zGo Dịch</title>
   <style>
+    /* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5 */
+    /* Bilingual folio translator — Warm Paper & Matte Ink, 100% offline */
+
     :root {
-      color-scheme: light;
       --bg-canvas: #F7F6F3;
       --bg-surface: #FFFFFF;
       --bg-subtle: #EFEDE8;
@@ -23,19 +25,25 @@
       --warning: #8F5B00;
       --warning-soft: #FBF3DC;
       --focus-ring: #1B6B5A;
+      --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%235F5E58' stroke-width='1.65' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.5l3 3 3-3'/%3E%3C/svg%3E");
 
       --font-display: 'Iowan Old Style', 'Palatino Linotype', 'Georgia', serif;
       --font-ui: 'Segoe UI Variable Text', 'SF Pro Text', 'Helvetica Neue', system-ui, sans-serif;
       --font-mono: 'Cascadia Mono', 'SF Mono', 'JetBrains Mono', ui-monospace, monospace;
-      --radius-sm: 8px;
-      --radius-md: 12px;
+
+      --radius-xs: 4px;
+      --radius-sm: 6px;
+      --radius-md: 8px;
       --radius-pill: 999px;
-      --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+
+      --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+      --dur-fast: 110ms;
+      --dur-mid: 170ms;
+      color-scheme: light;
     }
 
     @media (prefers-color-scheme: dark) {
       :root:not([data-theme="light"]) {
-        color-scheme: dark;
         --bg-canvas: #121210;
         --bg-surface: #1A1A17;
         --bg-subtle: #23231F;
@@ -52,11 +60,12 @@
         --warning: #E5B454;
         --warning-soft: #332711;
         --focus-ring: #58C6AC;
+        --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%23A3A198' stroke-width='1.65' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.5l3 3 3-3'/%3E%3C/svg%3E");
+        color-scheme: dark;
       }
     }
 
     :root[data-theme="dark"] {
-      color-scheme: dark;
       --bg-canvas: #121210;
       --bg-surface: #1A1A17;
       --bg-subtle: #23231F;
@@ -73,14 +82,18 @@
       --warning: #E5B454;
       --warning-soft: #332711;
       --focus-ring: #58C6AC;
+      --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%23A3A198' stroke-width='1.65' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.5l3 3 3-3'/%3E%3C/svg%3E");
+      color-scheme: dark;
     }
 
     *, *::before, *::after { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+
     html, body {
       margin: 0;
       padding: 0;
       height: 100%;
-      background: var(--bg-canvas);
+      background-color: var(--bg-canvas);
       color: var(--ink-primary);
       font-family: var(--font-ui);
       font-size: 13.5px;
@@ -89,14 +102,25 @@
       -webkit-font-smoothing: antialiased;
     }
 
+    button, select, textarea { font-family: var(--font-ui); color: inherit; }
     :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-    [hidden] { display: none !important; }
 
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after {
         animation-duration: .001ms !important;
         transition-duration: .001ms !important;
       }
+    }
+
+    .icon {
+      width: 14px;
+      height: 14px;
+      flex: 0 0 14px;
+      stroke: currentColor;
+      stroke-width: 1.65;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      fill: none;
     }
 
     .app-shell {
@@ -106,9 +130,9 @@
       min-height: 400px;
       padding: 12px 16px 10px;
       gap: 10px;
+      border-top: 2px solid var(--accent);
     }
 
-    /* Editorial Top Bar */
     .topbar {
       display: flex;
       align-items: center;
@@ -116,42 +140,40 @@
       gap: 10px;
       flex: 0 0 auto;
     }
+
     .brand {
       display: flex;
       align-items: center;
       gap: 8px;
       min-width: 0;
     }
+
     .brand-mark {
       width: 24px;
       height: 24px;
-      border-radius: 6px;
-      background: var(--accent);
-      color: var(--accent-ink);
-      display: grid;
-      place-items: center;
-      font-family: var(--font-display);
-      font-weight: 700;
-      font-size: 15px;
-      line-height: 1;
+      flex: 0 0 24px;
+      display: block;
     }
+
     .brand-title {
       font-family: var(--font-display);
       font-size: 19px;
       font-weight: 600;
-      letter-spacing: -0.02em;
       font-style: normal;
+      letter-spacing: -0.02em;
       margin: 0;
       white-space: nowrap;
     }
+
     .brand-tag {
       font-family: var(--font-mono);
       font-size: 10.5px;
       padding: 2px 6px;
-      border-radius: 4px;
+      border-radius: var(--radius-xs);
       background: var(--bg-subtle);
       color: var(--ink-muted);
       border: 1px solid var(--border-hairline);
+      white-space: nowrap;
     }
 
     .top-actions {
@@ -172,27 +194,36 @@
       border: 1px solid var(--border-hairline);
       background: var(--bg-surface);
       color: var(--ink-primary);
-      font: inherit;
       font-size: 12px;
       font-weight: 500;
       cursor: pointer;
       white-space: nowrap;
-      transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out), color 140ms var(--ease-out);
+      transition: background-color var(--dur-fast) var(--ease-out),
+                  border-color var(--dur-fast) var(--ease-out),
+                  color var(--dur-fast) var(--ease-out),
+                  transform var(--dur-fast) var(--ease-out);
     }
+
     .btn:hover:not(:disabled) {
       background: var(--bg-subtle);
       border-color: var(--border-strong);
     }
+
+    .btn:active:not(:disabled) { transform: translateY(1px); }
     .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
     .btn-primary {
       background: var(--accent);
       border-color: var(--accent);
       color: var(--accent-ink);
+      font-weight: 600;
     }
+
     .btn-primary:hover:not(:disabled) {
       background: var(--accent-hover);
       border-color: var(--accent-hover);
     }
+
     .btn-ghost {
       background: transparent;
       border-color: transparent;
@@ -200,16 +231,25 @@
       height: 28px;
       padding: 0 8px;
     }
+
     .btn-ghost:hover:not(:disabled) {
       background: var(--bg-subtle);
       color: var(--ink-primary);
       border-color: transparent;
     }
+
     .btn-icon {
-      width: 28px;
-      height: 28px;
+      width: 30px;
+      height: 30px;
       padding: 0;
     }
+
+    .btn-sm {
+      height: 22px;
+      padding: 0 8px;
+      font-size: 11px;
+    }
+
     .btn.is-active {
       border-color: var(--accent);
       background: var(--accent-soft);
@@ -226,28 +266,33 @@
       border: 1px solid var(--border-hairline);
       background: var(--bg-surface);
       color: var(--ink-muted);
-      font: inherit;
       font-size: 11.5px;
       font-weight: 500;
       cursor: pointer;
-      transition: all 140ms var(--ease-out);
+      white-space: nowrap;
+      transition: background-color var(--dur-fast) var(--ease-out),
+                  border-color var(--dur-fast) var(--ease-out),
+                  color var(--dur-fast) var(--ease-out);
     }
+
     .clip-pill .dot {
       width: 6px;
       height: 6px;
-      border-radius: 50%;
+      border-radius: var(--radius-pill);
       background: var(--border-strong);
     }
+
     .clip-pill[aria-pressed="true"] {
       border-color: var(--accent);
       background: var(--accent-soft);
       color: var(--accent);
     }
+
     .clip-pill[aria-pressed="true"] .dot {
       background: var(--accent);
     }
 
-    /* Language Rail (Google Translate clarity in Warm Paper & Matte Ink) */
+    /* Language Rail */
     .lang-rail {
       display: grid;
       grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
@@ -259,47 +304,72 @@
       border: 1px solid var(--border-hairline);
       flex: 0 0 auto;
     }
+
     .lang-side {
       display: flex;
       align-items: center;
       gap: 4px;
       min-width: 0;
-      overflow: hidden;
     }
+
+    .lang-side-end {
+      justify-content: flex-end;
+    }
+
     .lang-pill {
       border: 1px solid transparent;
       background: transparent;
       color: var(--ink-muted);
-      font: inherit;
       font-size: 12px;
       font-weight: 500;
       padding: 4px 8px;
-      border-radius: 6px;
+      border-radius: var(--radius-sm);
       cursor: pointer;
       white-space: nowrap;
-      transition: background-color 120ms var(--ease-out), color 120ms var(--ease-out);
+      transition: background-color var(--dur-fast) var(--ease-out),
+                  color var(--dur-fast) var(--ease-out);
     }
+
     .lang-pill:hover { background: var(--bg-subtle); color: var(--ink-primary); }
     .lang-pill[aria-pressed="true"] {
       background: var(--accent-soft);
       color: var(--accent);
       font-weight: 600;
     }
-    .lang-select {
+
+    .select {
+      appearance: none;
+      -webkit-appearance: none;
       height: 28px;
-      padding: 0 6px;
-      border-radius: 6px;
+      padding: 0 26px 0 9px;
+      border-radius: var(--radius-sm);
       border: 1px solid var(--border-hairline);
-      background: var(--bg-subtle);
+      background-color: var(--bg-subtle);
+      background-image: var(--select-chevron);
+      background-repeat: no-repeat;
+      background-position: right 8px center;
+      background-size: 12px 12px;
       color: var(--ink-primary);
-      font: inherit;
       font-size: 12px;
-      min-width: 96px;
-      max-width: 148px;
+      cursor: pointer;
+      min-width: 112px;
+      max-width: 168px;
+      transition: border-color var(--dur-fast) var(--ease-out);
     }
+
+    .select:hover { border-color: var(--border-strong); }
+
+    .tone-sel {
+      min-width: 100px;
+      height: 26px;
+      background-color: var(--bg-surface);
+      color: var(--ink-muted);
+      font-size: 11.5px;
+    }
+
     .swap-btn {
-      width: 32px;
-      height: 32px;
+      width: 30px;
+      height: 30px;
       border-radius: var(--radius-pill);
       border: 1px solid var(--border-hairline);
       background: var(--bg-subtle);
@@ -307,15 +377,20 @@
       display: grid;
       place-items: center;
       cursor: pointer;
-      transition: transform 180ms var(--ease-out), border-color 140ms var(--ease-out), color 140ms var(--ease-out);
+      transition: border-color var(--dur-fast) var(--ease-out),
+                  color var(--dur-fast) var(--ease-out),
+                  transform var(--dur-fast) var(--ease-out);
     }
+
     .swap-btn:hover:not(:disabled) {
       border-color: var(--accent);
       color: var(--accent);
     }
+
+    .swap-btn:active:not(:disabled) { transform: scale(0.94); }
     .swap-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 
-    /* Main Split Folio */
+    /* Split Folio */
     .folio {
       flex: 1 1 auto;
       min-height: 0;
@@ -326,19 +401,23 @@
       border: 1px solid var(--border-hairline);
       overflow: hidden;
     }
+
     .pane {
       display: flex;
       flex-direction: column;
       min-width: 0;
       min-height: 0;
     }
+
     .pane-src {
       border-right: 1px solid var(--border-hairline);
       background: var(--bg-surface);
     }
+
     .pane-tgt {
       background: var(--bg-canvas);
     }
+
     .pane-body {
       flex: 1 1 auto;
       min-height: 0;
@@ -346,6 +425,7 @@
       display: flex;
       flex-direction: column;
     }
+
     .src-textarea {
       flex: 1 1 auto;
       width: 100%;
@@ -353,37 +433,39 @@
       resize: none;
       background: transparent;
       color: var(--ink-primary);
-      font-family: var(--font-ui);
-      font-size: 17px;
+      font-size: 16.5px;
       line-height: 1.55;
       letter-spacing: -0.01em;
       outline: none;
       padding: 0;
     }
+
     .src-textarea::placeholder {
       color: var(--ink-muted);
-      opacity: 0.72;
+      opacity: 0.68;
     }
+
     .tgt-output {
       flex: 1 1 auto;
       overflow-y: auto;
-      font-size: 17px;
+      font-size: 16.5px;
       line-height: 1.55;
       letter-spacing: -0.01em;
       color: var(--ink-primary);
       white-space: pre-wrap;
       overflow-wrap: break-word;
     }
+
     .tgt-output.is-placeholder {
       color: var(--ink-muted);
-      opacity: 0.72;
-    }
-    .tgt-output.is-error {
-      color: var(--danger);
-      font-size: 14px;
+      opacity: 0.68;
     }
 
-    /* Inline Grammar Strip */
+    .tgt-output.is-error {
+      color: var(--danger);
+      font-size: 13.5px;
+    }
+
     .grammar-strip {
       margin: 0 14px 8px;
       padding: 8px 10px;
@@ -396,6 +478,7 @@
       max-height: 108px;
       overflow-y: auto;
     }
+
     .grammar-head {
       display: flex;
       align-items: center;
@@ -404,43 +487,46 @@
       font-size: 11.5px;
       color: var(--ink-muted);
     }
+
     .grammar-chips {
       display: flex;
       flex-wrap: wrap;
       gap: 5px;
     }
+
     .grammar-chip {
       border: 1px solid var(--border-strong);
       background: var(--bg-surface);
       color: var(--ink-primary);
-      font: inherit;
       font-size: 11.5px;
       padding: 2px 7px;
-      border-radius: 5px;
+      border-radius: var(--radius-xs);
       cursor: pointer;
     }
+
     .grammar-chip:hover {
       border-color: var(--accent);
       color: var(--accent);
     }
 
-    /* Pane Footers */
     .pane-foot {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
+      gap: 6px;
       padding: 8px 12px;
       border-top: 1px solid var(--border-hairline);
       min-height: 44px;
       flex: 0 0 auto;
     }
+
     .foot-group {
       display: flex;
       align-items: center;
       gap: 4px;
       flex: 0 0 auto;
     }
+
     .meta-num {
       font-family: var(--font-mono);
       font-size: 11px;
@@ -448,30 +534,32 @@
       font-variant-numeric: tabular-nums;
       white-space: nowrap;
     }
+
     .engine-seg {
       display: inline-flex;
       padding: 2px;
-      border-radius: 6px;
+      border-radius: var(--radius-sm);
       border: 1px solid var(--border-hairline);
       background: var(--bg-subtle);
     }
+
     .engine-seg button {
       border: 0;
       background: transparent;
       color: var(--ink-muted);
-      font: inherit;
       font-size: 10.5px;
       font-weight: 600;
       padding: 2px 7px;
-      border-radius: 4px;
+      border-radius: var(--radius-xs);
       cursor: pointer;
+      white-space: nowrap;
     }
+
     .engine-seg button[aria-pressed="true"] {
       background: var(--bg-surface);
       color: var(--accent);
     }
 
-    /* History Strip */
     .bottom-strip {
       display: flex;
       align-items: center;
@@ -480,6 +568,7 @@
       flex: 0 0 auto;
       min-height: 28px;
     }
+
     .history-chips {
       display: flex;
       align-items: center;
@@ -488,33 +577,31 @@
       min-width: 0;
       flex: 1 1 auto;
     }
+
     .hist-chip {
       border: 1px solid var(--border-hairline);
       background: var(--bg-surface);
       color: var(--ink-muted);
-      font: inherit;
       font-size: 11.5px;
       padding: 3px 9px;
       border-radius: var(--radius-pill);
       cursor: pointer;
       white-space: nowrap;
-      max-width: 190px;
+      max-width: 180px;
       overflow: hidden;
       text-overflow: ellipsis;
     }
+
     .hist-chip:hover {
       border-color: var(--accent);
       color: var(--ink-primary);
     }
-    .tone-sel {
-      height: 26px;
-      padding: 0 6px;
-      border-radius: 6px;
-      border: 1px solid var(--border-hairline);
-      background: var(--bg-surface);
-      color: var(--ink-muted);
-      font: inherit;
-      font-size: 11.5px;
+
+    .bottom-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: 0 0 auto;
     }
 
     .toast {
@@ -530,19 +617,19 @@
       font-weight: 500;
       opacity: 0;
       pointer-events: none;
-      transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out);
+      transition: opacity var(--dur-mid) var(--ease-out), transform var(--dur-mid) var(--ease-out);
       z-index: 40;
     }
+
     .toast.is-open {
       opacity: 1;
       transform: translateX(-50%) translateY(0);
     }
 
-    /* Auto-hide scrollbar */
     .scroll-area { scrollbar-width: thin; scrollbar-color: transparent transparent; }
     .scroll-area:hover, .scroll-area.is-scrolling { scrollbar-color: var(--border-strong) transparent; }
     .scroll-area::-webkit-scrollbar { width: 6px; height: 6px; }
-    .scroll-area::-webkit-scrollbar-thumb { background: transparent; border-radius: 99px; }
+    .scroll-area::-webkit-scrollbar-thumb { background: transparent; border-radius: var(--radius-pill); }
     .scroll-area:hover::-webkit-scrollbar-thumb, .scroll-area.is-scrolling::-webkit-scrollbar-thumb { background: var(--border-strong); }
 
     @media (max-width: 680px) {
@@ -556,97 +643,143 @@
   <div class="app-shell">
     <header class="topbar">
       <div class="brand">
-        <div class="brand-mark" aria-hidden="true">z</div>
+        <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
+          <rect x="2" y="2" width="60" height="60" rx="14" fill="#1B6B5A"/>
+          <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="13.25" fill="none" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="1.5"/>
+          <path d="M35.5 14.5 L42.5 11 L36.8 19.6 L33.2 19.6 Z" fill="#F7F6F3"/>
+          <path d="M19 25 H45 V29.6 L26.9 46.8 H45.5 V52 H18.5 V47.4 L36.6 30.2 H19 Z" fill="#F7F6F3"/>
+        </svg>
         <h1 class="brand-title">zGo Dịch</h1>
         <span class="brand-tag" id="tr-hotkey-badge">Ctrl+Shift+Q</span>
       </div>
       <div class="top-actions">
-        <button type="button" class="clip-pill" id="btn-auto-clip" aria-pressed="false" title="Tự động dịch khi sao chép văn bản mới">
+        <button type="button" class="clip-pill" id="btn-auto-clip" aria-pressed="false" title="Tự dịch Clipboard">
           <span class="dot" aria-hidden="true"></span>
-          <span>Tự nhận Clipboard</span>
+          <span>Clipboard</span>
         </button>
-        <button type="button" class="btn" id="btn-ocr" title="Chụp màn hình OCR &amp; dịch">
-          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2 5V3a1 1 0 0 1 1-1h2M11 2h2a1 1 0 0 1 1 1v2M14 11v2a1 1 0 0 1-1 1h-2M5 14H3a1 1 0 0 1-1-1v-2"/><rect x="5" y="5" width="6" height="6" rx="1"/></svg>
+        <button type="button" class="btn" id="btn-ocr" title="OCR vùng màn hình">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/>
+            <rect x="8" y="8" width="8" height="8" rx="1"/>
+          </svg>
           <span>OCR</span>
         </button>
-        <button type="button" class="btn" id="btn-open-search" title="Mở Tìm kiếm tệp (Alt+Shift+Space)">Tìm kiếm</button>
-        <button type="button" class="btn" id="btn-open-settings" title="Mở Thiết lập chuyên sâu">Cài đặt</button>
-        <button type="button" class="btn btn-icon" id="btn-theme" title="Chuyển chế độ Sáng / Tối / Hệ thống" aria-label="Đổi giao diện">
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="3.5"/><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5"/></svg>
+        <button type="button" class="btn btn-icon" id="btn-open-search" title="Tìm tệp" aria-label="Tìm tệp">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="11" cy="11" r="6"/>
+            <path d="M20 20l-4.2-4.2"/>
+          </svg>
+        </button>
+        <button type="button" class="btn btn-icon" id="btn-open-settings" title="Cài đặt" aria-label="Cài đặt">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M12 2v3M12 19v3M4.93 4.93l2.12 2.12M16.95 16.95l2.12 2.12M2 12h3M19 12h3M4.93 19.07l2.12-2.12M16.95 7.05l2.12-2.12"/>
+          </svg>
+        </button>
+        <button type="button" class="btn btn-icon" id="btn-theme" title="Đổi giao diện" aria-label="Đổi giao diện">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>
+          </svg>
         </button>
       </div>
     </header>
 
-    <nav class="lang-rail" aria-label="Chọn ngôn ngữ dịch">
+    <nav class="lang-rail" aria-label="Ngôn ngữ">
       <div class="lang-side">
         <button type="button" class="lang-pill" data-src="auto" aria-pressed="true">Tự nhận</button>
         <button type="button" class="lang-pill" data-src="en" aria-pressed="false">Anh</button>
         <button type="button" class="lang-pill" data-src="vi" aria-pressed="false">Việt</button>
-        <button type="button" class="lang-pill" data-src="zh" aria-pressed="false">Trung</button>
-        <button type="button" class="lang-pill" data-src="ja" aria-pressed="false">Nhật</button>
-        <select class="lang-select" id="sel-src" aria-label="Ngôn ngữ nguồn"></select>
+        <select class="select" id="sel-src" aria-label="Ngôn ngữ nguồn"></select>
       </div>
       <button type="button" class="swap-btn" id="btn-swap" title="Đảo ngôn ngữ" aria-label="Đảo ngôn ngữ">
-        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 5.5h11l-3-3M14 10.5H3l3 3"/></svg>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 8h15l-3.5-3.5M20 16H5l3.5 3.5"/>
+        </svg>
       </button>
-      <div class="lang-side" style="justify-content:flex-end;">
+      <div class="lang-side lang-side-end">
         <button type="button" class="lang-pill" data-tgt="vi" aria-pressed="true">Việt</button>
         <button type="button" class="lang-pill" data-tgt="en" aria-pressed="false">Anh</button>
-        <button type="button" class="lang-pill" data-tgt="zh" aria-pressed="false">Trung</button>
         <button type="button" class="lang-pill" data-tgt="ja" aria-pressed="false">Nhật</button>
-        <button type="button" class="lang-pill" data-tgt="ko" aria-pressed="false">Hàn</button>
-        <select class="lang-select" id="sel-tgt" aria-label="Ngôn ngữ đích"></select>
+        <select class="select" id="sel-tgt" aria-label="Ngôn ngữ đích"></select>
       </div>
     </nav>
 
     <main class="folio">
-      <!-- Source Pane -->
-      <section class="pane pane-src" aria-label="Văn bản nguồn">
+      <section class="pane pane-src" aria-label="Nguồn">
         <div class="pane-body">
-          <textarea id="tr-input" class="src-textarea scroll-area" placeholder="Nhập hoặc dán văn bản cần dịch..." spellcheck="false"></textarea>
+          <textarea id="tr-input" class="src-textarea scroll-area" placeholder="Nhập văn bản…" spellcheck="false"></textarea>
         </div>
         <div class="grammar-strip scroll-area" id="grammar-strip" hidden>
           <div class="grammar-head">
             <span id="grammar-summary">—</span>
-            <button type="button" class="btn" id="btn-grammar-apply" style="height:22px;padding:0 8px;font-size:11px;">Sửa tất cả</button>
+            <button type="button" class="btn btn-sm" id="btn-grammar-apply">Sửa hết</button>
           </div>
           <div class="grammar-chips" id="grammar-chips"></div>
         </div>
         <div class="pane-foot">
           <div class="foot-group">
-            <button type="button" class="btn" id="btn-paste" title="Dán từ Clipboard">Dán</button>
-            <button type="button" class="btn btn-ghost" id="btn-clear" title="Xóa văn bản">Xóa</button>
-            <button type="button" class="btn btn-ghost" id="btn-speak-src" title="Đọc văn bản nguồn">Đọc</button>
-            <button type="button" class="btn" id="btn-grammar" title="Kiểm tra chính tả &amp; ngữ pháp tiếng Anh">Ngữ pháp</button>
+            <button type="button" class="btn btn-icon" id="btn-paste" title="Dán" aria-label="Dán">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="8" y="3" width="8" height="4" rx="1"/>
+                <path d="M16 5h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2"/>
+              </svg>
+            </button>
+            <button type="button" class="btn btn-icon btn-ghost" id="btn-clear" title="Xóa" aria-label="Xóa">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M6 6l12 12M18 6L6 18"/>
+              </svg>
+            </button>
+            <button type="button" class="btn btn-icon btn-ghost" id="btn-speak-src" title="Đọc nguồn" aria-label="Đọc nguồn">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M11 5L6 9H3v6h3l5 4V5z"/>
+                <path d="M15.5 8.5a5 5 0 0 1 0 7"/>
+              </svg>
+            </button>
+            <button type="button" class="btn" id="btn-grammar" title="Kiểm tra ngữ pháp">Ngữ pháp</button>
             <div class="engine-seg" role="group" aria-label="Chế độ ngữ pháp">
-              <button type="button" id="gm-basic" aria-pressed="true" title="Nhanh, ngoại tuyến">Cơ bản</button>
-              <button type="button" id="gm-harper" aria-pressed="false" title="Bộ kiểm tra nâng cao Harper">Harper</button>
+              <button type="button" id="gm-basic" aria-pressed="true">Cơ bản</button>
+              <button type="button" id="gm-harper" aria-pressed="false">Nâng cao</button>
             </div>
           </div>
-          <span class="meta-num" id="char-count" title="Số ký tự, tối đa 5000">0</span>
+          <span class="meta-num" id="char-count">0</span>
         </div>
       </section>
 
-      <!-- Target Pane -->
       <section class="pane pane-tgt" aria-label="Bản dịch">
         <div class="pane-body">
-          <div id="tr-output" class="tgt-output is-placeholder scroll-area" aria-live="polite">Bản dịch sẽ xuất hiện tại đây...</div>
+          <div id="tr-output" class="tgt-output is-placeholder scroll-area" aria-live="polite">Bản dịch…</div>
         </div>
         <div class="pane-foot">
           <div class="foot-group">
             <button type="button" class="btn btn-primary" id="btn-run">Dịch</button>
-            <button type="button" class="btn" id="btn-copy">Sao chép</button>
-            <button type="button" class="btn btn-ghost" id="btn-speak-tgt">Đọc</button>
-            <button type="button" class="btn btn-ghost" id="btn-reverse" title="Đưa bản dịch sang ô nguồn để dịch ngược">Dịch ngược</button>
+            <button type="button" class="btn" id="btn-copy">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="9" y="9" width="11" height="11" rx="2"/>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+              </svg>
+              <span>Chép</span>
+            </button>
+            <button type="button" class="btn btn-icon btn-ghost" id="btn-speak-tgt" title="Đọc bản dịch" aria-label="Đọc bản dịch">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M11 5L6 9H3v6h3l5 4V5z"/>
+                <path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>
+              </svg>
+            </button>
+            <button type="button" class="btn btn-icon btn-ghost" id="btn-reverse" title="Dịch ngược" aria-label="Dịch ngược">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 12a8 8 0 0 1 13.7-5.7L20 8"/>
+                <path d="M20 4v4h-4"/>
+              </svg>
+            </button>
           </div>
         </div>
       </section>
     </main>
 
     <footer class="bottom-strip">
-      <div class="history-chips scroll-area" id="history-chips" aria-label="Lịch sử dịch gần đây"></div>
-      <div style="display:flex;align-items:center;gap:6px;flex:0 0 auto;">
-        <select class="tone-sel" id="sel-tone" aria-label="Văn phong">
+      <div class="history-chips scroll-area" id="history-chips" aria-label="Lịch sử"></div>
+      <div class="bottom-meta">
+        <select class="select tone-sel" id="sel-tone" aria-label="Văn phong">
           <option value="natural">Tự nhiên</option>
           <option value="technical">Kỹ thuật</option>
           <option value="formal">Trang trọng</option>
@@ -663,11 +796,11 @@
   <script>
     (function () {
       const LANGS = [
-        ["auto", "Tự nhận diện"], ["vi", "Tiếng Việt"], ["en", "Tiếng Anh"],
-        ["zh", "Trung (Giản thể)"], ["cht", "Trung (Phồn thể)"], ["ja", "Tiếng Nhật"],
-        ["ko", "Tiếng Hàn"], ["fr", "Tiếng Pháp"], ["de", "Tiếng Đức"],
-        ["es", "Tây Ban Nha"], ["ru", "Tiếng Nga"], ["th", "Tiếng Thái"],
-        ["pt", "Bồ Đào Nha"], ["it", "Tiếng Ý"], ["ar", "Ả Rập"], ["nl", "Hà Lan"]
+        ["auto", "Tự nhận"], ["vi", "Việt"], ["en", "Anh"],
+        ["zh", "Trung (Giản thể)"], ["cht", "Trung (Phồn thể)"], ["ja", "Nhật"],
+        ["ko", "Hàn"], ["fr", "Pháp"], ["de", "Đức"],
+        ["es", "Tây Ban Nha"], ["ru", "Nga"], ["th", "Thái"],
+        ["pt", "Bồ Đào Nha"], ["it", "Ý"], ["ar", "Ả Rập"], ["nl", "Hà Lan"]
       ];
 
       let state = {
@@ -710,7 +843,7 @@
         if (mode === "light" || mode === "dark") {
           document.documentElement.dataset.theme = mode;
         } else {
-          document.documentElement.removeAttribute("data-theme");
+          document.documentElement.dataset.theme = "system";
         }
       }
 
@@ -778,22 +911,21 @@
       }
 
       function updateCharCount() {
-        const len = $("tr-input").value.length;
-        $("char-count").textContent = String(len);
+        $("char-count").textContent = String($("tr-input").value.length);
       }
 
       function triggerTranslate() {
         const text = $("tr-input").value.trim();
         if (!text) {
           lastTranslation = "";
-          $("tr-output").textContent = "Bản dịch sẽ xuất hiện tại đây...";
+          $("tr-output").textContent = "Bản dịch…";
           $("tr-output").className = "tgt-output is-placeholder scroll-area";
           $("tr-meta").textContent = "";
           $("tr-status").textContent = "Sẵn sàng";
           return;
         }
         const tr = state.translate || {};
-        $("tr-status").textContent = "Đang dịch...";
+        $("tr-status").textContent = "Đang dịch…";
         $("btn-run").disabled = true;
         post({
           cmd: "translate_text",
@@ -822,14 +954,15 @@
         const chips = $("grammar-chips");
         const applyBtn = $("btn-grammar-apply");
         const issues = (report && report.issues) || [];
+        const modeLabel = state.grammar_engine === "harper" ? "Nâng cao" : "Cơ bản";
         strip.hidden = false;
         chips.textContent = "";
         if (issues.length === 0) {
-          sum.textContent = `Không có lỗi (${state.grammar_engine === "harper" ? "Harper" : "Cơ bản"}).`;
+          sum.textContent = `Không có lỗi (${modeLabel})`;
           applyBtn.hidden = true;
           return;
         }
-        sum.textContent = `${issues.length} gợi ý (${state.grammar_engine === "harper" ? "Harper" : "Cơ bản"}):`;
+        sum.textContent = `${issues.length} gợi ý (${modeLabel})`;
         applyBtn.hidden = false;
         issues.slice(0, 14).forEach((issue) => {
           const b = document.createElement("button");
@@ -857,7 +990,7 @@
         } else if (msg.type === "translate_result" && msg.data) {
           $("btn-run").disabled = false;
           if (!msg.data.ok) {
-            $("tr-output").textContent = msg.data.message || "Không thể dịch.";
+            $("tr-output").textContent = msg.data.message || "Không thể dịch";
             $("tr-output").className = "tgt-output is-error scroll-area";
             $("tr-meta").textContent = "Lỗi";
             $("tr-status").textContent = "Thất bại";
@@ -868,8 +1001,8 @@
           $("tr-output").className = "tgt-output scroll-area";
           const prov = msg.data.provider_label || "Dịch nhanh";
           const lat = typeof msg.data.latency_ms === "number" ? `${msg.data.latency_ms} ms` : "";
-          $("tr-meta").textContent = [prov, lat, msg.data.from_cache ? "bộ đệm" : ""].filter(Boolean).join(" · ");
-          $("tr-status").textContent = "Đã dịch";
+          $("tr-meta").textContent = [prov, lat, msg.data.from_cache ? "cache" : ""].filter(Boolean).join(" · ");
+          $("tr-status").textContent = "Xong";
         } else if (msg.type === "grammar_result" && msg.data) {
           handleGrammar(msg.data);
         } else if (msg.type === "clipboard_text" && msg.data) {
@@ -878,9 +1011,9 @@
             $("tr-input").value = text;
             $("tr-input").focus();
             scheduleTranslate();
-            showToast("Đã dán từ Clipboard.");
+            showToast("Đã dán");
           } else {
-            showToast("Clipboard đang trống.");
+            showToast("Clipboard trống");
           }
         } else if (msg.type === "prefill_translate" && msg.data) {
           const text = msg.data.text || "";
@@ -891,7 +1024,6 @@
         }
       };
 
-      // Wire events
       const patchTr = (patch) => {
         state.translate = Object.assign({}, state.translate, patch);
         render();
@@ -943,9 +1075,7 @@
         }
       });
       $("btn-run").addEventListener("click", () => { clearTimeout(autoTimer); triggerTranslate(); });
-      $("btn-paste").addEventListener("click", () => {
-        post({ cmd: "paste_into_translate" });
-      });
+      $("btn-paste").addEventListener("click", () => post({ cmd: "paste_into_translate" }));
       $("btn-clear").addEventListener("click", () => {
         $("tr-input").value = "";
         $("grammar-strip").hidden = true;
@@ -957,10 +1087,14 @@
         post({ cmd: "copy_text", text: lastTranslation });
         if (navigator.clipboard) navigator.clipboard.writeText(lastTranslation).catch(() => {});
         const btn = $("btn-copy");
-        btn.textContent = "Đã chép";
         btn.classList.add("is-active");
-        setTimeout(() => { btn.textContent = "Sao chép"; btn.classList.remove("is-active"); }, 1400);
-        showToast("Đã sao chép bản dịch.");
+        const lbl = btn.querySelector("span");
+        if (lbl) lbl.textContent = "Đã chép";
+        setTimeout(() => {
+          btn.classList.remove("is-active");
+          if (lbl) lbl.textContent = "Chép";
+        }, 1400);
+        showToast("Đã chép");
       });
       $("btn-speak-src").addEventListener("click", () => {
         const t = $("tr-input").value.trim();
@@ -989,7 +1123,7 @@
           $("tr-input").value = lastGrammar.corrected_text;
           post({ cmd: "check_english_grammar", text: lastGrammar.corrected_text, engine: state.grammar_engine || "basic" });
           scheduleTranslate();
-          showToast("Đã áp dụng sửa ngữ pháp.");
+          showToast("Đã áp dụng");
         }
       });
       $("gm-basic").addEventListener("click", () => {
