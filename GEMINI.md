@@ -9,3 +9,4 @@
   3. Verify with `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, and rebuild `./scripts/build-windows.sh` (and/or `./scripts/build-macos.sh`) when UI/platform code changes.
   4. Sync knowledge back to `zapp-brain` via `bash scripts/sync_to_brain.sh`, then `git commit` and `git push origin main`.
 - Never track `xkey/`, `dist/`, or `.orca/`. Never place third-party brand names or emojis inside `crates/zgo-ui` HTML bundles.
+- Release secret gate: every release artifact must pass `python3 scripts/release_scan.py` (no skip flag; missing scanner or any non-zero exit must stop the release) before uploading or publishing.
