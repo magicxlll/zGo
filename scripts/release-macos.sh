@@ -15,6 +15,7 @@ MODE="${1:-}"
 APP="dist/macos/zGo.app"
 OUT="dist/release"
 ZIP="zGo-macos.zip"
+SCANNER="scripts/release_scan.py"
 WINDOWS_FILES=(zgo-x64.exe zgo-arm64.exe)
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' platforms/macos/Info.plist)"
 TAG="v${VERSION}"
@@ -33,10 +34,23 @@ check_signature() {
     || fail "$1 does not carry the official zGo signature."
 }
 
+require_scanner() {
+  [[ -f "${SCANNER}" ]] || fail "Missing release scanner: ${SCANNER}"
+  command -v python3 >/dev/null 2>&1 || fail "python3 is required to run ${SCANNER}."
+}
+
+scan_release_files() {
+  require_scanner
+  local status=0
+  python3 "${SCANNER}" "$@" || status=$?
+  [[ "${status}" -eq 0 ]] || fail "Release scan failed (exit ${status}); aborting release."
+}
+
 case "${MODE}" in
   ""|--upload) ;;
   --publish)
     require_draft
+    require_scanner
     WORK="$(mktemp -d)"
     trap 'rm -rf "${WORK}"' EXIT
     gh release download "${TAG}" --dir "${WORK}"
@@ -46,6 +60,7 @@ case "${MODE}" in
     (cd "${WORK}" && shasum -a 256 -c SHA256SUMS.txt) || fail "The draft does not match its checksums."
     ditto -xk "${WORK}/${ZIP}" "${WORK}/app"
     check_signature "${WORK}/app/zGo.app"
+    scan_release_files "${WORK}"
     # The archived v0.1 releases carry higher version numbers, so say which one is the latest.
     gh release edit "${TAG}" --draft=false --latest
     echo "[OK] ${TAG} is public."
@@ -56,6 +71,7 @@ esac
 
 if [[ "${MODE}" == "--upload" ]]; then
   require_draft
+  require_scanner
   [[ -z "$(git status --porcelain)" ]] || fail "Uncommitted changes; the package must match the tag."
   [[ "$(git rev-parse HEAD)" == "$(git rev-parse "${TAG}^{commit}")" ]] || fail "HEAD is not ${TAG}."
 fi
@@ -79,6 +95,7 @@ fi
 (cd "${OUT}" && shasum -a 256 -- * > "${CHECK_DIR}/sums" && mv "${CHECK_DIR}/sums" SHA256SUMS.txt)
 
 if [[ "${MODE}" == "--upload" ]]; then
+  scan_release_files "${OUT}"
   gh release upload "${TAG}" "${OUT}/${ZIP}" "${OUT}/SHA256SUMS.txt" --clobber
   echo "[OK] Draft ${TAG} is complete. Check it, then run: scripts/release-macos.sh --publish"
 else

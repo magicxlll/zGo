@@ -24,6 +24,7 @@ Bộ quy tắc kỹ thuật bắt buộc khi làm việc trong kho mã nguồn *
   - `platforms/macos`: Vỏ Swift thuần + `WKWebView` + `CGEventTap` (`AXUIElementSetMessagingTimeout(0.1)`), liên kết tĩnh `libzgo_ffi.a`.
 - **Chính sách 0đ:** Không phụ thuộc chứng chỉ ký số trả phí hay dịch vụ đám mây bắt buộc.
 - **Không track thư mục tham chiếu / output:** `xkey/`, `dist/` và `.orca/` luôn nằm trong `.gitignore`.
+- **Chặn lộ bí mật khi phát hành:** Mọi artifact phát hành phải qua `python3 scripts/release_scan.py` (không cờ bỏ qua; thiếu bộ quét hoặc mã thoát khác 0 phải dừng) trước khi tải lên hoặc công khai bản phát hành.
 
 ## 3. Quy trình kiểm chứng, tăng phiên bản & đồng bộ `zapp-brain`
 Sau **mỗi lần debug, sửa lỗi hoặc kết thúc phiên**:
