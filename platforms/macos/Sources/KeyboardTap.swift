@@ -132,6 +132,7 @@ final class KeyboardTap {
     /// Settings the tap reads on every key, replaced as a whole.
     struct Settings {
         var toggleHotkey = "ctrl_shift"
+        var toggleHotkeyCustom = ""
         var compactHotkey = "ctrl_shift_z"
         var searchHotkey = "alt_shift_space"
         var rescueHotkey = "ctrl_shift_r"
@@ -161,7 +162,8 @@ final class KeyboardTap {
         case toggleVietnamese
         case openCompact
         case convertClipboard
-        case cycleSmartCase
+        case cycleSmartCase(isRepeat: Bool)
+        case cycleSmartCaseTyping(text: String, trailingWs: String, backspaces: Int)
         case translateSelection
         case translateScreenRegion
         case openTranslate
@@ -208,6 +210,7 @@ final class KeyboardTap {
     private var leftDownPoint: CGPoint?
     private var maybeHasSelection = false
     private var lastCaseCycleAt: TimeInterval = 0
+    private var cycleArmed = false
 
     init(configJSON: String, ghost: GhostOverlayController) {
         guard let handle = zgo_session_new(configJSON) ?? zgo_session_new(nil) else {
@@ -256,6 +259,19 @@ final class KeyboardTap {
     func reset() {
         ghost.dismiss()
         session.withLock { zgo_session_reset($0.handle) }
+    }
+
+    func replaceLineSuffix(backspaces: Int, text: String) {
+        session.withLock { state in
+            text.withCString { ptr in
+                zgo_session_replace_line_suffix(state.handle, backspaces, ptr)
+            }
+        }
+    }
+
+    func disarmSmartCaseCycle() {
+        // Called from main/background when focus changes; tap re-syncs safely.
+        session.withLock { _ in }
     }
 
     /// Restricts help until the newly focused field is known.
@@ -405,6 +421,7 @@ final class KeyboardTap {
             leftDownPoint = event.location
             maybeHasSelection = event.getIntegerValueField(.mouseEventClickState) >= 2
             lastCaseCycleAt = 0
+            cycleArmed = false
             endWord()
             return pass
         }
@@ -423,6 +440,7 @@ final class KeyboardTap {
             leftDownPoint = nil
             maybeHasSelection = false
             lastCaseCycleAt = 0
+            cycleArmed = false
             endWord()
             return pass
         }
@@ -440,7 +458,15 @@ final class KeyboardTap {
         let keyCode = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))
         let mods = event.flags.intersection(kModifierMask)
 
-        if config.toggleHotkey == "alt_z", keyCode == kKeyCodeZ, mods == .maskAlternate {
+        if !config.toggleHotkeyCustom.isEmpty,
+           matchesCustomHotkey(config.toggleHotkeyCustom, keyCode: keyCode, mods: mods)
+        {
+            send(.toggleVietnamese)
+            return nil
+        }
+        if config.toggleHotkeyCustom.isEmpty,
+           config.toggleHotkey == "alt_z", keyCode == kKeyCodeZ, mods == .maskAlternate
+        {
             send(.toggleVietnamese)
             return nil
         }
@@ -496,18 +522,38 @@ final class KeyboardTap {
             return pass
         }
 
-        // Smart Case cycling hotkey on active text selection.
+        // Smart Case cycling hotkey on active text selection or typing word/sentence.
         if config.profile != ZGO_PROFILE_CODE_TERMINAL.rawValue,
            matchesSmartCaseHotkey(config.smartCaseHotkey, keyCode: keyCode, mods: mods)
         {
-            if config.smartCaseHotkey != "shift_a" || hasActiveSelectionForSmartCase() {
+            let isShiftA = config.smartCaseHotkey == "shift_a"
+            if !isShiftA || cycleArmed || hasActiveSelectionForSmartCase() {
+                let wasRepeat = cycleArmed
                 lastCaseCycleAt = Date().timeIntervalSinceReferenceDate
-                maybeHasSelection = true
+                cycleArmed = true
                 ghost.dismiss()
-                send(.cycleSmartCase)
+                send(.cycleSmartCase(isRepeat: wasRepeat))
+                return nil
+            }
+            if isShiftA,
+               let line = trySession({ takeZgoString(zgo_session_current_line($0.handle)) }) ?? nil,
+               let targetJSON = line.withCString({ takeZgoString(zgo_find_smart_case_target($0)) }),
+               let targetObj = jsonObject(targetJSON),
+               let targetText = targetObj["text"] as? String,
+               let trailingWs = targetObj["trailing_ws"] as? String,
+               let backspaces = (targetObj["backspaces"] as? NSNumber)?.intValue
+            {
+                lastCaseCycleAt = Date().timeIntervalSinceReferenceDate
+                cycleArmed = true
+                ghost.dismiss()
+                send(.cycleSmartCaseTyping(text: targetText, trailingWs: trailingWs, backspaces: backspaces))
                 return nil
             }
         }
+
+        // Any other non-modifier keydown ends an active smart-case cycling burst.
+        cycleArmed = false
+        lastCaseCycleAt = 0
 
         // Track keyboard selection gestures (Cmd+A, Shift+Arrow/Home/End/PageUp/PageDown).
         if keyCode == kKeyCodeA, mods == .maskCommand {
@@ -708,6 +754,10 @@ final class KeyboardTap {
     }
 
     private func handleFlagsChanged(_ flags: CGEventFlags, _ config: Settings) {
+        if !config.toggleHotkeyCustom.isEmpty {
+            pendingToggleChord = false
+            return
+        }
         let current = flags.intersection(kModifierMask)
         let previous = lastFlags
         lastFlags = current
@@ -733,55 +783,61 @@ final class KeyboardTap {
         }
     }
 
-    private func matchesRescueHotkey(_ hotkey: String, keyCode: CGKeyCode, mods: CGEventFlags) -> Bool {
-        switch hotkey {
-        case "none":
+    private static let keyTokenToCode: [String: CGKeyCode] = [
+        "a": 0x00, "s": 0x01, "d": 0x02, "f": 0x03, "h": 0x04, "g": 0x05, "z": 0x06, "x": 0x07,
+        "c": 0x08, "v": 0x09, "b": 0x0B, "q": 0x0C, "w": 0x0D, "e": 0x0E, "r": 0x0F, "y": 0x10,
+        "t": 0x11, "1": 0x12, "2": 0x13, "3": 0x14, "4": 0x15, "6": 0x16, "5": 0x17, "equal": 0x18,
+        "9": 0x19, "7": 0x1A, "minus": 0x1B, "8": 0x1C, "0": 0x1D, "rbracket": 0x1E, "o": 0x1F,
+        "u": 0x20, "lbracket": 0x21, "i": 0x22, "p": 0x23, "enter": 0x24, "return": 0x24,
+        "l": 0x25, "j": 0x26, "quote": 0x27, "k": 0x28, "semicolon": 0x29, "backslash": 0x2A,
+        "comma": 0x2B, "slash": 0x2C, "n": 0x2D, "m": 0x2E, "period": 0x2F, "tab": 0x30,
+        "space": 0x31, "backtick": 0x32, "grave": 0x32, "backspace": 0x33, "esc": 0x35,
+        "escape": 0x35, "f1": 0x7A, "f2": 0x78, "f3": 0x63, "f4": 0x76, "f5": 0x60, "f6": 0x61,
+        "f7": 0x62, "f8": 0x64, "f9": 0x65, "f10": 0x6D, "f11": 0x67, "f12": 0x6F,
+        "home": 0x73, "pageup": 0x74, "delete": 0x75, "end": 0x77, "pagedown": 0x79,
+        "left": 0x7B, "right": 0x7C, "down": 0x7D, "up": 0x7E,
+    ]
+
+    /// Matches any valid recorded hotkey slug (e.g. `ctrl_shift_k`, `alt_shift_f8`, `shift_a`).
+    private func matchesCustomHotkey(_ hotkey: String, keyCode: CGKeyCode, mods: CGEventFlags) -> Bool {
+        let lower = hotkey.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if lower.isEmpty || lower == "none" || lower == "ctrl_shift" || lower == "alt_shift" {
             return false
-        case "ctrl_alt_z":
-            return keyCode == kKeyCodeZ && mods == [.maskControl, .maskAlternate]
-        case "shift_esc":
-            return keyCode == kKeyCodeEscape && mods == .maskShift
-        default: // "ctrl_shift_r"
-            return keyCode == kKeyCodeR && mods == [.maskControl, .maskShift]
         }
+        var required: CGEventFlags = []
+        var targetKey: CGKeyCode?
+        for rawPart in lower.split(separator: "_") {
+            let part = String(rawPart)
+            switch part {
+            case "ctrl", "control": required.insert(.maskControl)
+            case "shift": required.insert(.maskShift)
+            case "alt", "option", "opt": required.insert(.maskAlternate)
+            default:
+                guard targetKey == nil, let code = Self.keyTokenToCode[part] else { return false }
+                targetKey = code
+            }
+        }
+        guard !required.isEmpty, let code = targetKey else { return false }
+        return keyCode == code && mods == required
+    }
+
+    private func matchesRescueHotkey(_ hotkey: String, keyCode: CGKeyCode, mods: CGEventFlags) -> Bool {
+        matchesCustomHotkey(hotkey, keyCode: keyCode, mods: mods)
     }
 
     private func matchesCompactHotkey(_ hotkey: String, keyCode: CGKeyCode, mods: CGEventFlags) -> Bool {
-        switch hotkey {
-        case "ctrl_shift_z":
-            return keyCode == kKeyCodeZ && mods == [.maskControl, .maskShift]
-        case "alt_shift_z":
-            return keyCode == kKeyCodeZ && mods == [.maskAlternate, .maskShift]
-        case "ctrl_alt_m":
-            return keyCode == kKeyCodeM && mods == [.maskControl, .maskAlternate]
-        default:
-            return false
-        }
+        matchesCustomHotkey(hotkey, keyCode: keyCode, mods: mods)
     }
 
     private func matchesConvertHotkey(_ hotkey: String, keyCode: CGKeyCode, mods: CGEventFlags) -> Bool {
-        switch hotkey {
-        case "ctrl_shift_f6":
-            return keyCode == kKeyCodeF6 && mods == [.maskControl, .maskShift]
-        case "ctrl_alt_c":
-            return keyCode == kKeyCodeC && mods == [.maskControl, .maskAlternate]
-        default:
-            return false
-        }
+        matchesCustomHotkey(hotkey, keyCode: keyCode, mods: mods)
     }
 
     private func matchesSmartCaseHotkey(_ hotkey: String, keyCode: CGKeyCode, mods: CGEventFlags) -> Bool {
-        guard keyCode == kKeyCodeA else { return false }
-        switch hotkey {
-        case "shift_a":
-            return mods == .maskShift
-        case "ctrl_shift_a":
-            return mods == [.maskControl, .maskShift] || mods == [.maskCommand, .maskShift]
-        case "alt_shift_a":
-            return mods == [.maskAlternate, .maskShift]
-        default:
-            return false
+        if hotkey == "ctrl_shift_a", keyCode == kKeyCodeA, mods == [.maskCommand, .maskShift] {
+            return true
         }
+        return matchesCustomHotkey(hotkey, keyCode: keyCode, mods: mods)
     }
 
     private func hasActiveSelectionForSmartCase() -> Bool {
@@ -830,48 +886,16 @@ final class KeyboardTap {
         return nil
     }
 
-    /// Matches presets such as `ctrl_shift_q`, `ctrl_alt_d` and `alt_o`; `none` never matches.
     private func matchesLetterHotkey(_ hotkey: String, keyCode: CGKeyCode, mods: CGEventFlags) -> Bool {
-        guard !mods.isEmpty else { return false }
-        var parts = hotkey.split(separator: "_")
-        let keys: [Substring: CGKeyCode] = ["d": kKeyCodeD, "o": kKeyCodeO, "q": kKeyCodeQ, "t": kKeyCodeT]
-        guard let letter = parts.popLast(), keys[letter] == keyCode else { return false }
-        let flags: [Substring: CGEventFlags] = ["ctrl": .maskControl, "shift": .maskShift, "alt": .maskAlternate]
-        return mods == parts.reduce(into: CGEventFlags()) { $0.formUnion(flags[$1] ?? []) }
+        matchesCustomHotkey(hotkey, keyCode: keyCode, mods: mods)
     }
 
     private func matchesSearchHotkey(_ hotkey: String, keyCode: CGKeyCode, mods: CGEventFlags) -> Bool {
-        switch hotkey {
-        case "alt_shift_space":
-            return mods == [.maskAlternate, .maskShift] && keyCode == kKeyCodeSpace
-        case "ctrl_shift_f":
-            return mods == [.maskControl, .maskShift] && keyCode == kKeyCodeF
-        case "ctrl_alt_space":
-            return mods == [.maskControl, .maskAlternate] && keyCode == kKeyCodeSpace
-        case "alt_space":
-            return mods == [.maskAlternate] && keyCode == kKeyCodeSpace
-        default:
-            return false
-        }
+        matchesCustomHotkey(hotkey, keyCode: keyCode, mods: mods)
     }
 
     private func matchesExtraHotkey(_ hotkey: String, keyCode: CGKeyCode, mods: CGEventFlags) -> Bool {
-        switch hotkey {
-        case "alt_shift_c": return keyCode == kKeyCodeC && mods == [.maskAlternate, .maskShift]
-        case "ctrl_shift_s": return keyCode == kKeyCodeS && mods == [.maskControl, .maskShift]
-        case "ctrl_alt_c": return keyCode == kKeyCodeC && mods == [.maskControl, .maskAlternate]
-        case "alt_shift_f": return keyCode == kKeyCodeF && mods == [.maskAlternate, .maskShift]
-        case "ctrl_alt_f": return keyCode == kKeyCodeF && mods == [.maskControl, .maskAlternate]
-        case "alt_shift_r": return keyCode == kKeyCodeR && mods == [.maskAlternate, .maskShift]
-        case "ctrl_alt_r": return keyCode == kKeyCodeR && mods == [.maskControl, .maskAlternate]
-        case "ctrl_shift_v": return keyCode == kKeyCodeV && mods == [.maskControl, .maskShift]
-        case "alt_shift_v": return keyCode == kKeyCodeV && mods == [.maskAlternate, .maskShift]
-        case "ctrl_backtick": return keyCode == kKeyCodeGrave && mods == .maskControl
-        case "alt_v": return keyCode == kKeyCodeV && mods == .maskAlternate
-        case "ctrl_shift_b": return keyCode == kKeyCodeB && mods == [.maskControl, .maskShift]
-        case "alt_shift_b": return keyCode == kKeyCodeB && mods == [.maskAlternate, .maskShift]
-        default: return false
-        }
+        matchesCustomHotkey(hotkey, keyCode: keyCode, mods: mods)
     }
 
     /// Pure, thread-safe ANSI keycode fallback used ONLY when remote desktop clients inject

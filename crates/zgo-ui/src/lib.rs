@@ -538,6 +538,8 @@ pub struct UiSnapshot {
     pub w_to_u_horn: bool,
     pub bracket_keys: bool,
     pub toggle_hotkey: String,
+    #[serde(default)]
+    pub toggle_hotkey_custom: String,
     #[serde(default = "default_compact_hotkey")]
     pub compact_hotkey: String,
     pub rescue_hotkey: String,
@@ -638,6 +640,7 @@ impl Default for UiSnapshot {
             w_to_u_horn: true,
             bracket_keys: false,
             toggle_hotkey: "ctrl_shift".to_string(),
+            toggle_hotkey_custom: String::new(),
             compact_hotkey: default_compact_hotkey(),
             rescue_hotkey: "ctrl_shift_r".to_string(),
             convert_hotkey: default_convert_hotkey(),
@@ -1124,13 +1127,12 @@ mod tests {
             "Làm mới bộ bắt phím",
             "data-style",
             "prefers-reduced-transparency: reduce",
-            "sel-compact-hotkey",
-            "sel-convert-hotkey",
-            "sel-smart-case-hotkey",
+            "tab-keyboard",
+            "pane-keyboard",
+            "hk-rec-slot",
             "btn-open-compact",
             "open_compact",
-            "ref-hk-smart-case",
-            "hotkey-ref-card",
+            "hk-conflict-banner",
             "Global",
             "Local",
             "mới: hoà, thuý",
@@ -1143,6 +1145,10 @@ mod tests {
         assert!(
             !SETTINGS_HTML.contains("id=\"tr-input\""),
             "SETTINGS_HTML must not contain the removed inline translate input box"
+        );
+        assert!(
+            !SETTINGS_HTML.contains("id=\"sel-toggle-hotkey\""),
+            "SETTINGS_HTML must replace preset hotkey dropdowns with inline recorders"
         );
     }
 

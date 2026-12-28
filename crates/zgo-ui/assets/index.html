@@ -1416,6 +1416,162 @@
       color: var(--ink-primary);
     }
 
+    /* Inline & centralized hotkey recorder */
+    .hk-rec-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 4px;
+      min-width: 0;
+    }
+    .hk-rec-bar {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: nowrap;
+    }
+    .hk-rec-kbd {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 26px;
+      padding: 2px 9px;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-xs);
+      background-color: var(--bg-subtle);
+      color: var(--ink-primary);
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      font-weight: 500;
+      white-space: nowrap;
+      transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+    }
+    .hk-rec-kbd.is-off {
+      color: var(--ink-muted);
+      border-style: dashed;
+    }
+    .hk-rec-kbd.is-recording {
+      border-color: var(--danger);
+      background-color: var(--danger-soft);
+      color: var(--danger);
+      animation: hk-pulse 1.1s ease-in-out infinite;
+    }
+    .hk-rec-kbd.is-conflict {
+      border-color: var(--danger);
+      background-color: var(--danger-soft);
+      color: var(--danger);
+    }
+    @keyframes hk-pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.68; }
+    }
+    .hk-rec-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 26px;
+      height: 26px;
+      padding: 0;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-xs);
+      background-color: var(--bg-surface);
+      color: var(--ink-muted);
+      cursor: pointer;
+      transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+    }
+    .hk-rec-btn:hover {
+      background-color: var(--bg-subtle);
+      color: var(--ink-primary);
+    }
+    .hk-rec-btn.is-rec { color: var(--danger); }
+    .hk-rec-btn.is-rec.is-active {
+      border-color: var(--danger);
+      background-color: var(--danger-soft);
+      color: var(--danger);
+    }
+    .hk-rec-btn svg { width: 13px; height: 13px; stroke: currentColor; fill: none; stroke-width: 1.85; stroke-linecap: round; stroke-linejoin: round; }
+    .hk-rec-btn.is-rec .rec-dot { fill: currentColor; stroke: none; }
+    .hk-rec-err {
+      font-size: 11px;
+      color: var(--danger);
+      line-height: 1.3;
+      text-align: right;
+      max-width: 260px;
+    }
+    .hk-conflict-banner {
+      padding: 9px 12px;
+      margin-bottom: var(--space-3);
+      border: 1px solid var(--danger);
+      border-radius: var(--radius-sm);
+      background-color: var(--danger-soft);
+      color: var(--danger);
+      font-size: 12px;
+      line-height: 1.45;
+    }
+    .hk-kb-group { margin-bottom: var(--space-3); }
+    .hk-kb-group-title {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--ink-muted);
+      margin: 0 0 6px 2px;
+    }
+    .hk-kb-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 9px 14px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+    .hk-kb-row:last-child { border-bottom: 0; }
+    .hk-kb-main {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .hk-kb-text {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      min-width: 0;
+    }
+    .hk-kb-right {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+    .hk-kb-default {
+      font-size: 11px;
+      color: var(--ink-muted);
+      font-family: var(--font-mono);
+    }
+    .hk-quick-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0;
+    }
+    .hk-quick-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 14px;
+      border-bottom: 1px solid var(--border-hairline);
+      font-size: 12.5px;
+    }
+    .hk-quick-item:nth-child(odd) {
+      border-right: 1px solid var(--border-hairline);
+    }
+    @media (max-width: 680px) {
+      .hk-quick-grid { grid-template-columns: minmax(0, 1fr); }
+      .hk-quick-item:nth-child(odd) { border-right: none; }
+      .hk-kb-row { flex-wrap: wrap; }
+    }
+
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after {
         animation-duration: 0.01ms !important;
@@ -1489,7 +1645,14 @@
           </svg>
           <span>Dịch thuật</span>
         </button>
-        <button type="button" class="nav-item" id="tab-check" role="tab" data-tab="check" aria-selected="false" aria-controls="pane-check" title="Hệ thống · Ctrl+6 [Local]">
+        <button type="button" class="nav-item" id="tab-keyboard" role="tab" data-tab="keyboard" aria-selected="false" aria-controls="pane-keyboard" title="Phím tắt · Ctrl+6 [Local]">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="2" y="6" width="20" height="12" rx="2"/>
+            <path d="M6 10h2M11 10h2M16 10h2M7 14h10"/>
+          </svg>
+          <span>Phím tắt</span>
+        </button>
+        <button type="button" class="nav-item" id="tab-check" role="tab" data-tab="check" aria-selected="false" aria-controls="pane-check" title="Hệ thống · Ctrl+7 [Local]">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M4 12h4l2.5-6 3 12 2.5-6H20"/>
           </svg>
@@ -1618,11 +1781,7 @@
                 <span class="row-label-line"><span class="row-label">Đổi Việt / Anh</span><span class="scope-tag is-global">Global</span></span>
               </div>
               <div class="row-control">
-                <select class="select" id="sel-toggle-hotkey" aria-label="Đổi Việt Anh">
-                  <option value="ctrl_shift">Ctrl + Shift</option>
-                  <option value="alt_z">Alt + Z</option>
-                  <option value="alt_shift">Alt + Shift</option>
-                </select>
+                <div class="hk-rec-slot" data-hk-id="toggle"></div>
               </div>
             </div>
 
@@ -1632,12 +1791,7 @@
                 <span class="row-label-line"><span class="row-label">Mở menu nhanh</span><span class="scope-tag is-global">Global</span></span>
               </div>
               <div class="row-control">
-                <select class="select" id="sel-compact-hotkey" aria-label="Mở menu nhanh">
-                  <option value="ctrl_shift_z">Ctrl + Shift + Z</option>
-                  <option value="alt_shift_z">Alt + Shift + Z</option>
-                  <option value="ctrl_alt_m">Ctrl + Alt + M</option>
-                  <option value="none">Tắt</option>
-                </select>
+                <div class="hk-rec-slot" data-hk-id="compact"></div>
               </div>
             </div>
 
@@ -1647,12 +1801,7 @@
                 <span class="row-label-line"><span class="row-label">Cứu chữ</span><span class="scope-tag is-global">Global</span></span>
               </div>
               <div class="row-control">
-                <select class="select" id="sel-rescue-hotkey" aria-label="Cứu chữ">
-                  <option value="ctrl_shift_r">Ctrl + Shift + R</option>
-                  <option value="ctrl_alt_z">Ctrl + Alt + Z</option>
-                  <option value="shift_esc">Shift + Esc</option>
-                  <option value="none">Tắt</option>
-                </select>
+                <div class="hk-rec-slot" data-hk-id="rescue"></div>
               </div>
             </div>
 
@@ -1662,11 +1811,7 @@
                 <span class="row-label-line"><span class="row-label">Đổi mã Clipboard</span><span class="scope-tag is-global">Global</span></span>
               </div>
               <div class="row-control">
-                <select class="select" id="sel-convert-hotkey" aria-label="Đổi mã Clipboard">
-                  <option value="ctrl_shift_f6">Ctrl + Shift + F6</option>
-                  <option value="ctrl_alt_c">Ctrl + Alt + C</option>
-                  <option value="none">Tắt</option>
-                </select>
+                <div class="hk-rec-slot" data-hk-id="convert"></div>
               </div>
             </div>
 
@@ -1675,16 +1820,11 @@
                 <svg class="icon row-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19L9 5h2l5 14M6.5 14h7M17 11h4M19 9v4"/></svg>
                 <div class="row-text">
                   <span class="row-label-line"><span class="row-label">Đổi chữ Hoa / Thường</span><span class="scope-tag is-global">Global</span></span>
-                  <span class="row-hint">(giữ HOA từ viết tắt, mã có số)</span>
+                  <span class="row-hint">(bôi đen: HOA → thường → Hoa Đầu Từ · cuối từ: đổi từ · sau dấu cách: đổi cả câu)</span>
                 </div>
               </div>
               <div class="row-control">
-                <select class="select" id="sel-smart-case-hotkey" aria-label="Đổi chữ Hoa Thường">
-                  <option value="shift_a">Shift + A (khi bôi đen)</option>
-                  <option value="ctrl_shift_a">Ctrl + Shift + A</option>
-                  <option value="alt_shift_a">Alt + Shift + A</option>
-                  <option value="none">Tắt</option>
-                </select>
+                <div class="hk-rec-slot" data-hk-id="smart_case"></div>
               </div>
             </div>
           </div>
@@ -1812,13 +1952,7 @@
                 <span class="row-label-line"><span class="row-label">Tìm kiếm tệp</span><span class="scope-tag is-global">Global</span></span>
               </div>
               <div class="row-control">
-                <select class="select" id="sel-search-hotkey" aria-label="Phím tắt Tìm kiếm">
-                  <option value="alt_shift_space">Alt + Shift + Space</option>
-                  <option value="ctrl_shift_f">Ctrl + Shift + F</option>
-                  <option value="ctrl_alt_space">Ctrl + Alt + Space</option>
-                  <option value="alt_space">Alt + Space</option>
-                  <option value="none">Tắt</option>
-                </select>
+                <div class="hk-rec-slot" data-hk-id="search"></div>
                 <button type="button" class="btn btn-sm" id="btn-launch-search">Mở</button>
               </div>
             </div>
@@ -2221,13 +2355,7 @@
                 <span class="row-label-line"><span class="row-label">Dịch vùng chọn</span><span class="scope-tag is-global">Global</span></span>
               </div>
               <div class="row-control">
-                <select class="select" id="sel-tr-hk-sel" aria-label="Dịch vùng chọn">
-                  <option value="ctrl_shift_d">Ctrl + Shift + D</option>
-                  <option value="ctrl_shift_t">Ctrl + Shift + T</option>
-                  <option value="ctrl_alt_d">Ctrl + Alt + D</option>
-                  <option value="alt_d">Alt + D</option>
-                  <option value="none">Tắt</option>
-                </select>
+                <div class="hk-rec-slot" data-hk-id="tr_sel"></div>
               </div>
             </div>
             <div class="row">
@@ -2236,12 +2364,7 @@
                 <span class="row-label-line"><span class="row-label">OCR màn hình</span><span class="scope-tag is-global">Global</span></span>
               </div>
               <div class="row-control">
-                <select class="select" id="sel-tr-hk-ocr" aria-label="OCR màn hình">
-                  <option value="ctrl_shift_o">Ctrl + Shift + O</option>
-                  <option value="ctrl_alt_o">Ctrl + Alt + O</option>
-                  <option value="alt_o">Alt + O</option>
-                  <option value="none">Tắt</option>
-                </select>
+                <div class="hk-rec-slot" data-hk-id="tr_ocr"></div>
               </div>
             </div>
             <div class="row">
@@ -2250,12 +2373,7 @@
                 <span class="row-label-line"><span class="row-label">Bảng dịch 2 khung</span><span class="scope-tag is-global">Global</span></span>
               </div>
               <div class="row-control">
-                <select class="select" id="sel-tr-hk-panel" aria-label="Bảng dịch 2 khung">
-                  <option value="ctrl_shift_q">Ctrl + Shift + Q</option>
-                  <option value="ctrl_alt_q">Ctrl + Alt + Q</option>
-                  <option value="alt_q">Alt + Q</option>
-                  <option value="none">Tắt</option>
-                </select>
+                <div class="hk-rec-slot" data-hk-id="tr_panel"></div>
               </div>
             </div>
           </div>
@@ -2379,6 +2497,59 @@
       </section>
 
       <!-- Page 6: Hệ thống -->
+      <!-- Page 6: Phím tắt (Keyboard Hub) -->
+      <section class="pane" id="pane-keyboard" role="tabpanel" aria-labelledby="tab-keyboard">
+        <header class="page-head">
+          <h1 class="page-title">Phím tắt</h1>
+          <span class="section-meta">Ghi phím &amp; kiểm tra trùng</span>
+        </header>
+
+        <div class="hk-conflict-banner" id="hk-conflict-banner" hidden role="alert"></div>
+
+        <div class="section">
+          <div class="section-head">
+            <h2 class="section-title">Phím tắt toàn cục (Global)</h2>
+            <button type="button" class="btn btn-sm" id="btn-hk-reset-ask">Đặt lại mặc định</button>
+          </div>
+          <div class="confirm-strip" id="confirm-hk-reset" role="alertdialog" aria-label="Xác nhận đặt lại phím tắt" style="margin-top:0;margin-bottom:10px;">
+            <span>Đặt lại toàn bộ 14 phím tắt về mặc định?</span>
+            <div class="action-bar">
+              <button type="button" class="btn btn-sm" id="btn-hk-reset-cancel">Hủy</button>
+              <button type="button" class="btn btn-sm btn-danger-solid" id="btn-hk-reset-confirm">Đặt lại</button>
+            </div>
+          </div>
+          <div id="kb-global-groups"></div>
+        </div>
+
+        <div class="section">
+          <div class="section-head">
+            <h2 class="section-title">Bật / tắt nhanh thiết lập zGo</h2>
+            <span class="section-meta">Đồng bộ tức thì</span>
+          </div>
+          <div class="card">
+            <div class="hk-quick-grid" id="kb-quick-toggles"></div>
+          </div>
+        </div>
+
+        <div class="section">
+          <div class="section-head">
+            <h2 class="section-title">Phím tắt cục bộ (Local)</h2>
+            <span class="section-meta">Trong cửa sổ zGo</span>
+          </div>
+          <div class="card">
+            <div class="hk-row"><span class="hk-left"><span class="scope-tag">Local</span><span>Chuyển tab Cài đặt</span></span><kbd>Ctrl+1…7</kbd></div>
+            <div class="hk-row"><span class="hk-left"><span class="scope-tag">Local</span><span>Mở Cài đặt sâu (từ cửa sổ phụ)</span></span><kbd>Ctrl+,</kbd></div>
+            <div class="hk-row"><span class="hk-left"><span class="scope-tag">Local</span><span>Về menu nhanh</span></span><kbd>Ctrl+Shift+M</kbd></div>
+            <div class="hk-row"><span class="hk-left"><span class="scope-tag">Local</span><span>Đổi Sáng / Tối</span></span><kbd>Ctrl+Shift+L</kbd></div>
+            <div class="hk-row"><span class="hk-left"><span class="scope-tag">Local</span><span>Đổi Giấy mờ / Liquid</span></span><kbd>Ctrl+Shift+G</kbd></div>
+            <div class="hk-row"><span class="hk-left"><span class="scope-tag">Local</span><span>Chính tả &amp; Ngữ pháp (menu / dịch)</span></span><kbd>Ctrl+Shift+K</kbd></div>
+            <div class="hk-row"><span class="hk-left"><span class="scope-tag">Local</span><span>Kiểm tra cập nhật</span></span><kbd>Ctrl+U</kbd></div>
+            <div class="hk-row"><span class="hk-left"><span class="scope-tag">Local</span><span>Khi ghi phím: Hủy / Tắt phím</span></span><kbd>Esc / Backspace</kbd></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Page 7: Hệ thống -->
       <section class="pane" id="pane-check" role="tabpanel" aria-labelledby="tab-check">
         <header class="page-head">
           <h1 class="page-title">Hệ thống</h1>
@@ -2430,32 +2601,19 @@
             <div class="row">
               <div class="row-main"><span class="row-label-line"><span class="row-label">Chụp vùng</span><span class="scope-tag is-global">Global</span></span></div>
               <div class="row-control">
-                <select class="select" id="sel-capture-region-hk" aria-label="Chụp vùng">
-                  <option value="alt_shift_c">Alt + Shift + C</option>
-                  <option value="ctrl_shift_s">Ctrl + Shift + S</option>
-                  <option value="ctrl_alt_c">Ctrl + Alt + C</option>
-                  <option value="none">Tắt</option>
-                </select>
+                <div class="hk-rec-slot" data-hk-id="cap_region"></div>
               </div>
             </div>
             <div class="row">
               <div class="row-main"><span class="row-label-line"><span class="row-label">Chụp toàn màn hình</span><span class="scope-tag is-global">Global</span></span></div>
               <div class="row-control">
-                <select class="select" id="sel-capture-full-hk" aria-label="Chụp toàn màn hình">
-                  <option value="alt_shift_f">Alt + Shift + F</option>
-                  <option value="ctrl_alt_f">Ctrl + Alt + F</option>
-                  <option value="none">Tắt</option>
-                </select>
+                <div class="hk-rec-slot" data-hk-id="cap_full"></div>
               </div>
             </div>
             <div class="row">
               <div class="row-main"><span class="row-label-line"><span class="row-label">Quay màn hình</span><span class="scope-tag is-global">Global</span></span></div>
               <div class="row-control">
-                <select class="select" id="sel-capture-rec-hk" aria-label="Quay màn hình">
-                  <option value="alt_shift_r">Alt + Shift + R</option>
-                  <option value="ctrl_alt_r">Ctrl + Alt + R</option>
-                  <option value="none">Tắt</option>
-                </select>
+                <div class="hk-rec-slot" data-hk-id="cap_rec"></div>
               </div>
             </div>
           </div>
@@ -2479,23 +2637,13 @@
             <div class="row">
               <div class="row-main"><span class="row-label-line"><span class="row-label">Mở Siêu Clipboard</span><span class="scope-tag is-global">Global</span></span></div>
               <div class="row-control">
-                <select class="select" id="sel-clipboard-hk" aria-label="Mở Siêu Clipboard">
-                  <option value="ctrl_shift_v">Ctrl + Shift + V</option>
-                  <option value="alt_shift_v">Alt + Shift + V</option>
-                  <option value="ctrl_backtick">Ctrl + `</option>
-                  <option value="alt_v">Alt + V</option>
-                  <option value="none">Tắt</option>
-                </select>
+                <div class="hk-rec-slot" data-hk-id="cb_open"></div>
               </div>
             </div>
             <div class="row">
               <div class="row-main"><span class="row-label-line"><span class="row-label">Dán tiếp từ hàng đợi</span><span class="scope-tag is-global">Global</span></span></div>
               <div class="row-control">
-                <select class="select" id="sel-clipboard-stack-hk" aria-label="Dán tiếp từ hàng đợi">
-                  <option value="ctrl_shift_b">Ctrl + Shift + B</option>
-                  <option value="alt_shift_b">Alt + Shift + B</option>
-                  <option value="none">Tắt</option>
-                </select>
+                <div class="hk-rec-slot" data-hk-id="cb_stack"></div>
               </div>
             </div>
           </div>
@@ -2510,8 +2658,8 @@
             <div class="card-pad">
               <div class="ota-head">
                 <div class="ota-version-line">
-                  <span class="ota-ver-big" id="ota-current-ver">v0.0.19</span>
-                  <span class="section-meta" id="ota-latest-ver" hidden>&rarr; v0.0.19</span>
+                  <span class="ota-ver-big" id="ota-current-ver">v0.0.20</span>
+                  <span class="section-meta" id="ota-latest-ver" hidden>&rarr; v0.0.20</span>
                 </div>
                 <span class="status-chip" id="ota-chip">
                   <span class="dot"></span>
@@ -2543,7 +2691,7 @@
         <div class="section">
           <div class="section-head">
             <h2 class="section-title">Phím tắt</h2>
-            <span class="section-meta">Global &amp; Local</span>
+            <button type="button" class="btn btn-sm" id="btn-jump-keyboard">Mở menu Phím tắt</button>
           </div>
           <div class="card" id="hotkey-ref-card">
             <div class="hk-row"><span class="hk-left"><span class="scope-tag is-global">Global</span><span>Đổi Việt / Anh</span></span><kbd id="ref-hk-toggle">Ctrl+Shift</kbd></div>
@@ -2560,7 +2708,7 @@
             <div class="hk-row"><span class="hk-left"><span class="scope-tag is-global">Global</span><span>Quay màn hình</span></span><kbd id="ref-hk-cap-rec">Alt+Shift+R</kbd></div>
             <div class="hk-row"><span class="hk-left"><span class="scope-tag is-global">Global</span><span>Mở Siêu Clipboard</span></span><kbd id="ref-hk-cb-open">Ctrl+Shift+V</kbd></div>
             <div class="hk-row"><span class="hk-left"><span class="scope-tag is-global">Global</span><span>Dán tiếp hàng đợi</span></span><kbd id="ref-hk-cb-stack">Ctrl+Shift+B</kbd></div>
-            <div class="hk-row"><span class="hk-left"><span class="scope-tag">Local</span><span>Chuyển tab Cài đặt</span></span><kbd>Ctrl+1…6</kbd></div>
+            <div class="hk-row"><span class="hk-left"><span class="scope-tag">Local</span><span>Chuyển tab Cài đặt</span></span><kbd>Ctrl+1…7</kbd></div>
             <div class="hk-row"><span class="hk-left"><span class="scope-tag">Local</span><span>Mở Cài đặt sâu (từ cửa sổ phụ)</span></span><kbd>Ctrl+,</kbd></div>
             <div class="hk-row"><span class="hk-left"><span class="scope-tag">Local</span><span>Về menu nhanh</span></span><kbd>Ctrl+Shift+M</kbd></div>
             <div class="hk-row"><span class="hk-left"><span class="scope-tag">Local</span><span>Đổi Sáng / Tối</span></span><kbd>Ctrl+Shift+L</kbd></div>
@@ -2574,7 +2722,7 @@
           <div class="section-head"><h2 class="section-title">Chẩn đoán</h2></div>
           <div class="card">
             <div class="kv-row"><span class="kv-key">Lõi</span><span class="kv-val" id="diag-engine">zGo Core</span></div>
-            <div class="kv-row"><span class="kv-key">Phiên bản</span><span class="kv-val" id="diag-version">0.0.19</span></div>
+            <div class="kv-row"><span class="kv-key">Phiên bản</span><span class="kv-val" id="diag-version">0.0.20</span></div>
             <div class="kv-row"><span class="kv-key">Bộ bắt phím</span><span class="kv-val" id="diag-hook">—</span></div>
             <div class="kv-row"><span class="kv-key">Hồ sơ</span><span class="kv-val" id="diag-profile">Thông thường</span></div>
             <div class="kv-row"><span class="kv-key">Ứng dụng</span><span class="kv-val" id="diag-focused">—</span></div>
@@ -2625,21 +2773,21 @@
 
         <div class="section">
           <div class="card card-pad about-line">
-            <strong id="about-ver">zGo v0.0.19</strong> &middot; Ngoại tuyến &middot; GPL-3.0-or-later
+            <strong id="about-ver">zGo v0.0.20</strong> &middot; Ngoại tuyến &middot; GPL-3.0-or-later
           </div>
         </div>
       </section>
     </main>
 
     <div class="ota-corner-fab" aria-label="Cập nhật">
-      <button type="button" class="ota-corner-btn" id="btn-check-update" aria-label="Kiểm tra cập nhật" title="Kiểm tra cập nhật (v0.0.19)">
+      <button type="button" class="ota-corner-btn" id="btn-check-update" aria-label="Kiểm tra cập nhật" title="Kiểm tra cập nhật (v0.0.20)">
         <svg class="icon ota-corner-svg" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
           <path d="M21 3v6h-6"/>
         </svg>
         <span class="ota-corner-dot" id="corner-ota-dot" hidden aria-hidden="true"></span>
       </button>
-      <span class="ota-corner-ver" id="corner-ota-ver">v0.0.19</span>
+      <span class="ota-corner-ver" id="corner-ota-ver">v0.0.20</span>
     </div>
   </div>
 
@@ -2721,6 +2869,7 @@
         w_to_u_horn: true,
         bracket_keys: false,
         toggle_hotkey: "ctrl_shift",
+        toggle_hotkey_custom: "",
         compact_hotkey: "ctrl_shift_z",
         rescue_hotkey: "ctrl_shift_r",
         convert_hotkey: "ctrl_shift_f6",
@@ -2764,7 +2913,7 @@
         cad_apps: [],
         ota: {
           state: "idle",
-          current_version: "0.0.19",
+          current_version: "0.0.20",
           latest_version: "",
           update_available: false,
           message: "",
@@ -2804,7 +2953,7 @@
         shift_left_apps: [],
         status: {
           engine: "zGo Core",
-          version: "0.0.19",
+          version: "0.0.20",
           hook_active: false,
           focused_app: "",
           app_profile: "normal",
@@ -2993,7 +3142,7 @@
             state.ota = { ...state.ota, state: "checking", message: "Đang kiểm tra…" };
             renderOta();
             window.setTimeout(() => {
-              state.ota = { ...state.ota, state: "up_to_date", current_version: "0.0.19", latest_version: "", update_available: false, progress_percent: 0, message: "Đã mới nhất (v0.0.19)" };
+              state.ota = { ...state.ota, state: "up_to_date", current_version: "0.0.20", latest_version: "", update_available: false, progress_percent: 0, message: "Đã mới nhất (v0.0.20)" };
               renderOta();
             }, 420);
             break;
@@ -3166,38 +3315,412 @@
         return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
       }
 
+      const KEY_DISPLAY = {
+        esc: "Esc", space: "Space", tab: "Tab", enter: "Enter", backspace: "Backspace",
+        delete: "Delete", insert: "Insert", home: "Home", end: "End",
+        pageup: "PgUp", pagedown: "PgDn", up: "Up", down: "Down", left: "Left", right: "Right",
+        backtick: "`", minus: "-", equal: "=", lbracket: "[", rbracket: "]",
+        backslash: "\\", semicolon: ";", quote: "'", comma: ",", period: ".", slash: "/"
+      };
+
+      const HOTKEY_DEFS = [
+        { id: "toggle", group: "Gõ chữ & Điều khiển", label: "Đổi Việt / Anh", defaultSlug: "ctrl_shift", source: "toggle", field: "toggle_hotkey_custom", toggleField: "vietnamese" },
+        { id: "compact", group: "Gõ chữ & Điều khiển", label: "Mở menu nhanh", defaultSlug: "ctrl_shift_z", source: "config", field: "compact_hotkey" },
+        { id: "rescue", group: "Gõ chữ & Điều khiển", label: "Cứu chữ", defaultSlug: "ctrl_shift_r", source: "config", field: "rescue_hotkey" },
+        { id: "convert", group: "Gõ chữ & Điều khiển", label: "Đổi mã Clipboard", defaultSlug: "ctrl_shift_f6", source: "config", field: "convert_hotkey" },
+        { id: "smart_case", group: "Gõ chữ & Điều khiển", label: "Đổi chữ Hoa / Thường", defaultSlug: "shift_a", source: "config", field: "smart_case_hotkey" },
+        { id: "search", group: "Tìm kiếm & Dịch thuật", label: "Tìm kiếm tệp", defaultSlug: "alt_shift_space", source: "config", field: "search_hotkey" },
+        { id: "tr_sel", group: "Tìm kiếm & Dịch thuật", label: "Dịch vùng chọn", defaultSlug: "ctrl_shift_d", source: "translate", field: "hotkey_selection" },
+        { id: "tr_ocr", group: "Tìm kiếm & Dịch thuật", label: "OCR màn hình", defaultSlug: "ctrl_shift_o", source: "translate", field: "hotkey_ocr" },
+        { id: "tr_panel", group: "Tìm kiếm & Dịch thuật", label: "Bảng dịch 2 khung", defaultSlug: "ctrl_shift_q", source: "translate", field: "hotkey_quick_panel" },
+        { id: "cap_region", group: "Chụp & Quay màn hình", label: "Chụp vùng màn hình", defaultSlug: "alt_shift_c", source: "config", field: "capture_region_hotkey", toggleField: "capture_auto_copy" },
+        { id: "cap_full", group: "Chụp & Quay màn hình", label: "Chụp toàn màn hình", defaultSlug: "alt_shift_f", source: "config", field: "capture_fullscreen_hotkey" },
+        { id: "cap_rec", group: "Chụp & Quay màn hình", label: "Quay màn hình", defaultSlug: "alt_shift_r", source: "config", field: "capture_record_hotkey" },
+        { id: "cb_open", group: "Siêu Clipboard", label: "Mở Siêu Clipboard", defaultSlug: "ctrl_shift_v", source: "config", field: "clipboard_hotkey", toggleField: "clipboard_history_enabled" },
+        { id: "cb_stack", group: "Siêu Clipboard", label: "Dán tiếp hàng đợi", defaultSlug: "ctrl_shift_b", source: "config", field: "clipboard_stack_hotkey" }
+      ];
+
+      const QUICK_TOGGLES = [
+        ["vietnamese", "Gõ tiếng Việt"],
+        ["smart_switch", "Nhớ ngôn ngữ theo app"],
+        ["modern_tone_placement", "Đặt dấu mới"],
+        ["auto_restore_english", "Tự trả tiếng Anh"],
+        ["fix_swapped_keys", "Tự sửa phím đảo"],
+        ["smart_brackets_enabled", "Đóng mở ngoặc thông minh"],
+        ["auto_space_punctuation", "Tự cách sau dấu câu"],
+        ["smart_enter_enabled", "Enter thông minh"],
+        ["ghost_enabled", "Gợi ý dòng mờ"],
+        ["auto_learn_enabled", "Tự học từ thói quen"],
+        ["english_autocorrect", "Chính tả & Ngữ pháp"],
+        ["accel_backspace_enabled", "Gia tốc xóa lùi"],
+        ["code_mode", "Tối ưu lập trình"],
+        ["tray_click_toggle", "Nhấn icon khay đổi V/E"],
+        ["process_remote_keys", "Gõ qua điều khiển từ xa"],
+        ["capture_auto_copy", "Tự chép ảnh chụp"],
+        ["clipboard_history_enabled", "Lưu lịch sử Clipboard"],
+        ["private_mode", "Chế độ riêng tư"]
+      ];
+
+      let recordingHkId = null;
+      let hkErrors = {};
+      let pendingToggleMods = new Set();
+
+      function normalizeHkSlug(raw) {
+        const s = String(raw || "").trim().toLowerCase();
+        if (!s) return "";
+        if (s === "none" || s === "ctrl_shift" || s === "alt_shift") return s;
+        let hasCtrl = false, hasAlt = false, hasShift = false, key = "";
+        for (const p of s.split("_")) {
+          if (p === "ctrl" || p === "control") hasCtrl = true;
+          else if (p === "alt" || p === "option" || p === "opt") hasAlt = true;
+          else if (p === "shift") hasShift = true;
+          else key = p === "escape" ? "esc" : (p === "grave" ? "backtick" : (p === "return" ? "enter" : p));
+        }
+        if (!key || !(hasCtrl || hasAlt || hasShift)) return "";
+        const out = [];
+        if (hasCtrl) out.push("ctrl");
+        if (hasAlt) out.push("alt");
+        if (hasShift) out.push("shift");
+        out.push(key);
+        return out.join("_");
+      }
+
+      function getHotkeyValue(def) {
+        if (def.source === "toggle") {
+          const custom = String(state.toggle_hotkey_custom || "").trim();
+          return custom ? (normalizeHkSlug(custom) || custom) : (normalizeHkSlug(state.toggle_hotkey || "ctrl_shift") || "ctrl_shift");
+        }
+        if (def.source === "translate") {
+          const tr = state.translate || {};
+          return normalizeHkSlug(tr[def.field] || def.defaultSlug) || def.defaultSlug;
+        }
+        return normalizeHkSlug(state[def.field] || def.defaultSlug) || def.defaultSlug;
+      }
+
+      function saveHotkeyValue(def, slug) {
+        if (def.source === "toggle") {
+          if (slug === "ctrl_shift" || slug === "alt_shift" || slug === "alt_z") {
+            patchConfig({ toggle_hotkey: slug, toggle_hotkey_custom: "" });
+          } else {
+            patchConfig({ toggle_hotkey_custom: slug });
+          }
+          return;
+        }
+        if (def.source === "translate") {
+          patchTranslate({ [def.field]: slug });
+          return;
+        }
+        patchConfig({ [def.field]: slug });
+        if (def.id === "search") {
+          post({ cmd: "search_update_config", patch: { hotkey: slug } });
+        }
+      }
+
+      function findHotkeyConflictFor(id, slug) {
+        const norm = normalizeHkSlug(slug);
+        if (!norm || norm === "none") return null;
+        for (const other of HOTKEY_DEFS) {
+          if (other.id === id) continue;
+          const otherNorm = normalizeHkSlug(getHotkeyValue(other));
+          if (otherNorm && otherNorm === norm) return other;
+        }
+        return null;
+      }
+
+      function detectAllConflicts() {
+        const seen = new Map();
+        const conflictIds = new Set();
+        const messages = [];
+        for (const def of HOTKEY_DEFS) {
+          const norm = normalizeHkSlug(getHotkeyValue(def));
+          if (!norm || norm === "none") continue;
+          if (seen.has(norm)) {
+            const first = seen.get(norm);
+            conflictIds.add(first.id);
+            conflictIds.add(def.id);
+            messages.push(`Trùng ${fmtHotkey(norm)}: "${first.label}" và "${def.label}"`);
+          } else {
+            seen.set(norm, def);
+          }
+        }
+        return { conflictIds, messages };
+      }
+
       function fmtHotkey(slug) {
         if (!slug || slug === "none") return "Tắt";
         return String(slug).split("_").map((w) => {
-          if (w === "f6") return "F6";
-          if (w === "esc") return "Esc";
-          if (w === "space") return "Space";
+          if (/^f([1-9]|1[0-2])$/.test(w)) return w.toUpperCase();
+          if (KEY_DISPLAY[w]) return KEY_DISPLAY[w];
           return w.charAt(0).toUpperCase() + w.slice(1);
         }).join("+");
       }
 
-      function renderHotkeyMap() {
-        const tr = state.translate || {};
-        const pairs = [
-          ["ref-hk-toggle", state.toggle_hotkey || "ctrl_shift"],
-          ["ref-hk-compact", state.compact_hotkey || "ctrl_shift_z"],
-          ["ref-hk-rescue", state.rescue_hotkey || "ctrl_shift_r"],
-          ["ref-hk-convert", state.convert_hotkey || "ctrl_shift_f6"],
-          ["ref-hk-smart-case", state.smart_case_hotkey || "shift_a"],
-          ["ref-hk-search", state.search_hotkey || "alt_shift_space"],
-          ["ref-hk-tr-sel", tr.hotkey_selection || "ctrl_shift_d"],
-          ["ref-hk-tr-ocr", tr.hotkey_ocr || "ctrl_shift_o"],
-          ["ref-hk-tr-panel", tr.hotkey_quick_panel || "ctrl_shift_q"],
-          ["ref-hk-cap-reg", state.capture_region_hotkey || "alt_shift_c"],
-          ["ref-hk-cap-full", state.capture_fullscreen_hotkey || "alt_shift_f"],
-          ["ref-hk-cap-rec", state.capture_record_hotkey || "alt_shift_r"],
-          ["ref-hk-cb-open", state.clipboard_hotkey || "ctrl_shift_v"],
-          ["ref-hk-cb-stack", state.clipboard_stack_hotkey || "ctrl_shift_b"]
-        ];
-        pairs.forEach(([id, slug]) => {
-          const el = $(id);
-          if (el) el.textContent = fmtHotkey(slug);
+      function keyEventToToken(e) {
+        const code = e.code || "";
+        if (code.startsWith("Key") && code.length === 4) return code.slice(3).toLowerCase();
+        if (code.startsWith("Digit") && code.length === 6) return code.slice(5);
+        if (/^F([1-9]|1[0-2])$/.test(code)) return code.toLowerCase();
+        const map = {
+          Space: "space", Escape: "esc", Tab: "tab", Enter: "enter", Backspace: "backspace",
+          Delete: "delete", Insert: "insert", Home: "home", End: "end",
+          PageUp: "pageup", PageDown: "pagedown", ArrowUp: "up", ArrowDown: "down",
+          ArrowLeft: "left", ArrowRight: "right", Backquote: "backtick", Minus: "minus",
+          Equal: "equal", BracketLeft: "lbracket", BracketRight: "rbracket",
+          Backslash: "backslash", Semicolon: "semicolon", Quote: "quote",
+          Comma: "comma", Period: "period", Slash: "slash"
+        };
+        return map[code] || "";
+      }
+
+      function svgIcon(inner) {
+        const refSvg = document.querySelector("svg");
+        const svg = document.createElementNS(refSvg.namespaceURI, "svg");
+        svg.setAttribute("viewBox", "0 0 24 24");
+        svg.setAttribute("aria-hidden", "true");
+        svg.innerHTML = inner;
+        return svg;
+      }
+
+      function buildRecorderWidget(def, conflictIds) {
+        const wrap = document.createElement("div");
+        wrap.className = "hk-rec-wrap";
+        const bar = document.createElement("div");
+        bar.className = "hk-rec-bar";
+
+        const val = getHotkeyValue(def);
+        const isRec = recordingHkId === def.id;
+        const isConflict = conflictIds.has(def.id) || Boolean(hkErrors[def.id]);
+
+        const kbd = document.createElement("kbd");
+        kbd.className = "hk-rec-kbd";
+        if (isRec) {
+          kbd.classList.add("is-recording");
+          kbd.textContent = "Nhấn phím…";
+        } else if (!val || val === "none") {
+          kbd.classList.add("is-off");
+          kbd.textContent = "Tắt";
+        } else {
+          kbd.textContent = fmtHotkey(val);
+        }
+        if (isConflict && !isRec) kbd.classList.add("is-conflict");
+
+        const recBtn = document.createElement("button");
+        recBtn.type = "button";
+        recBtn.className = "hk-rec-btn is-rec" + (isRec ? " is-active" : "");
+        recBtn.title = isRec ? "Hủy ghi (Esc)" : `Ghi phím mới cho ${def.label}`;
+        recBtn.setAttribute("aria-label", recBtn.title);
+        recBtn.appendChild(svgIcon('<circle cx="12" cy="12" r="8"/><circle class="rec-dot" cx="12" cy="12" r="3.4"/>'));
+        recBtn.addEventListener("click", () => {
+          pendingToggleMods.clear();
+          if (recordingHkId === def.id) {
+            recordingHkId = null;
+          } else {
+            recordingHkId = def.id;
+            delete hkErrors[def.id];
+          }
+          renderHotkeyMap();
         });
+
+        bar.appendChild(kbd);
+        bar.appendChild(recBtn);
+
+        if (val !== def.defaultSlug) {
+          const rstBtn = document.createElement("button");
+          rstBtn.type = "button";
+          rstBtn.className = "hk-rec-btn";
+          rstBtn.title = `Khôi phục mặc định (${fmtHotkey(def.defaultSlug)})`;
+          rstBtn.setAttribute("aria-label", rstBtn.title);
+          rstBtn.appendChild(svgIcon('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>'));
+          rstBtn.addEventListener("click", () => {
+            const hit = findHotkeyConflictFor(def.id, def.defaultSlug);
+            if (hit) {
+              hkErrors[def.id] = `Trùng với "${hit.label}" (${fmtHotkey(def.defaultSlug)})`;
+              showToast(hkErrors[def.id], true);
+              renderHotkeyMap();
+              return;
+            }
+            delete hkErrors[def.id];
+            saveHotkeyValue(def, def.defaultSlug);
+          });
+          bar.appendChild(rstBtn);
+        }
+
+        if (def.source !== "toggle" && val !== "none") {
+          const offBtn = document.createElement("button");
+          offBtn.type = "button";
+          offBtn.className = "hk-rec-btn";
+          offBtn.title = `Tắt phím tắt ${def.label}`;
+          offBtn.setAttribute("aria-label", offBtn.title);
+          offBtn.appendChild(svgIcon('<path d="M18 6L6 18M6 6l12 12"/>'));
+          offBtn.addEventListener("click", () => {
+            delete hkErrors[def.id];
+            saveHotkeyValue(def, "none");
+          });
+          bar.appendChild(offBtn);
+        }
+
+        wrap.appendChild(bar);
+        if (hkErrors[def.id]) {
+          const err = document.createElement("div");
+          err.className = "hk-rec-err";
+          err.textContent = hkErrors[def.id];
+          wrap.appendChild(err);
+        }
+        return wrap;
+      }
+
+      function renderKeyboardHub(conflictIds, messages) {
+        const banner = $("hk-conflict-banner");
+        if (banner) {
+          if (messages.length > 0) {
+            banner.hidden = false;
+            banner.textContent = "Phát hiện phím tắt bị trùng: " + messages.join(" · ");
+          } else {
+            banner.hidden = true;
+            banner.textContent = "";
+          }
+        }
+
+        const groupsHost = $("kb-global-groups");
+        if (groupsHost) {
+          groupsHost.textContent = "";
+          const groupOrder = [];
+          const byGroup = new Map();
+          for (const def of HOTKEY_DEFS) {
+            if (!byGroup.has(def.group)) {
+              byGroup.set(def.group, []);
+              groupOrder.push(def.group);
+            }
+            byGroup.get(def.group).push(def);
+          }
+          for (const gName of groupOrder) {
+            const gWrap = document.createElement("div");
+            gWrap.className = "hk-kb-group";
+            const gTitle = document.createElement("div");
+            gTitle.className = "hk-kb-group-title";
+            gTitle.textContent = gName;
+            gWrap.appendChild(gTitle);
+            const card = document.createElement("div");
+            card.className = "card";
+            for (const def of byGroup.get(gName)) {
+              const row = document.createElement("div");
+              row.className = "hk-kb-row";
+              const main = document.createElement("div");
+              main.className = "hk-kb-main";
+              const txt = document.createElement("div");
+              txt.className = "hk-kb-text";
+              const line = document.createElement("span");
+              line.className = "row-label-line";
+              const lbl = document.createElement("span");
+              lbl.className = "row-label";
+              lbl.textContent = def.label;
+              const tag = document.createElement("span");
+              tag.className = "scope-tag is-global";
+              tag.textContent = "Global";
+              line.appendChild(lbl);
+              line.appendChild(tag);
+              const defHint = document.createElement("span");
+              defHint.className = "hk-kb-default";
+              defHint.textContent = `Mặc định: ${fmtHotkey(def.defaultSlug)}`;
+              txt.appendChild(line);
+              txt.appendChild(defHint);
+              main.appendChild(txt);
+
+              const right = document.createElement("div");
+              right.className = "hk-kb-right";
+              if (def.toggleField) {
+                const sw = document.createElement("button");
+                sw.type = "button";
+                sw.className = "switch";
+                sw.setAttribute("role", "switch");
+                sw.setAttribute("aria-checked", String(Boolean(state[def.toggleField])));
+                sw.setAttribute("aria-label", def.label);
+                const th = document.createElement("span");
+                th.className = "switch-thumb";
+                sw.appendChild(th);
+                sw.addEventListener("click", () => patchConfig({ [def.toggleField]: !state[def.toggleField] }));
+                right.appendChild(sw);
+              }
+              right.appendChild(buildRecorderWidget(def, conflictIds));
+
+              row.appendChild(main);
+              row.appendChild(right);
+              card.appendChild(row);
+            }
+            gWrap.appendChild(card);
+            groupsHost.appendChild(gWrap);
+          }
+        }
+
+        const quickHost = $("kb-quick-toggles");
+        if (quickHost) {
+          quickHost.textContent = "";
+          for (const [key, label] of QUICK_TOGGLES) {
+            const item = document.createElement("div");
+            item.className = "hk-quick-item";
+            const lbl = document.createElement("span");
+            lbl.textContent = label;
+            const sw = document.createElement("button");
+            sw.type = "button";
+            sw.className = "switch";
+            sw.setAttribute("role", "switch");
+            sw.setAttribute("aria-checked", String(Boolean(state[key])));
+            sw.setAttribute("aria-label", label);
+            const th = document.createElement("span");
+            th.className = "switch-thumb";
+            sw.appendChild(th);
+            sw.addEventListener("click", () => patchConfig({ [key]: !state[key] }));
+            item.appendChild(lbl);
+            item.appendChild(sw);
+            quickHost.appendChild(item);
+          }
+        }
+      }
+
+      function renderHotkeyMap() {
+        const { conflictIds, messages } = detectAllConflicts();
+        const map = {
+          toggle: "ref-hk-toggle", compact: "ref-hk-compact", rescue: "ref-hk-rescue",
+          convert: "ref-hk-convert", smart_case: "ref-hk-smart-case", search: "ref-hk-search",
+          tr_sel: "ref-hk-tr-sel", tr_ocr: "ref-hk-tr-ocr", tr_panel: "ref-hk-tr-panel",
+          cap_region: "ref-hk-cap-reg", cap_full: "ref-hk-cap-full", cap_rec: "ref-hk-cap-rec",
+          cb_open: "ref-hk-cb-open", cb_stack: "ref-hk-cb-stack"
+        };
+        for (const def of HOTKEY_DEFS) {
+          const el = $(map[def.id]);
+          if (el) el.textContent = fmtHotkey(getHotkeyValue(def));
+        }
+        document.querySelectorAll(".hk-rec-slot[data-hk-id]").forEach((slot) => {
+          const def = HOTKEY_DEFS.find((d) => d.id === slot.dataset.hkId);
+          if (!def) return;
+          slot.textContent = "";
+          slot.appendChild(buildRecorderWidget(def, conflictIds));
+        });
+        renderKeyboardHub(conflictIds, messages);
+      }
+
+      function finishRecordedHotkey(id, slug) {
+        const def = HOTKEY_DEFS.find((d) => d.id === id);
+        recordingHkId = null;
+        pendingToggleMods.clear();
+        if (!def) { renderHotkeyMap(); return; }
+        const norm = normalizeHkSlug(slug);
+        if (!norm) {
+          hkErrors[id] = "Tổ hợp phím không hợp lệ (cần kèm Ctrl, Alt hoặc Shift).";
+          showToast(hkErrors[id], true);
+          renderHotkeyMap();
+          return;
+        }
+        const hit = findHotkeyConflictFor(id, norm);
+        if (hit) {
+          hkErrors[id] = `Trùng với "${hit.label}" (${fmtHotkey(norm)})`;
+          showToast(hkErrors[id], true);
+          renderHotkeyMap();
+          return;
+        }
+        delete hkErrors[id];
+        saveHotkeyValue(def, norm);
+        showToast(`Đã gán ${fmtHotkey(norm)} cho ${def.label}`);
       }
 
       function setSwitch(el, checked) {
@@ -3485,7 +4008,7 @@
       function renderOta() {
         const ota = state.ota || {};
         const otaState = ota.state || "idle";
-        const curVer = ota.current_version || (state.status && state.status.version) || "0.0.19";
+        const curVer = ota.current_version || (state.status && state.status.version) || "0.0.20";
         $("nav-ota-dot").hidden = !ota.update_available;
 
         const OTA_LABELS = {
@@ -3596,7 +4119,7 @@
 
       function renderDiagnostics() {
         const st = state.status || {};
-        const ver = st.version || "0.0.19";
+        const ver = st.version || "0.0.20";
         if ($("about-ver")) $("about-ver").textContent = `zGo v${ver}`;
         $("diag-engine").textContent = st.engine || "zGo Core";
         $("diag-version").textContent = ver;
@@ -3679,18 +4202,7 @@
         $("row-terminal-pace").classList.toggle("is-disabled", !state.code_mode);
         $("terminal-pace-label").textContent = `${pace} ms`;
 
-        $("sel-toggle-hotkey").value = state.toggle_hotkey || "ctrl_shift";
-        if ($("sel-compact-hotkey")) $("sel-compact-hotkey").value = state.compact_hotkey || "ctrl_shift_z";
-        $("sel-rescue-hotkey").value = state.rescue_hotkey || "ctrl_shift_r";
-        if ($("sel-convert-hotkey")) $("sel-convert-hotkey").value = state.convert_hotkey || "ctrl_shift_f6";
-        if ($("sel-smart-case-hotkey")) $("sel-smart-case-hotkey").value = state.smart_case_hotkey || "shift_a";
         if ($("sel-grammar-engine")) $("sel-grammar-engine").value = state.grammar_engine || "basic";
-        if ($("sel-search-hotkey")) $("sel-search-hotkey").value = state.search_hotkey || "alt_shift_space";
-        if ($("sel-capture-region-hk")) $("sel-capture-region-hk").value = state.capture_region_hotkey || "alt_shift_c";
-        if ($("sel-capture-full-hk")) $("sel-capture-full-hk").value = state.capture_fullscreen_hotkey || "alt_shift_f";
-        if ($("sel-capture-rec-hk")) $("sel-capture-rec-hk").value = state.capture_record_hotkey || "alt_shift_r";
-        if ($("sel-clipboard-hk")) $("sel-clipboard-hk").value = state.clipboard_hotkey || "ctrl_shift_v";
-        if ($("sel-clipboard-stack-hk")) $("sel-clipboard-stack-hk").value = state.clipboard_stack_hotkey || "ctrl_shift_b";
         renderHotkeyMap();
 
         renderMacros();
@@ -3920,14 +4432,7 @@
         setSwitch($("sw-tr-skip-punct"), tr.skip_only_punctuation);
         setSwitch($("sw-tr-strip-tags"), tr.strip_markup_tags);
         setSwitch($("sw-tr-dedup"), tr.dedup_repeated_chars || tr.dedup_repeated_phrases);
-        if ($("sel-tr-hk-sel")) $("sel-tr-hk-sel").value = tr.hotkey_selection || "ctrl_shift_d";
-        if ($("sel-tr-hk-ocr")) $("sel-tr-hk-ocr").value = tr.hotkey_ocr || "ctrl_shift_o";
-        if ($("sel-tr-hk-panel")) $("sel-tr-hk-panel").value = tr.hotkey_quick_panel || "ctrl_shift_q";
-        const hkSummary = $("tr-hotkey-summary");
-        if (hkSummary) {
-          const fmt = (s) => (!s || s === "none") ? "Tắt" : s.split("_").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join("+");
-          hkSummary.textContent = `${fmt(tr.hotkey_selection)} · ${fmt(tr.hotkey_ocr)} · ${fmt(tr.hotkey_quick_panel)}`;
-        }
+        renderHotkeyMap();
         renderTranslateProviders();
         renderTranslateTables();
         renderTranslateHistory();
@@ -4044,25 +4549,40 @@
       });
       $("range-terminal-pace").addEventListener("change", (e) => patchConfig({ terminal_pace_ms: Number(e.target.value) }));
 
-      $("sel-toggle-hotkey").addEventListener("change", (e) => patchConfig({ toggle_hotkey: e.target.value }));
-      if ($("sel-compact-hotkey")) $("sel-compact-hotkey").addEventListener("change", (e) => patchConfig({ compact_hotkey: e.target.value }));
-      $("sel-rescue-hotkey").addEventListener("change", (e) => patchConfig({ rescue_hotkey: e.target.value }));
-      if ($("sel-convert-hotkey")) $("sel-convert-hotkey").addEventListener("change", (e) => patchConfig({ convert_hotkey: e.target.value }));
-      if ($("sel-smart-case-hotkey")) $("sel-smart-case-hotkey").addEventListener("change", (e) => patchConfig({ smart_case_hotkey: e.target.value }));
       if ($("btn-open-compact")) $("btn-open-compact").addEventListener("click", () => post({ cmd: "open_compact" }));
-      if ($("sel-grammar-engine")) $("sel-grammar-engine").addEventListener("change", (e) => patchConfig({ grammar_engine: e.target.value }));
-      if ($("sel-search-hotkey")) $("sel-search-hotkey").addEventListener("change", (e) => {
-        patchConfig({ search_hotkey: e.target.value });
-        post({ cmd: "search_update_config", patch: { hotkey: e.target.value } });
+      if ($("btn-jump-keyboard")) $("btn-jump-keyboard").addEventListener("click", () => selectTab("keyboard"));
+      if ($("btn-hk-reset-ask")) $("btn-hk-reset-ask").addEventListener("click", () => $("confirm-hk-reset").classList.add("is-open"));
+      if ($("btn-hk-reset-cancel")) $("btn-hk-reset-cancel").addEventListener("click", () => $("confirm-hk-reset").classList.remove("is-open"));
+      if ($("btn-hk-reset-confirm")) $("btn-hk-reset-confirm").addEventListener("click", () => {
+        $("confirm-hk-reset").classList.remove("is-open");
+        hkErrors = {};
+        recordingHkId = null;
+        patchConfig({
+          toggle_hotkey: "ctrl_shift",
+          toggle_hotkey_custom: "",
+          compact_hotkey: "ctrl_shift_z",
+          rescue_hotkey: "ctrl_shift_r",
+          convert_hotkey: "ctrl_shift_f6",
+          smart_case_hotkey: "shift_a",
+          search_hotkey: "alt_shift_space",
+          capture_region_hotkey: "alt_shift_c",
+          capture_fullscreen_hotkey: "alt_shift_f",
+          capture_record_hotkey: "alt_shift_r",
+          clipboard_hotkey: "ctrl_shift_v",
+          clipboard_stack_hotkey: "ctrl_shift_b"
+        });
+        patchTranslate({
+          hotkey_selection: "ctrl_shift_d",
+          hotkey_ocr: "ctrl_shift_o",
+          hotkey_quick_panel: "ctrl_shift_q"
+        });
+        post({ cmd: "search_update_config", patch: { hotkey: "alt_shift_space" } });
+        showToast("Đã đặt lại toàn bộ phím tắt về mặc định");
       });
+      if ($("sel-grammar-engine")) $("sel-grammar-engine").addEventListener("change", (e) => patchConfig({ grammar_engine: e.target.value }));
       if ($("btn-launch-search")) $("btn-launch-search").addEventListener("click", () => post({ cmd: "open_search" }));
       if ($("btn-launch-capture")) $("btn-launch-capture").addEventListener("click", () => post({ cmd: "open_capture" }));
       if ($("btn-launch-clipboard")) $("btn-launch-clipboard").addEventListener("click", () => post({ cmd: "open_clipboard" }));
-      if ($("sel-capture-region-hk")) $("sel-capture-region-hk").addEventListener("change", (e) => patchConfig({ capture_region_hotkey: e.target.value }));
-      if ($("sel-capture-full-hk")) $("sel-capture-full-hk").addEventListener("change", (e) => patchConfig({ capture_fullscreen_hotkey: e.target.value }));
-      if ($("sel-capture-rec-hk")) $("sel-capture-rec-hk").addEventListener("change", (e) => patchConfig({ capture_record_hotkey: e.target.value }));
-      if ($("sel-clipboard-hk")) $("sel-clipboard-hk").addEventListener("change", (e) => patchConfig({ clipboard_hotkey: e.target.value }));
-      if ($("sel-clipboard-stack-hk")) $("sel-clipboard-stack-hk").addEventListener("change", (e) => patchConfig({ clipboard_stack_hotkey: e.target.value }));
 
       function requestPreview(raw) {
         if (previewTimer) window.clearTimeout(previewTimer);
@@ -4268,9 +4788,6 @@
         if (tr.source_lang === "auto") return;
         patchTranslate({ source_lang: tr.target_lang, target_lang: tr.source_lang });
       });
-      if ($("sel-tr-hk-sel")) $("sel-tr-hk-sel").addEventListener("change", (e) => patchTranslate({ hotkey_selection: e.target.value }));
-      if ($("sel-tr-hk-ocr")) $("sel-tr-hk-ocr").addEventListener("change", (e) => patchTranslate({ hotkey_ocr: e.target.value }));
-      if ($("sel-tr-hk-panel")) $("sel-tr-hk-panel").addEventListener("change", (e) => patchTranslate({ hotkey_quick_panel: e.target.value }));
       if ($("btn-tr-popout")) $("btn-tr-popout").addEventListener("click", () => post({ cmd: "open_translate" }));
       if ($("btn-tr-ocr")) $("btn-tr-ocr").addEventListener("click", () => post({ cmd: "capture_ocr_translate" }));
       if ($("btn-tr-clip")) $("btn-tr-clip").addEventListener("click", () => post({ cmd: "translate_clipboard" }));
@@ -4308,11 +4825,59 @@
       $("btn-tr-clear-history").addEventListener("click", () => post({ cmd: "clear_translate_history" }));
 
       document.addEventListener("keydown", (e) => {
+        if (recordingHkId) {
+          e.preventDefault();
+          e.stopPropagation();
+          const id = recordingHkId;
+          if (e.key === "Escape" && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+            recordingHkId = null;
+            pendingToggleMods.clear();
+            renderHotkeyMap();
+            return;
+          }
+          if (e.key === "Backspace" && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+            const def = HOTKEY_DEFS.find((d) => d.id === id);
+            recordingHkId = null;
+            pendingToggleMods.clear();
+            if (def && def.source !== "toggle") {
+              delete hkErrors[id];
+              saveHotkeyValue(def, "none");
+            } else {
+              renderHotkeyMap();
+            }
+            return;
+          }
+          if (e.key === "Control" || e.key === "Alt" || e.key === "Shift" || e.key === "Meta") {
+            if (id === "toggle") {
+              if (e.ctrlKey) pendingToggleMods.add("ctrl");
+              if (e.altKey) pendingToggleMods.add("alt");
+              if (e.shiftKey) pendingToggleMods.add("shift");
+            }
+            return;
+          }
+          pendingToggleMods.clear();
+          const token = keyEventToToken(e);
+          if (!token) return;
+          const parts = [];
+          if (e.ctrlKey) parts.push("ctrl");
+          if (e.altKey) parts.push("alt");
+          if (e.shiftKey) parts.push("shift");
+          if (parts.length === 0) {
+            hkErrors[id] = "Cần giữ kèm ít nhất một phím Ctrl, Alt hoặc Shift.";
+            showToast(hkErrors[id], true);
+            renderHotkeyMap();
+            return;
+          }
+          parts.push(token);
+          finishRecordedHotkey(id, parts.join("_"));
+          return;
+        }
+
         const mod = e.ctrlKey || e.metaKey;
         if (!mod) return;
         const k = e.key.toLowerCase();
-        const tabs = ["typing", "smart", "macros", "apps", "translate", "check"];
-        if (/^[1-6]$/.test(k) && !e.shiftKey && !e.altKey) {
+        const tabs = ["typing", "smart", "macros", "apps", "translate", "keyboard", "check"];
+        if (/^[1-7]$/.test(k) && !e.shiftKey && !e.altKey) {
           e.preventDefault();
           selectTab(tabs[Number(k) - 1]);
         } else if (e.shiftKey && k === "m") {
@@ -4328,7 +4893,19 @@
           e.preventDefault();
           $("btn-check-update").click();
         }
-      });
+      }, true);
+
+      document.addEventListener("keyup", (e) => {
+        if (recordingHkId !== "toggle") return;
+        if (pendingToggleMods.size === 2 && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+          if (pendingToggleMods.has("ctrl") && pendingToggleMods.has("shift")) {
+            finishRecordedHotkey("toggle", "ctrl_shift");
+          } else if (pendingToggleMods.has("alt") && pendingToggleMods.has("shift")) {
+            finishRecordedHotkey("toggle", "alt_shift");
+          }
+          pendingToggleMods.clear();
+        }
+      }, true);
 
       /* Pointer-tracked specular highlight for Liquid Glass */
       if (!window.matchMedia || !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {

@@ -427,3 +427,25 @@ Người dùng gõ thật 407 phím với `tools/key-trace` và báo ba lỗi:
   - `./scripts/build-windows.sh`: **PASS** (`zgo-x64.exe` **20 MB**, `zgo-arm64.exe` **17 MB**, kèm `AutoZGo.lsp`, `zgo-diagnose.{ps1,cmd}`, `README-TEST.txt`)
   - `python3 scripts/release_scan.py dist/macos/zGo.app dist/windows`: **PASS** (`exit=0`, `files=17`, `block=0`, `errors=0`, `warn=15`, `partial=2`)
 - **Lưu ý kiểm thử thực tế:** Cần test trên máy thật hai chiều Win ↔ Mac qua phần mềm điều khiển từ xa, nhấn đơn/kép tray Windows, chuyển kích thước Mini ↔ Cài đặt sâu và quay màn hình trên Windows/macOS.
+
+---
+
+## 27. Sửa Smart Case `Shift+A` (lặp liên tục + từ/câu đang gõ) & Menu Phím tắt tập trung (`v0.0.20`, `2026-12-28`)
+
+1. **Smart Case `Shift+A` (`crates/zgo-core/src/convert.rs`, `session.rs`, `zgo-ffi`, `smart_case.rs`, `hook.rs`, `KeyboardTap.swift`, `RustBridge.swift`):**
+   - **Bôi đen & lặp liên tục:** tái bôi đen vùng chọn sau khi thay thế (`Shift+Left` cho văn bản đơn dòng `<= 120` ký tự hoặc giữ `AXSelectedTextRange` trên macOS) và gắn cờ `CYCLE_ARMED`/`cycleArmed` để nhấn `Shift+A` liên tiếp xoay ngay `HOA -> thường -> Hoa Đầu Từ -> HOA` không chờ 220 ms copy; giữ nguyên clipboard gốc xuyên suốt chuỗi nhấn liên tiếp.
+   - **Đang gõ văn bản:** thêm `find_smart_case_range` + FFI `zgo_find_smart_case_target` & `zgo_session_replace_line_suffix`: con trỏ đứng cuối từ → đổi từ đó; ngay sau khoảng trắng → đổi **chỉ câu hiện tại** (giữ nguyên dấu `.` trong số thập phân/phiên bản); ngay sau `. `/`! `/`? ` hoặc đầu dòng → nhường `'A'` nguyên bản. Truyền `isRepeat` trên macOS để tránh dùng nhầm cache cũ khi đổi vùng chọn.
+2. **Menu `Phím tắt` riêng & nút Record thay toàn bộ droplist (`config.rs`, `zgo-translate/src/config.rs`, `zgo-ui`, `state.rs`, `KeyboardTap.swift`):**
+   - Chuẩn hóa hotkey động `normalize_hotkey_slug` (`ctrl → alt → shift → <key>`, giữ nguyên toàn bộ slug cũ như `alt_shift_space`, `ctrl_shift_d`) + `find_hotkey_conflicts` + trường `toggle_hotkey_custom` giữ tương thích ngược.
+   - Parser động trên cả Windows (`state.rs`) và macOS (`KeyboardTap.swift`) nhận mọi tổ hợp hợp lệ (`ctrl`/`alt`/`shift` + chữ, số, `F1..F12`, dấu câu, phím điều hướng).
+   - `index.html`: thêm tab **Phím tắt** (`Ctrl+6`, chuyển **Hệ thống** sang `Ctrl+7`) tập trung toàn bộ 14 phím tắt toàn cục + lưới 18 công tắc bật/tắt nhanh + bảng phím cục bộ; thay toàn bộ 14 `<select>` preset ở từng trang tính năng bằng nút **Record** (`.hk-rec-slot`) có `Esc` hủy, `Backspace` tắt, đặt lại mặc định và báo lỗi chặn lưu nếu trùng phím.
+   - Sửa lỗi `http://` trong `svgIcon()` bằng `document.querySelector("svg").namespaceURI` để giữ bất biến 100% offline.
+- **Kiểm chứng (`v0.0.20`):**
+  - `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`: **PASS (0 cảnh báo)**
+  - `cargo test --workspace`: **PASS** (`zgo-core` 11 unit + 48 integration, `zgo-clipboard` 4, `zgo-ffi` 15, `zgo-search` 5, `zgo-translate` 20, `zgo-ui` 7)
+  - `cc -std=c99 -fsyntax-only -Wall -Wextra -Werror crates/zgo-ffi/include/zgo_ffi.h`: **PASS**
+  - `node --check` 7/7 HTML scripts: **PASS**
+  - `cargo xwin clippy` (`x86_64-pc-windows-msvc` & `aarch64-pc-windows-msvc`) `-- -D warnings`: **PASS (0 cảnh báo)**
+  - `./scripts/build-macos.sh` + `codesign --verify --deep --strict dist/macos/zGo.app`: **PASS** (ký chứng chỉ cố định zGo)
+  - `./scripts/build-windows.sh`: **PASS** (`zgo-x64.exe` **20 MB**, `zgo-arm64.exe` **17 MB**)
+  - `python3 scripts/release_scan.py dist/macos/zGo.app dist/windows`: **PASS** (`exit=0`, `files=17`, `block=0`, `errors=0`, `warn=15`, `partial=2`)

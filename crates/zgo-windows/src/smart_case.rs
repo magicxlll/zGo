@@ -10,8 +10,8 @@ use std::{
 use windows::Win32::UI::{
     Input::KeyboardAndMouse::{
         INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP,
-        KEYEVENTF_UNICODE, SendInput, VIRTUAL_KEY, VK_BACK, VK_CONTROL, VK_INSERT, VK_LSHIFT,
-        VK_MENU, VK_RSHIFT, VK_SHIFT,
+        KEYEVENTF_UNICODE, SendInput, VIRTUAL_KEY, VK_BACK, VK_CONTROL, VK_INSERT, VK_LEFT,
+        VK_LSHIFT, VK_MENU, VK_RSHIFT, VK_SHIFT,
     },
     WindowsAndMessaging::GetForegroundWindow,
 };
@@ -22,18 +22,50 @@ use crate::{
     state::{SharedApp, ZGO_INJECTED_TAG, u8_to_app_profile},
 };
 
+struct PendingTypingTarget {
+    text: String,
+    trailing_ws: String,
+}
+
 struct LastCycleState {
     hwnd: isize,
     current: String,
+    trailing_ws: String,
+    orig_clip: Option<String>,
     mode: SmartCaseMode,
+    had_selection: bool,
+    reselected: bool,
     at: Instant,
 }
 
 static LAST_CYCLE: OnceLock<Mutex<Option<LastCycleState>>> = OnceLock::new();
+static PENDING_TYPING: OnceLock<Mutex<Option<PendingTypingTarget>>> = OnceLock::new();
+static CYCLE_ARMED: AtomicBool = AtomicBool::new(false);
 static IN_FLIGHT: AtomicBool = AtomicBool::new(false);
 
 fn last_cycle() -> &'static Mutex<Option<LastCycleState>> {
     LAST_CYCLE.get_or_init(|| Mutex::new(None))
+}
+
+fn pending_typing() -> &'static Mutex<Option<PendingTypingTarget>> {
+    PENDING_TYPING.get_or_init(|| Mutex::new(None))
+}
+
+/// Lock-free check called inside `WH_KEYBOARD_LL` for instant repeated `Shift+A` cycling.
+pub fn is_cycle_armed() -> bool {
+    CYCLE_ARMED.load(Ordering::Relaxed)
+}
+
+/// Stores a typing-time word/sentence target captured in the hook thread without blocking.
+pub fn set_pending_typing_target_try_lock(text: String, trailing_ws: String) {
+    if let Ok(mut guard) = pending_typing().try_lock() {
+        *guard = Some(PendingTypingTarget { text, trailing_ws });
+    }
+    CYCLE_ARMED.store(true, Ordering::Relaxed);
+}
+
+fn take_pending_typing_target() -> Option<PendingTypingTarget> {
+    pending_typing().lock().ok().and_then(|mut g| g.take())
 }
 
 fn now_ms() -> u64 {
@@ -123,6 +155,55 @@ fn send_backspaces(count: usize) {
     send_key_chord(&inputs);
 }
 
+fn send_reselect_left(char_count: usize) {
+    if char_count == 0 || char_count > 120 {
+        return;
+    }
+    let mut inputs = Vec::with_capacity(char_count * 2 + 4);
+    inputs.push(kb_input(VK_LSHIFT, KEYBD_EVENT_FLAGS(0)));
+    for _ in 0..char_count {
+        inputs.push(kb_input(VK_LEFT, KEYBD_EVENT_FLAGS(0)));
+        inputs.push(kb_input(VK_LEFT, KEYEVENTF_KEYUP));
+    }
+    inputs.push(kb_input(VK_LSHIFT, KEYEVENTF_KEYUP));
+    send_key_chord(&inputs);
+}
+
+fn send_unicode_text(text: &str) {
+    if text.is_empty() {
+        return;
+    }
+    let mut buf = [0u16; 2];
+    let mut inputs = Vec::with_capacity(text.len() * 2);
+    for ch in text.chars() {
+        for &u in ch.encode_utf16(&mut buf).iter() {
+            inputs.push(INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 {
+                    ki: KEYBDINPUT {
+                        wScan: u,
+                        dwFlags: KEYEVENTF_UNICODE,
+                        dwExtraInfo: ZGO_INJECTED_TAG,
+                        ..Default::default()
+                    },
+                },
+            });
+            inputs.push(INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 {
+                    ki: KEYBDINPUT {
+                        wScan: u,
+                        dwFlags: KEYEVENTF_UNICODE | KEYEVENTF_KEYUP,
+                        dwExtraInfo: ZGO_INJECTED_TAG,
+                        ..Default::default()
+                    },
+                },
+            });
+        }
+    }
+    send_key_chord(&inputs);
+}
+
 fn inject_char_unicode(ch: char) {
     let mut buf = [0u16; 2];
     let units = ch.encode_utf16(&mut buf);
@@ -154,15 +235,30 @@ fn inject_char_unicode(ch: char) {
     send_key_chord(&inputs);
 }
 
-/// Clears cached smart-case cycle state when focus moves or user clicks elsewhere.
+/// Clears cached smart-case cycle state when focus moves, user clicks, or presses another key.
 pub fn reset_cycle_state() {
+    CYCLE_ARMED.store(false, Ordering::Relaxed);
     if let Ok(mut guard) = last_cycle().try_lock() {
+        *guard = None;
+    }
+    if let Ok(mut guard) = pending_typing().try_lock() {
         *guard = None;
     }
 }
 
-/// Cycles smart letter case (`upper -> lower -> title -> upper`) on the active selection.
-/// Runs off the UI and hook threads so clipboard waits never stall input.
+fn restore_clipboard_later(shared: &SharedApp, orig: &Option<String>, expected_seq: u32) {
+    if let Some(old) = orig
+        && clipboard::sequence_number() == expected_seq
+    {
+        shared
+            .clipboard_ignore_until_ms
+            .store(now_ms() + 600, Ordering::Release);
+        let _ = clipboard::write_unicode(old);
+    }
+}
+
+/// Cycles smart letter case (`upper -> lower -> title -> upper`) on the active selection or
+/// typing-time word/sentence target. Runs off the UI and hook threads.
 pub fn spawn_cycle_smart_case(shared: Arc<SharedApp>) {
     if IN_FLIGHT
         .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
@@ -178,6 +274,138 @@ pub fn spawn_cycle_smart_case(shared: Arc<SharedApp>) {
                 == crate::state::encode_hotkey_preset("shift_a");
             let profile = u8_to_app_profile(shared.active_profile.load(Ordering::Acquire));
 
+            // Path 0: Instant repeat cycle (no 220ms Ctrl+C wait while holding Shift and tapping A).
+            let active_cached = last_cycle().lock().ok().and_then(|guard| {
+                let s = guard.as_ref()?;
+                if CYCLE_ARMED.load(Ordering::Relaxed)
+                    && s.hwnd == fg_hwnd
+                    && s.at.elapsed() < Duration::from_secs(12)
+                {
+                    Some((
+                        s.current.clone(),
+                        s.trailing_ws.clone(),
+                        s.orig_clip.clone(),
+                        s.mode,
+                        s.had_selection,
+                        s.reselected,
+                    ))
+                } else {
+                    None
+                }
+            });
+            if let Some((cur, trailing_ws, orig_clip, mode, had_selection, reselected)) =
+                active_cached
+            {
+                let (next_text, next_mode) = cycle_smart_case(&cur, Some(mode));
+                let full_next = format!("{next_text}{trailing_ws}");
+                let old_full_len = cur.chars().count() + trailing_ws.chars().count();
+                let mut now_reselected = false;
+
+                if had_selection && reselected {
+                    shared
+                        .clipboard_ignore_until_ms
+                        .store(now_ms() + 1_500, Ordering::Release);
+                    if clipboard::write_unicode(&full_next).is_ok() {
+                        let paste_seq = clipboard::sequence_number();
+                        send_paste();
+                        thread::sleep(Duration::from_millis(55));
+                        if full_next.chars().count() <= 120 && !full_next.contains('\n') {
+                            send_reselect_left(full_next.chars().count());
+                            now_reselected = true;
+                        }
+                        restore_clipboard_later(&shared, &orig_clip, paste_seq);
+                    }
+                } else if !had_selection
+                    && full_next.chars().count() <= 80
+                    && !full_next.contains('\n')
+                {
+                    send_backspaces(old_full_len);
+                    thread::sleep(Duration::from_millis(12));
+                    send_unicode_text(&full_next);
+                    if let Ok(mut session) = shared.session.lock() {
+                        session.replace_line_suffix(old_full_len, &full_next);
+                    }
+                } else {
+                    shared
+                        .clipboard_ignore_until_ms
+                        .store(now_ms() + 1_500, Ordering::Release);
+                    send_backspaces(old_full_len);
+                    thread::sleep(Duration::from_millis(14));
+                    if clipboard::write_unicode(&full_next).is_ok() {
+                        let paste_seq = clipboard::sequence_number();
+                        send_paste();
+                        thread::sleep(Duration::from_millis(65));
+                        restore_clipboard_later(&shared, &orig_clip, paste_seq);
+                        if !had_selection && let Ok(mut session) = shared.session.lock() {
+                            session.replace_line_suffix(old_full_len, &full_next);
+                        }
+                    }
+                }
+
+                if let Ok(mut guard) = last_cycle().lock() {
+                    *guard = Some(LastCycleState {
+                        hwnd: fg_hwnd,
+                        current: next_text,
+                        trailing_ws,
+                        orig_clip,
+                        mode: next_mode,
+                        had_selection,
+                        reselected: now_reselected,
+                        at: Instant::now(),
+                    });
+                }
+                CYCLE_ARMED.store(true, Ordering::Relaxed);
+                IN_FLIGHT.store(false, Ordering::Release);
+                return;
+            }
+
+            // Path 1: Typing-time word or sentence target captured from session shadow line.
+            if let Some(pending) = take_pending_typing_target() {
+                let (next_text, next_mode) = cycle_smart_case(&pending.text, None);
+                let full_next = format!("{next_text}{}", pending.trailing_ws);
+                let old_full_len =
+                    pending.text.chars().count() + pending.trailing_ws.chars().count();
+                let mut orig_clip: Option<String> = None;
+
+                if full_next.chars().count() <= 80 && !full_next.contains('\n') {
+                    send_backspaces(old_full_len);
+                    thread::sleep(Duration::from_millis(12));
+                    send_unicode_text(&full_next);
+                } else {
+                    shared
+                        .clipboard_ignore_until_ms
+                        .store(now_ms() + 1_500, Ordering::Release);
+                    orig_clip = clipboard::read_unicode().ok();
+                    if clipboard::write_unicode(&full_next).is_ok() {
+                        let paste_seq = clipboard::sequence_number();
+                        send_backspaces(old_full_len);
+                        thread::sleep(Duration::from_millis(14));
+                        send_paste();
+                        thread::sleep(Duration::from_millis(65));
+                        restore_clipboard_later(&shared, &orig_clip, paste_seq);
+                    }
+                }
+                if let Ok(mut session) = shared.session.lock() {
+                    session.replace_line_suffix(old_full_len, &full_next);
+                }
+                if let Ok(mut guard) = last_cycle().lock() {
+                    *guard = Some(LastCycleState {
+                        hwnd: fg_hwnd,
+                        current: next_text,
+                        trailing_ws: pending.trailing_ws,
+                        orig_clip,
+                        mode: next_mode,
+                        had_selection: false,
+                        reselected: false,
+                        at: Instant::now(),
+                    });
+                }
+                CYCLE_ARMED.store(true, Ordering::Relaxed);
+                IN_FLIGHT.store(false, Ordering::Release);
+                return;
+            }
+
+            // Path 2: Selection mode via Ctrl+C / Ctrl+V + re-select for continuous Shift+A cycling.
             shared
                 .clipboard_ignore_until_ms
                 .store(now_ms() + 1_500, Ordering::Release);
@@ -197,83 +425,36 @@ pub fn spawn_cycle_smart_case(shared: Arc<SharedApp>) {
             };
 
             if !selected.is_empty() {
-                let prev_mode = last_cycle().lock().ok().and_then(|guard| {
-                    let s = guard.as_ref()?;
-                    if s.hwnd == fg_hwnd
-                        && s.at.elapsed() < Duration::from_secs(5)
-                        && s.current == selected
-                    {
-                        Some(s.mode)
-                    } else {
-                        None
-                    }
-                });
-                let (next_text, next_mode) = cycle_smart_case(&selected, prev_mode);
+                let (next_text, next_mode) = cycle_smart_case(&selected, None);
+                let mut reselected = false;
                 if clipboard::write_unicode(&next_text).is_ok() {
                     let paste_seq = clipboard::sequence_number();
                     send_paste();
-                    thread::sleep(Duration::from_millis(80));
-                    if let Some(old) = previous_clip
-                        && clipboard::sequence_number() == paste_seq
-                    {
-                        shared
-                            .clipboard_ignore_until_ms
-                            .store(now_ms() + 600, Ordering::Release);
-                        let _ = clipboard::write_unicode(&old);
+                    thread::sleep(Duration::from_millis(65));
+                    if next_text.chars().count() <= 120 && !next_text.contains('\n') {
+                        send_reselect_left(next_text.chars().count());
+                        reselected = true;
                     }
+                    restore_clipboard_later(&shared, &previous_clip, paste_seq);
                     if let Ok(mut guard) = last_cycle().lock() {
                         *guard = Some(LastCycleState {
                             hwnd: fg_hwnd,
                             current: next_text,
+                            trailing_ws: String::new(),
+                            orig_clip: previous_clip,
                             mode: next_mode,
+                            had_selection: true,
+                            reselected,
                             at: Instant::now(),
                         });
                     }
+                    CYCLE_ARMED.store(true, Ordering::Relaxed);
                     shared.maybe_has_selection.store(true, Ordering::Relaxed);
                 }
-            } else {
-                // Repeat press inside an app that collapsed selection after paste.
-                let cached = last_cycle().lock().ok().and_then(|guard| {
-                    let s = guard.as_ref()?;
-                    if s.hwnd == fg_hwnd
-                        && s.at.elapsed() < Duration::from_secs(5)
-                        && s.current.chars().count() <= 300
-                    {
-                        Some((s.current.clone(), s.mode))
-                    } else {
-                        None
-                    }
-                });
-                if let Some((cur, mode)) = cached {
-                    let (next_text, next_mode) = cycle_smart_case(&cur, Some(mode));
-                    send_backspaces(cur.chars().count());
-                    thread::sleep(Duration::from_millis(16));
-                    if clipboard::write_unicode(&next_text).is_ok() {
-                        let paste_seq = clipboard::sequence_number();
-                        send_paste();
-                        thread::sleep(Duration::from_millis(80));
-                        if let Some(old) = previous_clip
-                            && clipboard::sequence_number() == paste_seq
-                        {
-                            shared
-                                .clipboard_ignore_until_ms
-                                .store(now_ms() + 600, Ordering::Release);
-                            let _ = clipboard::write_unicode(&old);
-                        }
-                        if let Ok(mut guard) = last_cycle().lock() {
-                            *guard = Some(LastCycleState {
-                                hwnd: fg_hwnd,
-                                current: next_text,
-                                mode: next_mode,
-                                at: Instant::now(),
-                            });
-                        }
-                    }
-                } else if is_shift_a {
-                    // Nothing was selected; restore literal 'A' so Shift+A is never lost.
-                    shared.maybe_has_selection.store(false, Ordering::Relaxed);
-                    inject_char_unicode('A');
-                }
+            } else if is_shift_a {
+                CYCLE_ARMED.store(false, Ordering::Relaxed);
+                shared.maybe_has_selection.store(false, Ordering::Relaxed);
+                inject_char_unicode('A');
             }
 
             IN_FLIGHT.store(false, Ordering::Release);

@@ -1046,7 +1046,7 @@
       <span class="inline-status" id="inline-status" role="status" aria-live="polite">Ctrl+Shift+Z</span>
       <button type="button" class="ota-btn" id="btn-check-ota" aria-label="Kiểm tra cập nhật" data-tip-static="Kiểm tra cập nhật · Ctrl+U" data-tip-scope="Local">
         <span class="ota-dot is-ok" id="ota-dot" aria-hidden="true"></span>
-        <span id="compact-ver">v0.0.19</span>
+        <span id="compact-ver">v0.0.20</span>
       </button>
     </footer>
   </main>
@@ -1101,7 +1101,7 @@
         },
         ota: {
           state: "idle",
-          current_version: "0.0.19",
+          current_version: "0.0.20",
           latest_version: "",
           update_available: false,
           message: "",
@@ -1109,7 +1109,7 @@
         },
         status: {
           engine: "zGo Core",
-          version: "0.0.19",
+          version: "0.0.20",
           hook_active: false,
           focused_app: "",
           app_profile: "normal",
@@ -1200,7 +1200,7 @@
             state.ota = { ...state.ota, state: "checking", message: "Đang kiểm tra…" };
             renderOta();
             window.setTimeout(() => {
-              state.ota = { ...state.ota, state: "up_to_date", current_version: "0.0.19", update_available: false, message: "Mới nhất" };
+              state.ota = { ...state.ota, state: "up_to_date", current_version: "0.0.20", update_available: false, message: "Mới nhất" };
               renderOta();
               setInlineStatus("Đã mới nhất", "success");
             }, 420);
@@ -1257,7 +1257,7 @@
       function renderOta() {
         const ota = state.ota || {};
         const st = state.status || {};
-        const curVer = ota.current_version || st.version || "0.0.19";
+        const curVer = ota.current_version || st.version || "0.0.20";
         const btn = $("btn-check-ota");
         const dot = $("ota-dot");
         const verEl = $("compact-ver");

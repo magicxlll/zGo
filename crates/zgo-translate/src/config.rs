@@ -70,13 +70,103 @@ pub const TRANSLATE_HOTKEY_PRESETS: &[&str] = &[
     "none",
 ];
 
-fn sanitize_hotkey(raw: &str, fallback: &str) -> String {
-    let lower = raw.trim().to_ascii_lowercase();
-    if TRANSLATE_HOTKEY_PRESETS.contains(&lower.as_str()) {
-        lower
-    } else {
-        fallback.to_string()
+fn is_valid_hotkey_key_token(token: &str) -> bool {
+    if token.len() == 1 {
+        let b = token.as_bytes()[0];
+        return b.is_ascii_lowercase() || b.is_ascii_digit();
     }
+    if let Some(rest) = token.strip_prefix('f')
+        && let Ok(n) = rest.parse::<u8>()
+    {
+        return (1..=12).contains(&n) && rest == n.to_string();
+    }
+    matches!(
+        token,
+        "space"
+            | "esc"
+            | "tab"
+            | "enter"
+            | "backspace"
+            | "delete"
+            | "insert"
+            | "home"
+            | "end"
+            | "pageup"
+            | "pagedown"
+            | "up"
+            | "down"
+            | "left"
+            | "right"
+            | "backtick"
+            | "minus"
+            | "equal"
+            | "lbracket"
+            | "rbracket"
+            | "backslash"
+            | "semicolon"
+            | "quote"
+            | "comma"
+            | "period"
+            | "slash"
+    )
+}
+
+fn normalize_hotkey_slug(raw: &str) -> Option<String> {
+    let lower = raw.trim().to_ascii_lowercase();
+    if lower == "none" {
+        return Some("none".to_string());
+    }
+    let mut has_ctrl = false;
+    let mut has_shift = false;
+    let mut has_alt = false;
+    let mut key: Option<&str> = None;
+    for part in lower.split('_') {
+        match part {
+            "ctrl" | "control" => {
+                if has_ctrl {
+                    return None;
+                }
+                has_ctrl = true;
+            }
+            "shift" => {
+                if has_shift {
+                    return None;
+                }
+                has_shift = true;
+            }
+            "alt" | "option" | "opt" => {
+                if has_alt {
+                    return None;
+                }
+                has_alt = true;
+            }
+            "escape" if key.is_none() => key = Some("esc"),
+            "grave" if key.is_none() => key = Some("backtick"),
+            "return" if key.is_none() => key = Some("enter"),
+            other if key.is_none() && is_valid_hotkey_key_token(other) => key = Some(other),
+            _ => return None,
+        }
+    }
+    let key = key?;
+    if !(has_ctrl || has_shift || has_alt) {
+        return None;
+    }
+    let mut parts = Vec::with_capacity(4);
+    if has_ctrl {
+        parts.push("ctrl");
+    }
+    if has_alt {
+        parts.push("alt");
+    }
+    if has_shift {
+        parts.push("shift");
+    }
+    parts.push(key);
+    Some(parts.join("_"))
+}
+
+fn sanitize_hotkey(raw: &str, fallback: &str) -> String {
+    normalize_hotkey_slug(raw).unwrap_or_else(|| fallback.to_string())
 }
 
 /// Supported translation engines (3 zero-cost web + 3 optional BYOK/local AI).

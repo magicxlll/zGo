@@ -443,6 +443,19 @@ void zgo_translator_note_failure(ZgoTranslator* translator, const char* provider
  */
 char* zgo_cycle_smart_case(const char* text, const char* prev_mode);
 
+/**
+ * Finds the word or sentence range immediately before the caret for typing-time smart case.
+ * Returns JSON `{"text":"...","trailing_ws":"...","backspaces":N,"kind":"word"|"sentence"}`,
+ * or NULL when there is no valid target. Free with `zgo_string_free`.
+ */
+char* zgo_find_smart_case_target(const char* before_cursor);
+
+/**
+ * Updates a session's shadow line suffix after an external smart-case replacement and resets
+ * active composition state. Safe on NULL pointers.
+ */
+void zgo_session_replace_line_suffix(ZgoSession* session, size_t backspaces, const char* text);
+
 /* ---- Super Clipboard (persistent history, fuzzy/regex search, merge, paste stack) ---- */
 
 /** Creates or loads a `ZgoClipboard` handle backed by `dir_utf8` (NULL/"" uses default dir). */

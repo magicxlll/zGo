@@ -256,6 +256,9 @@ fn check_tap_release_toggle(shared: &SharedApp) {
         return;
     }
 
+    if shared.toggle_hotkey_custom_packed.load(Ordering::Relaxed) != 0 {
+        return;
+    }
     let kind = shared.toggle_hotkey_kind.load(Ordering::Acquire);
     let should_toggle = (kind == 0 && cs_armed) || (kind == 2 && as_armed);
     if should_toggle {
@@ -520,7 +523,14 @@ fn handle_keyboard(n_code: i32, w_param: WPARAM, l_param: LPARAM) -> Option<LRES
         return consume_key(vk);
     }
 
-    // Configurable hotkey: cycle smart case of active selection.
+    // Custom recorded toggle hotkey (e.g. ctrl_shift_k).
+    let custom_toggle = shared.toggle_hotkey_custom_packed.load(Ordering::Relaxed);
+    if custom_toggle != 0 && matches_translate_hotkey(custom_toggle, ctrl, shift, alt, win, vk) {
+        toggle_enabled_try_lock(shared);
+        return consume_key(vk);
+    }
+
+    // Configurable hotkey: cycle smart case of active selection or typing word/sentence.
     let sc_packed = shared.smart_case_hotkey_packed.load(Ordering::Relaxed);
     let active_prof = u8_to_app_profile(shared.active_profile.load(Ordering::Relaxed));
     if sc_packed != 0
@@ -530,11 +540,29 @@ fn handle_keyboard(n_code: i32, w_param: WPARAM, l_param: LPARAM) -> Option<LRES
         && matches_translate_hotkey(sc_packed, ctrl, shift, alt, win, vk)
     {
         let is_shift_a = sc_packed == crate::state::encode_hotkey_preset("shift_a");
-        if !is_shift_a || shared.maybe_has_selection.load(Ordering::Relaxed) {
-            shared.maybe_has_selection.store(true, Ordering::Relaxed);
+        if !is_shift_a
+            || crate::smart_case::is_cycle_armed()
+            || shared.maybe_has_selection.load(Ordering::Relaxed)
+        {
             shared.post_tray(crate::state::WM_APP_CYCLE_SMART_CASE);
             return consume_key(vk);
         }
+        if let Ok(session) = shared.session.try_lock() {
+            let line = session.current_line();
+            if let Some((start, end, _kind)) = zgo_core::find_smart_case_range(line) {
+                let target = line[start..end].to_string();
+                let trailing_ws = line[end..].to_string();
+                drop(session);
+                crate::smart_case::set_pending_typing_target_try_lock(target, trailing_ws);
+                shared.post_tray(crate::state::WM_APP_CYCLE_SMART_CASE);
+                return consume_key(vk);
+            }
+        }
+    }
+
+    // Any other non-modifier keydown ends an active smart-case cycling burst.
+    if crate::smart_case::is_cycle_armed() {
+        crate::smart_case::reset_cycle_state();
     }
 
     // Configurable hotkey: open compact quick menu.
@@ -661,12 +689,13 @@ fn handle_keyboard(n_code: i32, w_param: WPARAM, l_param: LPARAM) -> Option<LRES
         return consume_key(vk);
     }
 
-    // Toggle hotkey: Alt+Z.
+    // Toggle hotkey: Alt+Z (when no custom recorded toggle hotkey is active).
     if alt
         && !ctrl
         && !shift
         && !win
         && vk == b'Z' as u16
+        && shared.toggle_hotkey_custom_packed.load(Ordering::Relaxed) == 0
         && shared.toggle_hotkey_kind.load(Ordering::Acquire) == 1
     {
         toggle_enabled_try_lock(shared);

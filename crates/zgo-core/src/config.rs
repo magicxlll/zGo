@@ -439,6 +439,10 @@ pub struct AppConfig {
     pub smart_switch: bool,
     pub launch_at_login: bool,
     pub toggle_hotkey: ToggleHotkey,
+    /// Optional custom recorded global hotkey slug for toggling Vietnamese / English.
+    /// When empty, `toggle_hotkey` preset is used.
+    #[serde(default)]
+    pub toggle_hotkey_custom: String,
     pub theme: ThemeMode,
     #[serde(default)]
     pub ui_style: UiStyle,
@@ -550,6 +554,7 @@ impl Default for AppConfig {
             smart_switch: true,
             launch_at_login: false,
             toggle_hotkey: ToggleHotkey::CtrlShift,
+            toggle_hotkey_custom: String::new(),
             theme: ThemeMode::System,
             ui_style: UiStyle::Paper,
             compact_hotkey: default_compact_hotkey(),
@@ -618,13 +623,165 @@ pub fn matches_app_pattern(entry: &str, normalized_app: &str) -> bool {
     }
 }
 
-fn sanitize_hotkey(val: &mut String, presets: &[&str], default_fn: fn() -> String) {
-    let lower = val.trim().to_ascii_lowercase();
-    if presets.contains(&lower.as_str()) {
-        *val = lower;
-    } else {
-        *val = default_fn();
+/// Canonical list of supported non-modifier key tokens for recorded hotkeys.
+pub fn is_valid_hotkey_key_token(token: &str) -> bool {
+    if token.len() == 1 {
+        let b = token.as_bytes()[0];
+        return b.is_ascii_lowercase() || b.is_ascii_digit();
     }
+    if let Some(rest) = token.strip_prefix('f')
+        && let Ok(n) = rest.parse::<u8>()
+    {
+        return (1..=12).contains(&n) && rest == n.to_string();
+    }
+    matches!(
+        token,
+        "space"
+            | "esc"
+            | "tab"
+            | "enter"
+            | "backspace"
+            | "delete"
+            | "insert"
+            | "home"
+            | "end"
+            | "pageup"
+            | "pagedown"
+            | "up"
+            | "down"
+            | "left"
+            | "right"
+            | "backtick"
+            | "minus"
+            | "equal"
+            | "lbracket"
+            | "rbracket"
+            | "backslash"
+            | "semicolon"
+            | "quote"
+            | "comma"
+            | "period"
+            | "slash"
+    )
+}
+
+/// Normalizes a user-recorded hotkey slug (e.g. `shift_ctrl_k` -> `ctrl_shift_k`).
+///
+/// Accepts `"none"`, modifier-only toggle chords (`"ctrl_shift"`, `"alt_shift"`), or 1–3
+/// modifiers (`ctrl`, `shift`, `alt`) followed by a valid key token.
+pub fn normalize_hotkey_slug(raw: &str) -> Option<String> {
+    let lower = raw.trim().to_ascii_lowercase();
+    if lower.is_empty() {
+        return None;
+    }
+    if lower == "none" {
+        return Some("none".to_string());
+    }
+    if lower == "ctrl_shift" || lower == "alt_shift" {
+        return Some(lower);
+    }
+
+    let mut has_ctrl = false;
+    let mut has_shift = false;
+    let mut has_alt = false;
+    let mut key: Option<&str> = None;
+
+    for part in lower.split('_') {
+        match part {
+            "ctrl" | "control" => {
+                if has_ctrl {
+                    return None;
+                }
+                has_ctrl = true;
+            }
+            "shift" => {
+                if has_shift {
+                    return None;
+                }
+                has_shift = true;
+            }
+            "alt" | "option" | "opt" => {
+                if has_alt {
+                    return None;
+                }
+                has_alt = true;
+            }
+            "escape" => {
+                if key.is_some() {
+                    return None;
+                }
+                key = Some("esc");
+            }
+            "grave" => {
+                if key.is_some() {
+                    return None;
+                }
+                key = Some("backtick");
+            }
+            "return" => {
+                if key.is_some() {
+                    return None;
+                }
+                key = Some("enter");
+            }
+            other => {
+                if key.is_some() || !is_valid_hotkey_key_token(other) {
+                    return None;
+                }
+                key = Some(other);
+            }
+        }
+    }
+
+    let key = key?;
+    if !(has_ctrl || has_shift || has_alt) {
+        return None;
+    }
+
+    let mut parts = Vec::with_capacity(4);
+    if has_ctrl {
+        parts.push("ctrl");
+    }
+    if has_alt {
+        parts.push("alt");
+    }
+    if has_shift {
+        parts.push("shift");
+    }
+    parts.push(key);
+    Some(parts.join("_"))
+}
+
+/// Returns `true` if `raw` is a valid global hotkey slug (preset or user-recorded).
+pub fn is_valid_hotkey_slug(raw: &str) -> bool {
+    normalize_hotkey_slug(raw).is_some()
+}
+
+fn sanitize_hotkey(val: &mut String, _presets: &[&str], default_fn: fn() -> String) {
+    match normalize_hotkey_slug(val) {
+        Some(norm) => *val = norm,
+        None => *val = default_fn(),
+    }
+}
+
+/// Returns pairs of conflicting hotkey action identifiers `(action_a, action_b, normalized_slug)`.
+pub fn find_hotkey_conflicts(entries: &[(&str, &str)]) -> Vec<(String, String, String)> {
+    let mut seen: Vec<(&str, String)> = Vec::with_capacity(entries.len());
+    let mut conflicts = Vec::new();
+    for &(id, raw) in entries {
+        let Some(norm) = normalize_hotkey_slug(raw) else {
+            continue;
+        };
+        if norm == "none" {
+            continue;
+        }
+        if let Some((prev_id, _)) = seen.iter().find(|(_, s)| s == &norm) {
+            conflicts.push(((*prev_id).to_string(), id.to_string(), norm));
+        } else {
+            seen.push((id, norm));
+        }
+    }
+    conflicts
 }
 
 impl AppConfig {
@@ -635,36 +792,39 @@ impl AppConfig {
         if self.ota_repo.trim().is_empty() {
             self.ota_repo = default_ota_repo();
         }
-        let sh_lower = self.search_hotkey.trim().to_ascii_lowercase();
-        if SEARCH_HOTKEY_PRESETS.contains(&sh_lower.as_str()) {
-            self.search_hotkey = sh_lower;
+        let tc_trimmed = self.toggle_hotkey_custom.trim().to_string();
+        if tc_trimmed.is_empty() {
+            self.toggle_hotkey_custom.clear();
+        } else if let Some(norm) = normalize_hotkey_slug(&tc_trimmed) {
+            self.toggle_hotkey_custom = norm;
         } else {
-            self.search_hotkey = default_search_hotkey();
+            self.toggle_hotkey_custom.clear();
         }
-        let ch_lower = self.compact_hotkey.trim().to_ascii_lowercase();
-        if COMPACT_HOTKEY_PRESETS.contains(&ch_lower.as_str()) {
-            self.compact_hotkey = ch_lower;
-        } else {
-            self.compact_hotkey = default_compact_hotkey();
-        }
-        let rh_lower = self.rescue_hotkey.trim().to_ascii_lowercase();
-        if RESCUE_HOTKEY_PRESETS.contains(&rh_lower.as_str()) {
-            self.rescue_hotkey = rh_lower;
-        } else {
-            self.rescue_hotkey = default_rescue_hotkey();
-        }
-        let cv_lower = self.convert_hotkey.trim().to_ascii_lowercase();
-        if CONVERT_HOTKEY_PRESETS.contains(&cv_lower.as_str()) {
-            self.convert_hotkey = cv_lower;
-        } else {
-            self.convert_hotkey = default_convert_hotkey();
-        }
-        let sc_lower = self.smart_case_hotkey.trim().to_ascii_lowercase();
-        if SMART_CASE_HOTKEY_PRESETS.contains(&sc_lower.as_str()) {
-            self.smart_case_hotkey = sc_lower;
-        } else {
-            self.smart_case_hotkey = default_smart_case_hotkey();
-        }
+        sanitize_hotkey(
+            &mut self.search_hotkey,
+            SEARCH_HOTKEY_PRESETS,
+            default_search_hotkey,
+        );
+        sanitize_hotkey(
+            &mut self.compact_hotkey,
+            COMPACT_HOTKEY_PRESETS,
+            default_compact_hotkey,
+        );
+        sanitize_hotkey(
+            &mut self.rescue_hotkey,
+            RESCUE_HOTKEY_PRESETS,
+            default_rescue_hotkey,
+        );
+        sanitize_hotkey(
+            &mut self.convert_hotkey,
+            CONVERT_HOTKEY_PRESETS,
+            default_convert_hotkey,
+        );
+        sanitize_hotkey(
+            &mut self.smart_case_hotkey,
+            SMART_CASE_HOTKEY_PRESETS,
+            default_smart_case_hotkey,
+        );
         sanitize_hotkey(
             &mut self.capture_region_hotkey,
             CAPTURE_REGION_HOTKEY_PRESETS,

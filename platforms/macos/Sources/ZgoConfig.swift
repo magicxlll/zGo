@@ -46,6 +46,7 @@ struct ZgoConfig: Decodable {
     let smart_switch: Bool
     let launch_at_login: Bool
     let toggle_hotkey: String
+    let toggle_hotkey_custom: String
     let theme: String
     let ui_style: String
     let compact_hotkey: String
@@ -88,7 +89,7 @@ struct ZgoConfig: Decodable {
 
     private enum CodingKeys: String, CodingKey {
         case enabled, input_method, modern_tone, free_tone, restore_non_vn, fix_swapped_keys, w2u, brackets
-        case short_finals, short_onsets, teencode, smart_switch, launch_at_login, toggle_hotkey
+        case short_finals, short_onsets, teencode, smart_switch, launch_at_login, toggle_hotkey, toggle_hotkey_custom
         case theme, ui_style, compact_hotkey, rescue_hotkey, convert_hotkey, smart_case_hotkey
         case macros, excluded_apps, browser_apps, shift_left_apps, vn_word_overrides
         case english_autocorrect, app_lang_memory, code_mode, code_terminal_apps, terminal_pace_ms

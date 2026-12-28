@@ -207,6 +207,7 @@ pub struct SharedApp {
     pub accel_backspace_enabled: AtomicBool,
     pub accel_backspace_speed: AtomicU8,
     pub toggle_hotkey_kind: AtomicU8,
+    pub toggle_hotkey_custom_packed: AtomicU32,
     pub smart_switch_enabled: AtomicBool,
     pub dark_mode_active: AtomicBool,
     pub has_active_ghost: AtomicBool,
@@ -273,6 +274,7 @@ impl SharedApp {
         let rescue_hk = encode_hotkey_preset(&config.rescue_hotkey);
         let convert_hk = encode_hotkey_preset(&config.convert_hotkey);
         let smart_case_hk = encode_hotkey_preset(&config.smart_case_hotkey);
+        let toggle_custom_hk = encode_hotkey_preset(&config.toggle_hotkey_custom);
         let cap_reg_hk = encode_hotkey_preset(&config.capture_region_hotkey);
         let cap_full_hk = encode_hotkey_preset(&config.capture_fullscreen_hotkey);
         let cap_rec_hk = encode_hotkey_preset(&config.capture_record_hotkey);
@@ -316,6 +318,7 @@ impl SharedApp {
             accel_backspace_enabled: AtomicBool::new(config.accel_backspace_enabled),
             accel_backspace_speed: AtomicU8::new(config.accel_backspace_speed),
             toggle_hotkey_kind: AtomicU8::new(toggle_hotkey_to_u8(config.toggle_hotkey)),
+            toggle_hotkey_custom_packed: AtomicU32::new(toggle_custom_hk),
             smart_switch_enabled: AtomicBool::new(config.smart_switch),
             dark_mode_active: AtomicBool::new(dark_active),
             has_active_ghost: AtomicBool::new(false),
@@ -434,6 +437,10 @@ impl SharedApp {
             .store(config.accel_backspace_speed, Ordering::Release);
         self.toggle_hotkey_kind
             .store(toggle_hotkey_to_u8(config.toggle_hotkey), Ordering::Release);
+        self.toggle_hotkey_custom_packed.store(
+            encode_hotkey_preset(&config.toggle_hotkey_custom),
+            Ordering::Release,
+        );
         self.smart_switch_enabled
             .store(config.smart_switch, Ordering::Release);
         self.dark_mode_active
@@ -730,6 +737,7 @@ impl SharedApp {
             w_to_u_horn: config.w2u,
             bracket_keys: config.brackets,
             toggle_hotkey: toggle_hotkey_slug(config.toggle_hotkey).to_string(),
+            toggle_hotkey_custom: config.toggle_hotkey_custom,
             compact_hotkey: config.compact_hotkey,
             rescue_hotkey: config.rescue_hotkey,
             convert_hotkey: config.convert_hotkey,
@@ -877,62 +885,93 @@ pub const fn app_profile_slug(profile: AppProfile) -> &'static str {
     }
 }
 
-/// Encodes a translate hotkey preset slug into a packed `u32` (`(mods << 16) | vk`).
+/// Encodes a translate hotkey slug into a packed `u32` (`(mods << 16) | vk`).
 /// `mods`: bit0 = Ctrl, bit1 = Shift, bit2 = Alt. Returns `0` for `"none"` or unknown.
 pub fn encode_translate_hotkey(slug: &str) -> u32 {
-    match slug.trim().to_ascii_lowercase().as_str() {
-        "ctrl_shift_d" => (0b011u32 << 16) | (b'D' as u32),
-        "ctrl_shift_o" => (0b011u32 << 16) | (b'O' as u32),
-        "ctrl_shift_q" => (0b011u32 << 16) | (b'Q' as u32),
-        "ctrl_shift_t" => (0b011u32 << 16) | (b'T' as u32),
-        "ctrl_alt_d" => (0b101u32 << 16) | (b'D' as u32),
-        "ctrl_alt_o" => (0b101u32 << 16) | (b'O' as u32),
-        "ctrl_alt_q" => (0b101u32 << 16) | (b'Q' as u32),
-        "ctrl_alt_t" => (0b101u32 << 16) | (b'T' as u32),
-        "alt_d" => (0b100u32 << 16) | (b'D' as u32),
-        "alt_o" => (0b100u32 << 16) | (b'O' as u32),
-        "alt_q" => (0b100u32 << 16) | (b'Q' as u32),
-        _ => 0,
-    }
+    encode_hotkey_preset(slug)
 }
 
-/// Encodes a search hotkey preset slug into a packed `u32` (`(mods << 16) | vk`).
+/// Encodes a search hotkey slug into a packed `u32` (`(mods << 16) | vk`).
 pub fn encode_search_hotkey(slug: &str) -> u32 {
     encode_hotkey_preset(slug)
 }
 
-/// Encodes any supported global hotkey preset slug into a packed `u32` (`(mods << 16) | vk`).
-/// `mods`: bit0 = Ctrl, bit1 = Shift, bit2 = Alt. Returns `0` for `"none"` or unknown.
+fn key_token_to_vk(token: &str) -> Option<u32> {
+    if token.len() == 1 {
+        let b = token.as_bytes()[0];
+        if b.is_ascii_lowercase() {
+            return Some(b.to_ascii_uppercase() as u32);
+        }
+        if b.is_ascii_digit() {
+            return Some(b as u32);
+        }
+    }
+    if let Some(rest) = token.strip_prefix('f')
+        && let Ok(n) = rest.parse::<u32>()
+        && (1..=12).contains(&n)
+    {
+        return Some(0x70 + (n - 1)); // VK_F1..VK_F12
+    }
+    match token {
+        "space" => Some(0x20),
+        "esc" | "escape" => Some(0x1B),
+        "tab" => Some(0x09),
+        "enter" | "return" => Some(0x0D),
+        "backspace" => Some(0x08),
+        "delete" => Some(0x2E),
+        "insert" => Some(0x2D),
+        "home" => Some(0x24),
+        "end" => Some(0x23),
+        "pageup" => Some(0x21),
+        "pagedown" => Some(0x22),
+        "left" => Some(0x25),
+        "up" => Some(0x26),
+        "right" => Some(0x27),
+        "down" => Some(0x28),
+        "backtick" | "grave" => Some(0xC0), // VK_OEM_3
+        "minus" => Some(0xBD),              // VK_OEM_MINUS
+        "equal" => Some(0xBB),              // VK_OEM_PLUS
+        "lbracket" => Some(0xDB),           // VK_OEM_4
+        "rbracket" => Some(0xDD),           // VK_OEM_6
+        "backslash" => Some(0xDC),          // VK_OEM_5
+        "semicolon" => Some(0xBA),          // VK_OEM_1
+        "quote" => Some(0xDE),              // VK_OEM_7
+        "comma" => Some(0xBC),              // VK_OEM_COMMA
+        "period" => Some(0xBE),             // VK_OEM_PERIOD
+        "slash" => Some(0xBF),              // VK_OEM_2
+        _ => None,
+    }
+}
+
+/// Encodes any valid global hotkey slug (preset or user-recorded) into a packed `u32`
+/// (`(mods << 16) | vk`). `mods`: bit0 = Ctrl, bit1 = Shift, bit2 = Alt.
+/// Returns `0` for `"none"`, modifier-only chords, or invalid strings.
 pub fn encode_hotkey_preset(slug: &str) -> u32 {
-    match slug.trim().to_ascii_lowercase().as_str() {
-        "alt_shift_space" => (0b110u32 << 16) | 0x20, // VK_SPACE
-        "ctrl_alt_space" => (0b101u32 << 16) | 0x20,
-        "alt_space" => (0b100u32 << 16) | 0x20,
-        "ctrl_shift_f" => (0b011u32 << 16) | (b'F' as u32),
-        "ctrl_shift_z" => (0b011u32 << 16) | (b'Z' as u32),
-        "alt_shift_z" => (0b110u32 << 16) | (b'Z' as u32),
-        "ctrl_alt_m" => (0b101u32 << 16) | (b'M' as u32),
-        "ctrl_shift_r" => (0b011u32 << 16) | (b'R' as u32),
-        "ctrl_alt_z" => (0b101u32 << 16) | (b'Z' as u32),
-        "shift_esc" => (0b010u32 << 16) | 0x1B, // VK_ESCAPE
-        "ctrl_shift_f6" => (0b011u32 << 16) | 0x75, // VK_F6
-        "ctrl_alt_c" => (0b101u32 << 16) | (b'C' as u32),
-        "shift_a" => (0b010u32 << 16) | (b'A' as u32),
-        "ctrl_shift_a" => (0b011u32 << 16) | (b'A' as u32),
-        "alt_shift_a" => (0b110u32 << 16) | (b'A' as u32),
-        "alt_shift_c" => (0b110u32 << 16) | (b'C' as u32),
-        "ctrl_shift_s" => (0b011u32 << 16) | (b'S' as u32),
-        "alt_shift_f" => (0b110u32 << 16) | (b'F' as u32),
-        "ctrl_alt_f" => (0b101u32 << 16) | (b'F' as u32),
-        "alt_shift_r" => (0b110u32 << 16) | (b'R' as u32),
-        "ctrl_alt_r" => (0b101u32 << 16) | (b'R' as u32),
-        "ctrl_shift_v" => (0b011u32 << 16) | (b'V' as u32),
-        "alt_shift_v" => (0b110u32 << 16) | (b'V' as u32),
-        "ctrl_backtick" => (0b001u32 << 16) | 0xC0, // VK_OEM_3
-        "alt_v" => (0b100u32 << 16) | (b'V' as u32),
-        "ctrl_shift_b" => (0b011u32 << 16) | (b'B' as u32),
-        "alt_shift_b" => (0b110u32 << 16) | (b'B' as u32),
-        other => encode_translate_hotkey(other),
+    let lower = slug.trim().to_ascii_lowercase();
+    if lower.is_empty() || lower == "none" || lower == "ctrl_shift" || lower == "alt_shift" {
+        return 0;
+    }
+    let mut mods: u32 = 0;
+    let mut vk: Option<u32> = None;
+    for part in lower.split('_') {
+        match part {
+            "ctrl" | "control" => mods |= 0b001,
+            "shift" => mods |= 0b010,
+            "alt" | "option" | "opt" => mods |= 0b100,
+            other => {
+                if vk.is_some() {
+                    return 0;
+                }
+                vk = key_token_to_vk(other);
+                if vk.is_none() {
+                    return 0;
+                }
+            }
+        }
+    }
+    match (mods, vk) {
+        (m, Some(v)) if m != 0 => (m << 16) | v,
+        _ => 0,
     }
 }
 

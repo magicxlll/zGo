@@ -14,7 +14,8 @@ use zgo_clipboard::{ClipboardQuery, ClipboardStore, ClipboardTransform};
 use zgo_core::{
     AppConfig, AppProfile, CaseMode, GhostSuggestion, GrammarEngineMode, HabitStore, SessionAction,
     SessionKey, SmartCaseMode, TypingSession, charset_names, check_english_text_with_mode,
-    convert_clipboard_text, cycle_smart_case, parse_github_release, verify_file_sha256sums,
+    convert_clipboard_text, cycle_smart_case, find_smart_case_range, parse_github_release,
+    verify_file_sha256sums,
 };
 use zgo_search::{SearchConfig, SearchEngine, SearchRequest};
 use zgo_translate::{
@@ -855,6 +856,70 @@ pub unsafe extern "C" fn zgo_cycle_smart_case(
         .unwrap_or(ptr::null_mut())
     }))
     .unwrap_or(ptr::null_mut())
+}
+
+/// Finds the word or sentence range immediately before the caret for typing-time smart case.
+///
+/// Returns JSON `{"text":"...","trailing_ws":"...","backspaces":N,"kind":"word"|"sentence"}`,
+/// or `NULL` when there is no valid target (e.g. right after `. ` or empty line).
+///
+/// Free the returned string with [`zgo_string_free`].
+///
+/// # Safety
+/// `before_cursor` must be NULL or a valid NUL-terminated UTF-8 C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zgo_find_smart_case_target(before_cursor: *const c_char) -> *mut c_char {
+    catch_unwind(AssertUnwindSafe(|| {
+        if before_cursor.is_null() {
+            return ptr::null_mut();
+        }
+        // SAFETY: Checked non-null above; caller guarantees valid NUL-terminated C string.
+        let Ok(Some(line)) = (unsafe { cstr_to_opt_str(before_cursor) }) else {
+            return ptr::null_mut();
+        };
+        let Some((start, end, kind)) = find_smart_case_range(line) else {
+            return ptr::null_mut();
+        };
+        let target = &line[start..end];
+        let trailing_ws = &line[end..];
+        let backspaces = target.chars().count() + trailing_ws.chars().count();
+        serde_json::to_string(&serde_json::json!({
+            "text": target,
+            "trailing_ws": trailing_ws,
+            "backspaces": backspaces,
+            "kind": kind.as_str(),
+        }))
+        .map(into_c_string)
+        .unwrap_or(ptr::null_mut())
+    }))
+    .unwrap_or(ptr::null_mut())
+}
+
+/// Updates a session's shadow line suffix after an external smart-case replacement and resets
+/// active composition state. Safe on NULL pointers.
+///
+/// # Safety
+/// `session` must be NULL or a valid `ZgoSession*`; `text` must be NULL or a valid NUL-terminated
+/// UTF-8 C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zgo_session_replace_line_suffix(
+    session: *mut ZgoSession,
+    backspaces: usize,
+    text: *const c_char,
+) {
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        if session.is_null() {
+            return;
+        }
+        // SAFETY: Checked non-null above; caller guarantees valid session handle.
+        let sess = unsafe { &mut (*session).inner };
+        // SAFETY: Caller guarantees `text` is NULL or a valid NUL-terminated C string.
+        let replacement = unsafe { cstr_to_opt_str(text) }
+            .ok()
+            .flatten()
+            .unwrap_or("");
+        sess.replace_line_suffix(backspaces, replacement);
+    }));
 }
 
 /// Frees a C string previously returned by this library. Safe to call with `NULL`.

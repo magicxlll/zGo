@@ -6,6 +6,23 @@ use crate::error::CoreError;
 use crate::lexicon::{fold_vi, is_known_english_word};
 use crate::syllable::is_valid_vn_syllable;
 
+/// Target unit when triggering smart-case transformation from the typing cursor (without selection).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SmartCaseTarget {
+    Word,
+    Sentence,
+}
+
+impl SmartCaseTarget {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Word => "word",
+            Self::Sentence => "sentence",
+        }
+    }
+}
+
 /// Target letter-case transformation mode for smart selection case cycling.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -405,4 +422,93 @@ pub fn next_smart_case_mode(text: &str, prev: Option<SmartCaseMode>) -> SmartCas
 pub fn cycle_smart_case(text: &str, prev: Option<SmartCaseMode>) -> (String, SmartCaseMode) {
     let mode = next_smart_case_mode(text, prev);
     (convert_smart_case(text, mode), mode)
+}
+
+fn is_horizontal_ws(ch: char) -> bool {
+    matches!(ch, ' ' | '\t')
+}
+
+fn is_sentence_terminator(ch: char) -> bool {
+    matches!(ch, '.' | '!' | '?' | '\n' | '\r')
+}
+
+/// Finds the word or sentence range immediately before the caret for typing-time smart case.
+///
+/// - When `before_cursor` ends with horizontal whitespace (`' '` / `'\t'`), targets **only the
+///   current sentence** before that whitespace (stopping at `.`, `!`, `?` followed by whitespace,
+///   or at a line break — decimals like `3.5` and versions like `v0.0.19` stay inside the sentence).
+///   Returns `None` right after a sentence terminator (`"Hôm nay. "`) or empty line so normal
+///   capital `'A'` typing at the start of a new sentence is never interrupted.
+/// - Otherwise (caret immediately at the end of a word), targets that word.
+///
+/// Returns `(start_byte, end_byte, kind)` inside `before_cursor`, excluding trailing whitespace.
+pub fn find_smart_case_range(before_cursor: &str) -> Option<(usize, usize, SmartCaseTarget)> {
+    if before_cursor.is_empty() {
+        return None;
+    }
+
+    let trimmed = before_cursor.trim_end_matches(is_horizontal_ws);
+    if trimmed.is_empty() {
+        return None;
+    }
+
+    let had_trailing_ws = trimmed.len() < before_cursor.len();
+    if had_trailing_ws {
+        let last_ch = trimmed.chars().next_back()?;
+        if is_sentence_terminator(last_ch) {
+            return None;
+        }
+
+        // Scan backwards to find the boundary of the current sentence only.
+        let mut sentence_start = 0usize;
+        let mut prev_ws = false;
+        for (idx, ch) in trimmed.char_indices().rev() {
+            if matches!(ch, '\n' | '\r') {
+                sentence_start = idx + ch.len_utf8();
+                break;
+            }
+            if matches!(ch, '.' | '!' | '?') && prev_ws {
+                sentence_start = idx + ch.len_utf8();
+                break;
+            }
+            prev_ws = is_horizontal_ws(ch);
+        }
+
+        while sentence_start < trimmed.len() {
+            let Some(ch) = trimmed[sentence_start..].chars().next() else {
+                break;
+            };
+            if is_horizontal_ws(ch) {
+                sentence_start += ch.len_utf8();
+            } else {
+                break;
+            }
+        }
+
+        let candidate = &trimmed[sentence_start..];
+        if candidate.chars().any(char::is_alphabetic) {
+            Some((sentence_start, trimmed.len(), SmartCaseTarget::Sentence))
+        } else {
+            None
+        }
+    } else {
+        let last_ch = trimmed.chars().next_back()?;
+        if !(last_ch.is_alphanumeric() || last_ch == '_') {
+            return None;
+        }
+        let mut word_start = trimmed.len();
+        for (idx, ch) in trimmed.char_indices().rev() {
+            if ch.is_alphanumeric() || ch == '_' {
+                word_start = idx;
+            } else {
+                break;
+            }
+        }
+        let candidate = &trimmed[word_start..];
+        if candidate.chars().any(char::is_alphabetic) {
+            Some((word_start, trimmed.len(), SmartCaseTarget::Word))
+        } else {
+            None
+        }
+    }
 }

@@ -1754,6 +1754,80 @@ fn smart_case_preserves_acronyms_codes_and_cycles() {
 }
 
 #[test]
+fn smart_case_typing_target_word_and_sentence() {
+    use zgo_core::{SmartCaseMode, SmartCaseTarget, cycle_smart_case, find_smart_case_range};
+
+    // Word at end of cursor (no trailing space).
+    let line_word = "Câu một. hôm nay trời đẹp";
+    let (ws, we, wk) = find_smart_case_range(line_word).expect("word target");
+    assert_eq!(wk, SmartCaseTarget::Word);
+    assert_eq!(&line_word[ws..we], "đẹp");
+
+    // Sentence after space (ONLY the current sentence, keeping decimals intact).
+    let line_sent = "Câu một. giá là 3.5 triệu đồng ";
+    let (ss, se, sk) = find_smart_case_range(line_sent).expect("sentence target");
+    assert_eq!(sk, SmartCaseTarget::Sentence);
+    assert_eq!(&line_sent[ss..se], "giá là 3.5 triệu đồng");
+
+    // Starting a new sentence after ". " or empty line -> None (lets literal 'A' type).
+    assert_eq!(find_smart_case_range("Câu một. "), None);
+    assert_eq!(find_smart_case_range(""), None);
+    assert_eq!(find_smart_case_range("   "), None);
+
+    // Continuous cycle: Upper -> Lower -> Title -> Upper.
+    let (c1, m1) = cycle_smart_case("trời đẹp", None);
+    assert_eq!((c1.as_str(), m1), ("TRỜI ĐẸP", SmartCaseMode::Upper));
+    let (c2, m2) = cycle_smart_case(&c1, Some(m1));
+    assert_eq!((c2.as_str(), m2), ("trời đẹp", SmartCaseMode::Lower));
+    let (c3, m3) = cycle_smart_case(&c2, Some(m2));
+    assert_eq!((c3.as_str(), m3), ("Trời Đẹp", SmartCaseMode::Title));
+    let (c4, m4) = cycle_smart_case(&c3, Some(m3));
+    assert_eq!((c4.as_str(), m4), ("TRỜI ĐẸP", SmartCaseMode::Upper));
+}
+
+#[test]
+fn custom_hotkey_normalization_and_conflict_detection() {
+    use zgo_core::{find_hotkey_conflicts, normalize_hotkey_slug};
+
+    assert_eq!(
+        normalize_hotkey_slug("alt_ctrl_shift_k").as_deref(),
+        Some("ctrl_alt_shift_k")
+    );
+    assert_eq!(
+        normalize_hotkey_slug("ctrl_shift_f8").as_deref(),
+        Some("ctrl_shift_f8")
+    );
+    assert_eq!(
+        normalize_hotkey_slug("alt_shift_space").as_deref(),
+        Some("alt_shift_space")
+    );
+    assert_eq!(normalize_hotkey_slug("none").as_deref(), Some("none"));
+    assert_eq!(normalize_hotkey_slug("a"), None);
+    assert_eq!(normalize_hotkey_slug("ctrl_ctrl_a"), None);
+
+    let conflicts = find_hotkey_conflicts(&[
+        ("search", "alt_shift_space"),
+        ("capture", "ctrl_shift_s"),
+        ("dup", "shift_alt_space"),
+        ("off1", "none"),
+        ("off2", "none"),
+    ]);
+    assert_eq!(conflicts.len(), 1);
+    assert_eq!(conflicts[0].0, "search");
+    assert_eq!(conflicts[0].1, "dup");
+    assert_eq!(conflicts[0].2, "alt_shift_space");
+
+    let mut cfg = AppConfig {
+        search_hotkey: "ctrl_shift_f9".to_string(),
+        toggle_hotkey_custom: "alt_shift_k".to_string(),
+        ..Default::default()
+    };
+    cfg.sanitize();
+    assert_eq!(cfg.search_hotkey, "ctrl_shift_f9");
+    assert_eq!(cfg.toggle_hotkey_custom, "alt_shift_k");
+}
+
+#[test]
 fn remote_desktop_wildcard_exclusion_and_schema_v2_migration() {
     let mut old: AppConfig = serde_json::from_value(json!({
         "schema_version": 1,

@@ -905,6 +905,23 @@ impl TypingSession {
         }
     }
 
+    /// Updates the shadow line buffer after an external suffix replacement (e.g. smart case cycle)
+    /// and resets the active composition state so subsequent typing stays clean.
+    pub fn replace_line_suffix(&mut self, backspaces: usize, text: &str) {
+        self.typing.reset();
+        self.displayed.clear();
+        self.raw_keys.clear();
+        self.code_token_bypass = false;
+        self.toggled_raw = false;
+        self.backspace_accel.reset();
+        self.bracket_stack.clear();
+        self.just_inserted_pair = None;
+        self.last_jumped_closer = None;
+        pop_chars(&mut self.current_line, backspaces);
+        self.current_line.push_str(text);
+        trim_line_front(&mut self.current_line);
+    }
+
     /// Computes a smart-enter continuation/outdent action for the current shadow line.
     pub fn smart_enter(&self) -> SmartEnterResult {
         if !self.config.smart_enter_enabled {

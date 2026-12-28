@@ -104,3 +104,10 @@
 
 26. **Win32 `WM_LBUTTONUP` / `WM_LBUTTONDBLCLK` trên icon khay khi đổi nhanh EN/VI (`v0.0.19`) [GLOBAL:uiux]:**
     - Nhấn đúp phát chuỗi `WM_LBUTTONUP` → `WM_LBUTTONDBLCLK` → `WM_LBUTTONUP`. Nếu click đơn đổi EN/VI ngay, phải lưu mốc thời gian để `WM_LBUTTONDBLCLK` hoàn tác lần đổi đầu và bật cờ `SUPPRESS_NEXT_LBUTTONUP` bỏ qua `WM_LBUTTONUP` đuôi.
+
+27. **Smart Case `Shift+A` lặp nhanh & mục tiêu từ/câu khi đang gõ (`v0.0.20`) [GLOBAL:uiux]:**
+    - Khi người dùng giữ `Shift` và nhấn `A` liên tục trên vùng chọn, nếu không tái bôi đen (`Shift+Left` / `AXSelectedTextRange`) hoặc không giữ cờ `CYCLE_ARMED` ở luồng hook, lần nhấn thứ 2 bị chờ 220 ms `Ctrl+C`/`Cmd+C` thất bại rồi mới dùng fallback. Đồng thời, trên macOS cần truyền cờ `isRepeat` từ tap thread sang luồng nền để tránh dùng nhầm cache cũ khi người dùng đổi vùng chọn trong 12 giây.
+    - Với chế độ đang gõ (không bôi đen), tách hàm thuần `find_smart_case_range(before_cursor)` trong lõi: cuối từ → đổi từ đó; ngay sau khoảng trắng → đổi **chỉ câu hiện tại** (bỏ qua `.` trong số thập phân/phiên bản); ngay sau `. `/`! `/`? ` hoặc đầu dòng → nhường phím `A` nguyên bản để viết hoa đầu câu mới.
+
+28. **Bàn phím tùy chỉnh ghi tự do & kiểm tra trùng phím toàn cục (`v0.0.20`) [GLOBAL:uiux]:**
+    - Khóa danh sách preset cứng (`*_HOTKEY_PRESETS`) trong `sanitize_hotkey` khiến người dùng không thể tự ghi tổ hợp phím riêng. Cần chuyển sang chuẩn hóa động `normalize_hotkey_slug` theo thứ tự `ctrl → alt → shift → <key>` (giữ nguyên toàn bộ slug cũ như `alt_shift_space`, `ctrl_shift_d`), parser động trên cả Win32 và macOS, cộng thêm kiểm tra xung đột trên toàn bộ 14 phím tắt toàn cục trước khi lưu.
