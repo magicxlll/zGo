@@ -119,3 +119,7 @@
 
 30. **Fallback kiểm tra OTA khi GitHub REST API chạm rate limit HTTP 403/429 (`v0.0.21`) [GLOBAL:uiux]:**
     - Giới hạn 60 lượt/giờ không đăng nhập trên `api.github.com` dễ làm kiểm tra OTA báo lỗi HTTP 403 trên mạng dùng chung. Khi gặp `403`/`429`, chuyển sang `HEAD https://github.com/<repo>/releases/latest` (0 quota REST API) để đọc tag từ URL chuyển hướng `/releases/tag/<tag>`, kiểm tra `SHA256SUMS.txt` có đúng asset của nền tảng, rồi vẫn đi qua cùng bộ kiểm tra SemVer + allowlist HTTPS + SHA-256 (+ chữ ký cố định trên macOS).
+
+31. **Win32 `WM_SETCURSOR` / `hCursor` cho cửa sổ nổi & không khóa tính năng đang gõ theo slug mặc định (`v0.0.22`) [GLOBAL:uiux]:**
+    - Cửa sổ Win32 popup (`WNDCLASSW`) bỏ trống `hCursor` và không xử lý `WM_SETCURSOR` khiến Windows giữ nguyên con trỏ bận/xoay vòng khi rê chuột vào bong bóng dịch nhanh; phải gán `hCursor: IDC_ARROW` và trả `LRESULT(1)` trong `WM_SETCURSOR` (`IDC_HAND` trên nút, `IDC_ARROW` vùng còn lại).
+    - Tuyệt đối không gắn cứng nhánh tính năng (như Smart Case từ/câu đang gõ) vào đúng slug phím tắt mặc định (`is_shift_a`); khi đổi mặc định sang `ctrl_shift_a`, nhánh cũ sẽ bị tắt âm thầm. Đồng thời phải tạm nhả `Ctrl`/`Shift`/`Alt` trước `VK_BACK` để không biến thành `Ctrl+Backspace` xóa nguyên từ, và dùng `minimal_char_diff` để thay mượt giữ con trỏ cuối câu.

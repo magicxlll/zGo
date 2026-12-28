@@ -474,3 +474,22 @@ Người dùng gõ thật 407 phím với `tools/key-trace` và báo ba lỗi:
   - `./scripts/build-macos.sh` + `codesign --verify --deep --strict dist/macos/zGo.app`: **PASS** (ký chứng chỉ cố định zGo)
   - `./scripts/build-windows.sh`: **PASS** (`zgo-x64.exe` **20 MB**, `zgo-arm64.exe` **17 MB**)
   - `python3 scripts/release_scan.py dist/macos/zGo.app dist/windows`: **PASS** (`exit=0`, `files=17`, `block=0`, `errors=0`, `warn=15`, `partial=2`)
+
+---
+
+## 29. Khôi phục & làm mượt Smart Case đang gõ, sửa con trỏ bong bóng dịch & tự cách sau Ghost `Tab` (`v0.0.22`, `2026-12-28`)
+
+1. **Khôi phục & tăng độ mượt Smart Case từ/câu đang gõ (`hook.rs`, `smart_case.rs`, `KeyboardTap.swift`, `RustBridge.swift`):**
+   - Gỡ rào chắn `is_shift_a` vốn vô tình khóa mất nhánh `find_smart_case_range` khi mặc định đổi sang `ctrl_shift_a` ở `v0.0.21`. Thứ tự mới trên mọi phím tắt: `cycle_armed` → có vùng chọn → mục tiêu từ/câu đang gõ (0 ms chờ copy) → fallback chọn văn bản.
+   - Bổ sung `send_replace_typing_smooth` (Windows) & `replaceTypingSmooth` (macOS) dùng `minimal_char_diff` để chỉ sửa phần đuôi khác biệt (nâng trần fast-path lên `120` ký tự, 0 clipboard), tạm nhả `Ctrl`/`Shift`/`Alt` trước `VK_BACK` để không biến thành `Ctrl+Backspace`, rồi khôi phục phím còn giữ vật lý — con trỏ luôn nằm cuối từ/câu.
+2. **Sửa con trỏ xoay vòng trên bong bóng dịch nhanh (`crates/zgo-windows/src/translate_overlay.rs`):**
+   - Gán `hCursor: IDC_ARROW` cho `WNDCLASSW` và xử lý `WM_SETCURSOR` (`IDC_HAND` khi rê lên nút `Chép`/`Đọc`/`Ghim`/`×`, `IDC_ARROW` vùng còn lại, trả `LRESULT(1)`).
+3. **Tự động thêm dấu cách khi nhấn `Tab` nhận từ gợi ý (`hook.rs`, `KeyboardTap.swift`, `index.html`):**
+   - Khi nhấn `Tab` nhận trọn gợi ý (không áp dụng cho `Ctrl+Right`/`Option+Right` nhận từng từ), tự nối `' '` nếu `replacement` chưa kết thúc bằng khoảng trắng hoặc dấu mở (`/ \ ( [ { " '`), đồng thời giữ đúng `current_line` cho gợi ý kế tiếp.
+- **Kiểm chứng (`v0.0.22`):**
+  - `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo xwin clippy` x64/arm64 `-- -D warnings`: **PASS (0 cảnh báo)**
+  - `cargo test --workspace`: **PASS** (`zgo-clipboard` 4, `zgo-core` 11+49, `zgo-ffi` 15, `zgo-search` 5, `zgo-translate` 1+19, `zgo-ui` 7)
+  - `node` check scripts `index.html`: **PASS**
+  - `./scripts/build-macos.sh` + `codesign --verify --deep --strict dist/macos/zGo.app`: **PASS** (ký chứng chỉ cố định zGo)
+  - `./scripts/build-windows.sh`: **PASS** (`zgo-x64.exe` **20 MB**, `zgo-arm64.exe` **17 MB**)
+  - `python3 scripts/release_scan.py dist/macos/zGo.app dist/windows`: **PASS** (`exit=0`, `files=17`, `block=0`, `errors=0`, `warn=15`, `partial=2`)

@@ -16,7 +16,7 @@ use windows::Win32::UI::{
     },
     WindowsAndMessaging::GetForegroundWindow,
 };
-use zgo_core::{AppProfile, SmartCaseMode, cycle_smart_case};
+use zgo_core::{AppProfile, SmartCaseMode, cycle_smart_case, minimal_char_diff};
 
 use crate::{
     clipboard, hook,
@@ -171,12 +171,85 @@ fn send_backspaces(count: usize) {
     if count == 0 {
         return;
     }
+    let mut release = Vec::with_capacity(8);
+    release_modifiers_inputs(&mut release);
+    if !release.is_empty() {
+        send_key_chord(&release);
+        thread::sleep(Duration::from_millis(10));
+    }
     let mut inputs = Vec::with_capacity(count * 2);
     for _ in 0..count {
         inputs.push(kb_input(VK_BACK, KEYBD_EVENT_FLAGS(0)));
         inputs.push(kb_input(VK_BACK, KEYEVENTF_KEYUP));
     }
     send_key_chord(&inputs);
+}
+
+/// Replaces only the differing suffix of a typing-time target while temporarily releasing held
+/// modifiers (`Ctrl`/`Shift`/`Alt`) so `VK_BACK` never turns into `Ctrl+Backspace` (which wipes
+/// whole words). Keeps the cursor pinned cleanly at the end of the line/word/trailing space.
+fn send_replace_typing_smooth(old_text: &str, new_text: &str) {
+    let (backspaces, insert_text) = minimal_char_diff(old_text, new_text);
+    if backspaces == 0 && insert_text.is_empty() {
+        return;
+    }
+    let mut release = Vec::with_capacity(8);
+    release_modifiers_inputs(&mut release);
+    if !release.is_empty() {
+        send_key_chord(&release);
+        thread::sleep(Duration::from_millis(8));
+    }
+
+    let mut inputs = Vec::with_capacity(backspaces * 2 + insert_text.len() * 2);
+    for _ in 0..backspaces {
+        inputs.push(kb_input(VK_BACK, KEYBD_EVENT_FLAGS(0)));
+        inputs.push(kb_input(VK_BACK, KEYEVENTF_KEYUP));
+    }
+    let mut buf = [0u16; 2];
+    for ch in insert_text.chars() {
+        for &u in ch.encode_utf16(&mut buf).iter() {
+            inputs.push(INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 {
+                    ki: KEYBDINPUT {
+                        wScan: u,
+                        dwFlags: KEYEVENTF_UNICODE,
+                        dwExtraInfo: ZGO_INJECTED_TAG,
+                        ..Default::default()
+                    },
+                },
+            });
+            inputs.push(INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 {
+                    ki: KEYBDINPUT {
+                        wScan: u,
+                        dwFlags: KEYEVENTF_UNICODE | KEYEVENTF_KEYUP,
+                        dwExtraInfo: ZGO_INJECTED_TAG,
+                        ..Default::default()
+                    },
+                },
+            });
+        }
+    }
+    send_key_chord(&inputs);
+
+    // Restore Ctrl/Shift only if the user is still physically holding them so repeated cycling is instant.
+    let mut restore = Vec::with_capacity(4);
+    for (vk, extended) in hook::held_ctrl_keys() {
+        let base = if extended {
+            KEYEVENTF_EXTENDEDKEY
+        } else {
+            KEYBD_EVENT_FLAGS(0)
+        };
+        restore.push(kb_input(vk, base));
+    }
+    for (vk, _) in hook::held_shift_keys() {
+        restore.push(kb_input(vk, KEYBD_EVENT_FLAGS(0)));
+    }
+    if !restore.is_empty() {
+        send_key_chord(&restore);
+    }
 }
 
 fn send_reselect_left(char_count: usize) {
@@ -229,41 +302,6 @@ fn send_reselect_left(char_count: usize) {
     if !restore.is_empty() {
         send_key_chord(&restore);
     }
-}
-
-fn send_unicode_text(text: &str) {
-    if text.is_empty() {
-        return;
-    }
-    let mut buf = [0u16; 2];
-    let mut inputs = Vec::with_capacity(text.len() * 2);
-    for ch in text.chars() {
-        for &u in ch.encode_utf16(&mut buf).iter() {
-            inputs.push(INPUT {
-                r#type: INPUT_KEYBOARD,
-                Anonymous: INPUT_0 {
-                    ki: KEYBDINPUT {
-                        wScan: u,
-                        dwFlags: KEYEVENTF_UNICODE,
-                        dwExtraInfo: ZGO_INJECTED_TAG,
-                        ..Default::default()
-                    },
-                },
-            });
-            inputs.push(INPUT {
-                r#type: INPUT_KEYBOARD,
-                Anonymous: INPUT_0 {
-                    ki: KEYBDINPUT {
-                        wScan: u,
-                        dwFlags: KEYEVENTF_UNICODE | KEYEVENTF_KEYUP,
-                        dwExtraInfo: ZGO_INJECTED_TAG,
-                        ..Default::default()
-                    },
-                },
-            });
-        }
-    }
-    send_key_chord(&inputs);
 }
 
 fn inject_char_unicode(ch: char) {
@@ -389,12 +427,11 @@ pub fn spawn_cycle_smart_case(shared: Arc<SharedApp>) {
                         restore_clipboard_later(&shared, &orig_clip, paste_seq);
                     }
                 } else if !had_selection
-                    && full_next.chars().count() <= 80
+                    && full_next.chars().count() <= 120
                     && !full_next.contains('\n')
                 {
-                    send_backspaces(old_full_len);
-                    thread::sleep(Duration::from_millis(12));
-                    send_unicode_text(&full_next);
+                    let old_full = format!("{cur}{trailing_ws}");
+                    send_replace_typing_smooth(&old_full, &full_next);
                     if let Ok(mut session) = shared.session.lock() {
                         session.replace_line_suffix(old_full_len, &full_next);
                     }
@@ -441,21 +478,21 @@ pub fn spawn_cycle_smart_case(shared: Arc<SharedApp>) {
                     pending.text.chars().count() + pending.trailing_ws.chars().count();
                 let mut orig_clip: Option<String> = None;
 
-                if full_next.chars().count() <= 80 && !full_next.contains('\n') {
-                    send_backspaces(old_full_len);
-                    thread::sleep(Duration::from_millis(12));
-                    send_unicode_text(&full_next);
+                if full_next.chars().count() <= 120 && !full_next.contains('\n') {
+                    let old_full = format!("{}{}", pending.text, pending.trailing_ws);
+                    send_replace_typing_smooth(&old_full, &full_next);
                 } else {
                     shared
                         .clipboard_ignore_until_ms
-                        .store(now_ms() + 1_500, Ordering::Release);
+                        .store(now_ms() + 1_800, Ordering::Release);
                     orig_clip = clipboard::read_unicode().ok();
                     if clipboard::write_unicode(&full_next).is_ok() {
+                        RESTORE_GEN.fetch_add(1, Ordering::AcqRel);
                         let paste_seq = clipboard::sequence_number();
                         send_backspaces(old_full_len);
                         thread::sleep(Duration::from_millis(14));
                         send_paste();
-                        thread::sleep(Duration::from_millis(65));
+                        thread::sleep(Duration::from_millis(95));
                         restore_clipboard_later(&shared, &orig_clip, paste_seq);
                     }
                 }

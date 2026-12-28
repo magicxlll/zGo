@@ -1065,6 +1065,27 @@ final class RustBridge {
         }
     }
 
+    private func minimalCharDiff(old: String, new: String) -> (backspaces: Int, insertText: String) {
+        let oldChars = Array(old)
+        let newChars = Array(new)
+        var common = 0
+        let limit = min(oldChars.count, newChars.count)
+        while common < limit && oldChars[common] == newChars[common] {
+            common += 1
+        }
+        return (oldChars.count - common, String(newChars[common...]))
+    }
+
+    private func replaceTypingSmooth(old: String, new: String) {
+        let (bs, insertText) = minimalCharDiff(old: old, new: new)
+        guard bs > 0 || !insertText.isEmpty else { return }
+        for _ in 0..<bs { postSyntheticKey(0x33, flags: []) }
+        if !insertText.isEmpty {
+            usleep(10_000)
+            postTextByChar(insertText)
+        }
+    }
+
     private func bumpClipboardRestoreGen() -> Int {
         smartCaseLock.lock()
         defer { smartCaseLock.unlock() }
@@ -1167,20 +1188,21 @@ final class RustBridge {
                     }
                     self.restoreClipboardIfUnchanged(orig: cached.origClip, expectedCount: pasteCount)
                 } else {
-                    for _ in 0..<oldFullLen { self.postSyntheticKey(0x33, flags: []) }
-                    usleep(14_000)
-                    if fullNext.count <= 80 && !fullNext.contains("\n") {
-                        self.postTextByChar(fullNext)
+                    if fullNext.count <= 120 && !fullNext.contains("\n") {
+                        self.replaceTypingSmooth(old: cached.current + cached.trailingWs, new: fullNext)
                     } else {
+                        for _ in 0..<oldFullLen { self.postSyntheticKey(0x33, flags: []) }
+                        usleep(14_000)
                         let pasteboard = NSPasteboard.general
                         DispatchQueue.main.sync {
-                            self.translateService.ignoreClipboardUntil = Date().addingTimeInterval(1.5)
+                            self.translateService.ignoreClipboardUntil = Date().addingTimeInterval(1.8)
                         }
+                        _ = self.bumpClipboardRestoreGen()
                         pasteboard.clearContents()
                         pasteboard.setString(fullNext, forType: .string)
                         let pasteCount = pasteboard.changeCount
                         self.postSyntheticKey(0x09, flags: .maskCommand)
-                        usleep(65_000)
+                        usleep(105_000)
                         self.restoreClipboardIfUnchanged(orig: cached.origClip, expectedCount: pasteCount)
                     }
                     self.keyboard.replaceLineSuffix(backspaces: oldFullLen, text: fullNext)
@@ -1198,21 +1220,22 @@ final class RustBridge {
                 }
                 let fullNext = nextText + target.trailingWs
                 var origClip: String?
-                for _ in 0..<target.backspaces { self.postSyntheticKey(0x33, flags: []) }
-                usleep(14_000)
-                if fullNext.count <= 80 && !fullNext.contains("\n") {
-                    self.postTextByChar(fullNext)
+                if fullNext.count <= 120 && !fullNext.contains("\n") {
+                    self.replaceTypingSmooth(old: target.text + target.trailingWs, new: fullNext)
                 } else {
+                    for _ in 0..<target.backspaces { self.postSyntheticKey(0x33, flags: []) }
+                    usleep(14_000)
                     let pasteboard = NSPasteboard.general
                     origClip = pasteboard.string(forType: .string)
                     DispatchQueue.main.sync {
-                        self.translateService.ignoreClipboardUntil = Date().addingTimeInterval(1.5)
+                        self.translateService.ignoreClipboardUntil = Date().addingTimeInterval(1.8)
                     }
+                    _ = self.bumpClipboardRestoreGen()
                     pasteboard.clearContents()
                     pasteboard.setString(fullNext, forType: .string)
                     let pasteCount = pasteboard.changeCount
                     self.postSyntheticKey(0x09, flags: .maskCommand)
-                    usleep(65_000)
+                    usleep(105_000)
                     self.restoreClipboardIfUnchanged(orig: origClip, expectedCount: pasteCount)
                 }
                 self.keyboard.replaceLineSuffix(backspaces: target.backspaces, text: fullNext)

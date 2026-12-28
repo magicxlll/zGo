@@ -527,7 +527,7 @@ final class KeyboardTap {
            matchesSmartCaseHotkey(config.smartCaseHotkey, keyCode: keyCode, mods: mods)
         {
             let isShiftA = config.smartCaseHotkey == "shift_a"
-            if !isShiftA || cycleArmed || hasActiveSelectionForSmartCase() {
+            if cycleArmed || hasActiveSelectionForSmartCase() {
                 let wasRepeat = cycleArmed
                 lastCaseCycleAt = Date().timeIntervalSinceReferenceDate
                 cycleArmed = true
@@ -535,8 +535,7 @@ final class KeyboardTap {
                 send(.cycleSmartCase(isRepeat: wasRepeat))
                 return nil
             }
-            if isShiftA,
-               let line = trySession({ takeZgoString(zgo_session_current_line($0.handle)) }) ?? nil,
+            if let line = trySession({ takeZgoString(zgo_session_current_line($0.handle)) }) ?? nil,
                let targetJSON = line.withCString({ takeZgoString(zgo_find_smart_case_target($0)) }),
                let targetObj = jsonObject(targetJSON),
                let targetText = targetObj["text"] as? String,
@@ -547,6 +546,13 @@ final class KeyboardTap {
                 cycleArmed = true
                 ghost.dismiss()
                 send(.cycleSmartCaseTyping(text: targetText, trailingWs: trailingWs, backspaces: backspaces))
+                return nil
+            }
+            if !isShiftA {
+                lastCaseCycleAt = Date().timeIntervalSinceReferenceDate
+                cycleArmed = true
+                ghost.dismiss()
+                send(.cycleSmartCase(isRepeat: false))
                 return nil
             }
         }
@@ -584,9 +590,9 @@ final class KeyboardTap {
             return pass
         }
 
-        // Tab accepts a suggestion only while the user can see it.
+        // Tab accepts a suggestion only while the user can see it (appending a trailing space).
         if keyCode == kKeyCodeTab, mods.isEmpty, let suggestion = ghost.takeVisible() {
-            return accept(suggestion, proxy: proxy, config) ? nil : pass
+            return accept(suggestion, proxy: proxy, config, appendSpace: true) ? nil : pass
         }
 
         switch keyCode {
@@ -735,10 +741,31 @@ final class KeyboardTap {
     }
 
     /// Inserts `suggestion`, returning whether the triggering key must be swallowed.
-    private func accept(_ suggestion: String, proxy: CGEventTapProxy, _ config: Settings) -> Bool {
+    private func accept(
+        _ suggestion: String, proxy: CGEventTapProxy, _ config: Settings, appendSpace: Bool = false
+    ) -> Bool {
+        let appliedSuggestion: String = {
+            guard appendSpace,
+                  let data = suggestion.data(using: .utf8),
+                  var obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                  let repl = obj["replacement"] as? String,
+                  !repl.isEmpty,
+                  let last = repl.last,
+                  !last.isWhitespace,
+                  !"/\\([{\"'".contains(last),
+                  let updated = try? {
+                      obj["replacement"] = repl + " "
+                      return try JSONSerialization.data(withJSONObject: obj)
+                  }(),
+                  let updatedStr = String(data: updated, encoding: .utf8)
+            else {
+                return suggestion
+            }
+            return updatedStr
+        }()
         let outcome = trySession { state in
             (
-                ZgoAction.parse(json: takeZgoString(zgo_session_accept_ghost_json(state.handle, suggestion))),
+                ZgoAction.parse(json: takeZgoString(zgo_session_accept_ghost_json(state.handle, appliedSuggestion))),
                 takeZgoString(zgo_session_current_line(state.handle))
             )
         }

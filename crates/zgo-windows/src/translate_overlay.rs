@@ -18,8 +18,8 @@ use windows::{
             DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DT_WORDBREAK, DeleteObject, DrawTextW,
             EndPaint, FW_NORMAL, FW_SEMIBOLD, FillRect, GetMonitorInfoW, HDC, InvalidateRect,
             MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint, OUT_DEFAULT_PRECIS,
-            PAINTSTRUCT, PS_SOLID, RoundRect, SelectObject, SetBkMode, SetTextColor, SetWindowRgn,
-            TRANSPARENT,
+            PAINTSTRUCT, PS_SOLID, RoundRect, ScreenToClient, SelectObject, SetBkMode,
+            SetTextColor, SetWindowRgn, TRANSPARENT,
         },
         System::LibraryLoader::GetModuleHandleW,
         UI::{
@@ -27,10 +27,11 @@ use windows::{
             Input::KeyboardAndMouse::VK_ESCAPE,
             WindowsAndMessaging::{
                 CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetCursorPos,
-                GetMessageW, HWND_TOPMOST, KillTimer, MSG, PM_NOREMOVE, PeekMessageW, PostMessageW,
-                RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_SHOWWINDOW,
-                SetTimer, SetWindowPos, ShowWindow, TranslateMessage, WM_APP, WM_DESTROY,
-                WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONUP, WM_PAINT, WM_TIMER, WNDCLASSW,
+                GetMessageW, HWND_TOPMOST, IDC_ARROW, IDC_HAND, KillTimer, LoadCursorW, MSG,
+                PM_NOREMOVE, PeekMessageW, PostMessageW, RegisterClassW, SW_HIDE,
+                SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetCursor, SetTimer,
+                SetWindowPos, ShowWindow, TranslateMessage, WM_APP, WM_DESTROY, WM_ERASEBKGND,
+                WM_KEYDOWN, WM_LBUTTONUP, WM_PAINT, WM_SETCURSOR, WM_TIMER, WNDCLASSW,
                 WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
             },
         },
@@ -511,6 +512,26 @@ extern "system" fn overlay_wnd_proc(
             }
             LRESULT(0)
         }
+        WM_SETCURSOR => {
+            // Explicitly set the cursor so Windows never leaves a busy/wait spinner while hovering.
+            let mut pt = POINT::default();
+            let over_btn = unsafe { GetCursorPos(&mut pt) }.is_ok()
+                && unsafe { ScreenToClient(hwnd, &mut pt) }.as_bool()
+                && STATE.with(|c| {
+                    let st = c.borrow();
+                    pt_in(&st.btn_copy, pt.x, pt.y)
+                        || pt_in(&st.btn_speak, pt.x, pt.y)
+                        || pt_in(&st.btn_pin, pt.x, pt.y)
+                        || pt_in(&st.btn_close, pt.x, pt.y)
+                });
+            let id = if over_btn { IDC_HAND } else { IDC_ARROW };
+            if let Ok(cur) = unsafe { LoadCursorW(None, id) } {
+                unsafe {
+                    let _ = SetCursor(cur);
+                }
+            }
+            LRESULT(1)
+        }
         WM_ERASEBKGND => LRESULT(1),
         WM_PAINT => {
             draw_overlay(hwnd);
@@ -543,9 +564,11 @@ pub fn run_overlay_loop(rx: Receiver<OverlayMsg>) {
 
     let hmod = unsafe { GetModuleHandleW(None) }.unwrap_or_default();
     let class_name = to_wide_null(OVERLAY_CLASS);
+    let arrow = unsafe { LoadCursorW(None, IDC_ARROW) }.unwrap_or_default();
     let wc = WNDCLASSW {
         lpfnWndProc: Some(overlay_wnd_proc),
         hInstance: hmod.into(),
+        hCursor: arrow,
         lpszClassName: PCWSTR(class_name.as_ptr()),
         ..Default::default()
     };

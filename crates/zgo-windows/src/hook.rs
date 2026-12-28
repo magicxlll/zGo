@@ -551,9 +551,7 @@ fn handle_keyboard(n_code: i32, w_param: WPARAM, l_param: LPARAM) -> Option<LRES
         && matches_translate_hotkey(sc_packed, ctrl, shift, alt, win, vk)
     {
         let is_shift_a = sc_packed == crate::state::encode_hotkey_preset("shift_a");
-        if !is_shift_a
-            || crate::smart_case::is_cycle_armed()
-            || shared.maybe_has_selection.load(Ordering::Relaxed)
+        if crate::smart_case::is_cycle_armed() || shared.maybe_has_selection.load(Ordering::Relaxed)
         {
             shared.post_tray(crate::state::WM_APP_CYCLE_SMART_CASE);
             return consume_key(vk);
@@ -568,6 +566,10 @@ fn handle_keyboard(n_code: i32, w_param: WPARAM, l_param: LPARAM) -> Option<LRES
                 shared.post_tray(crate::state::WM_APP_CYCLE_SMART_CASE);
                 return consume_key(vk);
             }
+        }
+        if !is_shift_a {
+            shared.post_tray(crate::state::WM_APP_CYCLE_SMART_CASE);
+            return consume_key(vk);
         }
     }
 
@@ -780,13 +782,22 @@ fn handle_keyboard(n_code: i32, w_param: WPARAM, l_param: LPARAM) -> Option<LRES
 
     let key = translate_vk(vk, shift, is_caps_lock_on())?;
 
-    // Tab accepts a suggestion only while the user can actually see it.
+    // Tab accepts a suggestion only while the user can actually see it, appending a trailing
+    // space for smooth continuous typing (unless it already ends with whitespace or an opener).
     if vk == VK_TAB.0
         && !shift
         && ghost_overlay::is_visible()
-        && let Some(ghost) = shared.take_active_ghost()
+        && let Some(mut ghost) = shared.take_active_ghost()
     {
         ghost_overlay::hide();
+        if !ghost.replacement.is_empty()
+            && !ghost.replacement.ends_with(char::is_whitespace)
+            && !ghost
+                .replacement
+                .ends_with(['/', '\\', '(', '[', '{', '"', '\''])
+        {
+            ghost.replacement.push(' ');
+        }
         return if accept_ghost(shared, &ghost, profile) {
             consume_key(vk)
         } else {
