@@ -137,7 +137,7 @@ final class KeyboardTap {
         var searchHotkey = "alt_shift_space"
         var rescueHotkey = "ctrl_shift_r"
         var convertHotkey = "ctrl_shift_f6"
-        var smartCaseHotkey = "shift_a"
+        var smartCaseHotkey = "ctrl_shift_a"
         var captureRegionHotkey = "alt_shift_c"
         var captureFullscreenHotkey = "alt_shift_f"
         var captureRecordHotkey = "alt_shift_r"

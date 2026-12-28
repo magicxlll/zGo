@@ -48,7 +48,7 @@ pub use smart::{
 };
 pub use syllable::is_valid_vn_syllable;
 pub use updater::{
-    OtaRelease, OtaStatus, ReleaseAsset, is_allowed_ota_url, is_newer_version,
-    parse_github_release, parse_sha256sums, sha256_file_hex, verify_file_sha256sums,
-    verify_sha256_hex,
+    OtaRelease, OtaStatus, ReleaseAsset, build_direct_ota_status, is_allowed_ota_url,
+    is_newer_version, parse_github_release, parse_release_tag_from_url, parse_sha256sums,
+    sha256_file_hex, verify_file_sha256sums, verify_sha256_hex,
 };

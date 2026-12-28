@@ -1,7 +1,7 @@
 use std::{
     sync::{
         Arc, Mutex, OnceLock,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -9,9 +9,10 @@ use std::{
 
 use windows::Win32::UI::{
     Input::KeyboardAndMouse::{
-        INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP,
-        KEYEVENTF_UNICODE, SendInput, VIRTUAL_KEY, VK_BACK, VK_CONTROL, VK_INSERT, VK_LEFT,
-        VK_LSHIFT, VK_MENU, VK_RSHIFT, VK_SHIFT,
+        INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY,
+        KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, SendInput, VIRTUAL_KEY, VK_BACK, VK_CONTROL, VK_INSERT,
+        VK_LCONTROL, VK_LEFT, VK_LMENU, VK_LSHIFT, VK_MENU, VK_RCONTROL, VK_RMENU, VK_RSHIFT,
+        VK_SHIFT,
     },
     WindowsAndMessaging::GetForegroundWindow,
 };
@@ -42,6 +43,7 @@ static LAST_CYCLE: OnceLock<Mutex<Option<LastCycleState>>> = OnceLock::new();
 static PENDING_TYPING: OnceLock<Mutex<Option<PendingTypingTarget>>> = OnceLock::new();
 static CYCLE_ARMED: AtomicBool = AtomicBool::new(false);
 static IN_FLIGHT: AtomicBool = AtomicBool::new(false);
+static RESTORE_GEN: AtomicU64 = AtomicU64::new(0);
 
 fn last_cycle() -> &'static Mutex<Option<LastCycleState>> {
     LAST_CYCLE.get_or_init(|| Mutex::new(None))
@@ -112,34 +114,56 @@ fn release_modifiers_inputs(buf: &mut Vec<INPUT>) {
         buf.push(kb_input(VK_RSHIFT, KEYEVENTF_KEYUP));
         buf.push(kb_input(VK_SHIFT, KEYEVENTF_KEYUP));
     }
+    if hook::is_ctrl_down() {
+        buf.push(kb_input(VK_LCONTROL, KEYEVENTF_KEYUP));
+        buf.push(kb_input(
+            VK_RCONTROL,
+            KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP,
+        ));
+        buf.push(kb_input(VK_CONTROL, KEYEVENTF_KEYUP));
+    }
     if hook::is_alt_down() {
+        buf.push(kb_input(VK_LMENU, KEYEVENTF_KEYUP));
+        buf.push(kb_input(VK_RMENU, KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP));
         buf.push(kb_input(VK_MENU, KEYEVENTF_KEYUP));
     }
 }
 
 fn send_copy(terminal: bool) {
-    let mut inputs = Vec::with_capacity(8);
-    release_modifiers_inputs(&mut inputs);
+    let mut release = Vec::with_capacity(8);
+    release_modifiers_inputs(&mut release);
+    if !release.is_empty() {
+        send_key_chord(&release);
+        thread::sleep(Duration::from_millis(15));
+    }
     let copy_vk = if terminal {
         VK_INSERT
     } else {
         VIRTUAL_KEY(b'C' as u16)
     };
-    inputs.push(kb_input(VK_CONTROL, KEYBD_EVENT_FLAGS(0)));
-    inputs.push(kb_input(copy_vk, KEYBD_EVENT_FLAGS(0)));
-    inputs.push(kb_input(copy_vk, KEYEVENTF_KEYUP));
-    inputs.push(kb_input(VK_CONTROL, KEYEVENTF_KEYUP));
+    let inputs = [
+        kb_input(VK_CONTROL, KEYBD_EVENT_FLAGS(0)),
+        kb_input(copy_vk, KEYBD_EVENT_FLAGS(0)),
+        kb_input(copy_vk, KEYEVENTF_KEYUP),
+        kb_input(VK_CONTROL, KEYEVENTF_KEYUP),
+    ];
     send_key_chord(&inputs);
 }
 
 fn send_paste() {
-    let mut inputs = Vec::with_capacity(8);
-    release_modifiers_inputs(&mut inputs);
+    let mut release = Vec::with_capacity(8);
+    release_modifiers_inputs(&mut release);
+    if !release.is_empty() {
+        send_key_chord(&release);
+        thread::sleep(Duration::from_millis(15));
+    }
     let v_vk = VIRTUAL_KEY(b'V' as u16);
-    inputs.push(kb_input(VK_CONTROL, KEYBD_EVENT_FLAGS(0)));
-    inputs.push(kb_input(v_vk, KEYBD_EVENT_FLAGS(0)));
-    inputs.push(kb_input(v_vk, KEYEVENTF_KEYUP));
-    inputs.push(kb_input(VK_CONTROL, KEYEVENTF_KEYUP));
+    let inputs = [
+        kb_input(VK_CONTROL, KEYBD_EVENT_FLAGS(0)),
+        kb_input(v_vk, KEYBD_EVENT_FLAGS(0)),
+        kb_input(v_vk, KEYEVENTF_KEYUP),
+        kb_input(VK_CONTROL, KEYEVENTF_KEYUP),
+    ];
     send_key_chord(&inputs);
 }
 
@@ -159,14 +183,52 @@ fn send_reselect_left(char_count: usize) {
     if char_count == 0 || char_count > 120 {
         return;
     }
+    // Release Ctrl/Alt first so `Ctrl+Shift+Left` does not jump by word instead of char,
+    // and include `KEYEVENTF_EXTENDEDKEY` so browsers treat `VK_LEFT` as ArrowLeft.
+    let held_ctrl: Vec<_> = hook::held_ctrl_keys().collect();
+    let mut release = Vec::with_capacity(6);
+    for &(vk, extended) in &held_ctrl {
+        let base = if extended {
+            KEYEVENTF_EXTENDEDKEY
+        } else {
+            KEYBD_EVENT_FLAGS(0)
+        };
+        release.push(kb_input(vk, base | KEYEVENTF_KEYUP));
+    }
+    if hook::is_alt_down() {
+        release.push(kb_input(VK_LMENU, KEYEVENTF_KEYUP));
+        release.push(kb_input(VK_RMENU, KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP));
+    }
+    if !release.is_empty() {
+        send_key_chord(&release);
+        thread::sleep(Duration::from_millis(12));
+    }
+
     let mut inputs = Vec::with_capacity(char_count * 2 + 4);
     inputs.push(kb_input(VK_LSHIFT, KEYBD_EVENT_FLAGS(0)));
     for _ in 0..char_count {
-        inputs.push(kb_input(VK_LEFT, KEYBD_EVENT_FLAGS(0)));
-        inputs.push(kb_input(VK_LEFT, KEYEVENTF_KEYUP));
+        inputs.push(kb_input(VK_LEFT, KEYEVENTF_EXTENDEDKEY));
+        inputs.push(kb_input(VK_LEFT, KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP));
     }
     inputs.push(kb_input(VK_LSHIFT, KEYEVENTF_KEYUP));
     send_key_chord(&inputs);
+
+    // Restore Ctrl/Shift only if the user is still physically holding them.
+    let mut restore = Vec::with_capacity(4);
+    for (vk, extended) in hook::held_ctrl_keys() {
+        let base = if extended {
+            KEYEVENTF_EXTENDEDKEY
+        } else {
+            KEYBD_EVENT_FLAGS(0)
+        };
+        restore.push(kb_input(vk, base));
+    }
+    for (vk, _) in hook::held_shift_keys() {
+        restore.push(kb_input(vk, KEYBD_EVENT_FLAGS(0)));
+    }
+    if !restore.is_empty() {
+        send_key_chord(&restore);
+    }
 }
 
 fn send_unicode_text(text: &str) {
@@ -247,14 +309,23 @@ pub fn reset_cycle_state() {
 }
 
 fn restore_clipboard_later(shared: &SharedApp, orig: &Option<String>, expected_seq: u32) {
-    if let Some(old) = orig
-        && clipboard::sequence_number() == expected_seq
-    {
-        shared
-            .clipboard_ignore_until_ms
-            .store(now_ms() + 600, Ordering::Release);
-        let _ = clipboard::write_unicode(old);
-    }
+    let Some(old) = orig.clone() else {
+        return;
+    };
+    let my_gen = RESTORE_GEN.fetch_add(1, Ordering::AcqRel) + 1;
+    let shared_cl = Arc::clone(&shared.clipboard_ignore_until_ms);
+    let _ = thread::Builder::new()
+        .name("zgo-clip-restore".to_string())
+        .spawn(move || {
+            // Give heavy apps like Excel/Sheets enough time to consume Ctrl+V before restoring.
+            thread::sleep(Duration::from_millis(350));
+            if RESTORE_GEN.load(Ordering::Acquire) == my_gen
+                && clipboard::sequence_number() == expected_seq
+            {
+                shared_cl.store(now_ms() + 600, Ordering::Release);
+                let _ = clipboard::write_unicode(&old);
+            }
+        });
 }
 
 /// Cycles smart letter case (`upper -> lower -> title -> upper`) on the active selection or
@@ -280,6 +351,7 @@ pub fn spawn_cycle_smart_case(shared: Arc<SharedApp>) {
                 if CYCLE_ARMED.load(Ordering::Relaxed)
                     && s.hwnd == fg_hwnd
                     && s.at.elapsed() < Duration::from_secs(12)
+                    && (!s.had_selection || s.reselected)
                 {
                     Some((
                         s.current.clone(),
@@ -304,11 +376,12 @@ pub fn spawn_cycle_smart_case(shared: Arc<SharedApp>) {
                 if had_selection && reselected {
                     shared
                         .clipboard_ignore_until_ms
-                        .store(now_ms() + 1_500, Ordering::Release);
+                        .store(now_ms() + 1_800, Ordering::Release);
                     if clipboard::write_unicode(&full_next).is_ok() {
+                        RESTORE_GEN.fetch_add(1, Ordering::AcqRel);
                         let paste_seq = clipboard::sequence_number();
                         send_paste();
-                        thread::sleep(Duration::from_millis(55));
+                        thread::sleep(Duration::from_millis(95));
                         if full_next.chars().count() <= 120 && !full_next.contains('\n') {
                             send_reselect_left(full_next.chars().count());
                             now_reselected = true;
@@ -328,13 +401,14 @@ pub fn spawn_cycle_smart_case(shared: Arc<SharedApp>) {
                 } else {
                     shared
                         .clipboard_ignore_until_ms
-                        .store(now_ms() + 1_500, Ordering::Release);
+                        .store(now_ms() + 1_800, Ordering::Release);
                     send_backspaces(old_full_len);
                     thread::sleep(Duration::from_millis(14));
                     if clipboard::write_unicode(&full_next).is_ok() {
+                        RESTORE_GEN.fetch_add(1, Ordering::AcqRel);
                         let paste_seq = clipboard::sequence_number();
                         send_paste();
-                        thread::sleep(Duration::from_millis(65));
+                        thread::sleep(Duration::from_millis(95));
                         restore_clipboard_later(&shared, &orig_clip, paste_seq);
                         if !had_selection && let Ok(mut session) = shared.session.lock() {
                             session.replace_line_suffix(old_full_len, &full_next);
@@ -405,20 +479,20 @@ pub fn spawn_cycle_smart_case(shared: Arc<SharedApp>) {
                 return;
             }
 
-            // Path 2: Selection mode via Ctrl+C / Ctrl+V + re-select for continuous Shift+A cycling.
+            // Path 2: Selection mode via Ctrl+C / Ctrl+V + re-select for continuous cycling.
             shared
                 .clipboard_ignore_until_ms
-                .store(now_ms() + 1_500, Ordering::Release);
+                .store(now_ms() + 1_800, Ordering::Release);
             let previous_clip = clipboard::read_unicode().ok();
             let before_seq = clipboard::sequence_number();
 
             send_copy(profile == AppProfile::CodeTerminal);
-            let copied_ok = wait_until(Duration::from_millis(220), || {
+            let copied_ok = wait_until(Duration::from_millis(300), || {
                 clipboard::sequence_number() != before_seq
             });
 
             let selected = if copied_ok {
-                thread::sleep(Duration::from_millis(16));
+                thread::sleep(Duration::from_millis(20));
                 clipboard::read_unicode().unwrap_or_default()
             } else {
                 String::new()
@@ -428,9 +502,10 @@ pub fn spawn_cycle_smart_case(shared: Arc<SharedApp>) {
                 let (next_text, next_mode) = cycle_smart_case(&selected, None);
                 let mut reselected = false;
                 if clipboard::write_unicode(&next_text).is_ok() {
+                    RESTORE_GEN.fetch_add(1, Ordering::AcqRel);
                     let paste_seq = clipboard::sequence_number();
                     send_paste();
-                    thread::sleep(Duration::from_millis(65));
+                    thread::sleep(Duration::from_millis(95));
                     if next_text.chars().count() <= 120 && !next_text.contains('\n') {
                         send_reselect_left(next_text.chars().count());
                         reselected = true;

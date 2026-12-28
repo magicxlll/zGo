@@ -140,7 +140,7 @@ pub const DEFAULT_CODE_TERMINAL_APPS: &[&str] = &[
 
 /// Current [`AppConfig::schema_version`]. Bump when built-in app lists gain entries that existing
 /// installs should receive once.
-pub const CONFIG_SCHEMA_VERSION: u32 = 2;
+pub const CONFIG_SCHEMA_VERSION: u32 = 3;
 
 /// Default GitHub repository used for OTA release checks.
 pub const DEFAULT_OTA_REPO: &str = "magicxlll/zGo";
@@ -164,7 +164,7 @@ pub const RESCUE_HOTKEY_PRESETS: &[&str] = &["ctrl_shift_r", "ctrl_alt_z", "shif
 pub const CONVERT_HOTKEY_PRESETS: &[&str] = &["ctrl_shift_f6", "ctrl_alt_c", "none"];
 
 /// Supported global hotkey presets for cycling smart letter case of the active selection.
-pub const SMART_CASE_HOTKEY_PRESETS: &[&str] = &["shift_a", "ctrl_shift_a", "alt_shift_a", "none"];
+pub const SMART_CASE_HOTKEY_PRESETS: &[&str] = &["ctrl_shift_a", "shift_a", "alt_shift_a", "none"];
 
 /// Supported global hotkey presets for region screenshot capture.
 pub const CAPTURE_REGION_HOTKEY_PRESETS: &[&str] =
@@ -388,7 +388,7 @@ fn default_convert_hotkey() -> String {
 }
 
 fn default_smart_case_hotkey() -> String {
-    "shift_a".to_string()
+    "ctrl_shift_a".to_string()
 }
 
 fn default_capture_region_hotkey() -> String {
@@ -871,6 +871,9 @@ impl AppConfig {
         }
         if self.schema_version < 2 {
             merge_missing(&mut self.excluded_apps, DEFAULT_EXCLUDED_APPS);
+        }
+        if self.schema_version < 3 && self.smart_case_hotkey == "shift_a" {
+            self.smart_case_hotkey = default_smart_case_hotkey();
         }
         if self.schema_version < CONFIG_SCHEMA_VERSION {
             self.schema_version = CONFIG_SCHEMA_VERSION;

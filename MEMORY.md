@@ -449,3 +449,28 @@ Người dùng gõ thật 407 phím với `tools/key-trace` và báo ba lỗi:
   - `./scripts/build-macos.sh` + `codesign --verify --deep --strict dist/macos/zGo.app`: **PASS** (ký chứng chỉ cố định zGo)
   - `./scripts/build-windows.sh`: **PASS** (`zgo-x64.exe` **20 MB**, `zgo-arm64.exe` **17 MB**)
   - `python3 scripts/release_scan.py dist/macos/zGo.app dist/windows`: **PASS** (`exit=0`, `files=17`, `block=0`, `errors=0`, `warn=15`, `partial=2`)
+
+---
+
+## 28. Sửa Smart Case (`Ctrl+Shift+A`, Excel, trình duyệt), `w` → `ww`, Smart Brackets & OTA 403/429 Fallback (`v0.0.21`, `2026-12-28`)
+
+1. **Smart Case (`crates/zgo-core/src/config.rs`, `smart_case.rs`, `hook.rs`, `KeyboardTap.swift`, `RustBridge.swift`, `zgo-ui`):**
+   - Đổi phím tắt mặc định từ `shift_a` sang **`ctrl_shift_a` (`Ctrl+Shift+A`)**, nâng `CONFIG_SCHEMA_VERSION = 3` để tự chuyển cấu hình cũ đang dùng mặc định `shift_a`.
+   - **Sửa lỗi Excel dán nhầm mục cũ trong Clipboard:** tăng độ trễ hoàn trả Clipboard gốc lên `350 ms` kèm bộ đếm thế hệ (`RESTORE_GEN` trên Windows / `clipboardRestoreGen` trên macOS) để nhấn lặp không hoàn trả sớm và Excel kịp đọc xong `Ctrl+V`/`Cmd+V`; nâng thời gian chờ copy lên `300 ms`.
+   - **Sửa lỗi trình duyệt chỉ đổi hoa 1 lần:** thêm `KEYEVENTF_EXTENDEDKEY` cho `VK_LEFT` trong `send_reselect_left`, tạm nhả `Ctrl`/`Alt` trước `Shift+Left` để không nhảy theo từ, tăng chờ sau paste lên `95 ms` (Windows) / `105 ms` (macOS), và bỏ nhánh xóa mù khi `!reselected`.
+2. **Telex phím `w` đơn lẻ (`crates/zgo-core/src/session.rs`):**
+   - Trong chế độ `InputMethod::Telex`, đặt `W2uMode::Disabled` cho `ngosen-bamboo`: nhấn `w` giữ `w`, nhấn `ww` nạp `u`+`w` gốc để ra `ư` (giữ đầy đủ dấu `wws` → `ứ`), nhấn `www` khôi phục `ww`; giữ nguyên `aw` → `ă`, `ow` → `ơ`, `uw` → `ư`, `SimpleTelex` và `TelexW`.
+3. **Sửa lỗi Đóng mở ngoặc bôi đen ngoặc đóng (`crates/zgo-windows/src/{hook,sender}.rs`):**
+   - Bổ sung `hook::held_shift_keys()` và tạm nhả cả `Shift` lẫn `Ctrl` trong `SendJob::ReplaceCursor` trước `VK_BACK`/`VK_DELETE`/`VK_LEFT`/`VK_RIGHT` (sau đó chỉ nhấn lại phím người dùng vẫn đang giữ vật lý), hết hoàn toàn tình trạng `Shift+Left` bôi đen dấu ngoặc đóng.
+4. **OTA `HTTP 403/429` & Fallback không tốn API quota (`crates/zgo-core/src/updater.rs`, `crates/zgo-windows/src/updater.rs`, `platforms/macos/Sources/Updater.swift`):**
+   - Thêm `parse_release_tag_from_url` & `build_direct_ota_status` trong `zgo-core`.
+   - Khi `api.github.com` trả về `HTTP 403`/`429`, cả Windows (`WINHTTP_DISABLE_REDIRECTS` + `WINHTTP_QUERY_LOCATION`) và macOS (`HEAD /releases/latest` + kiểm tra `SHA256SUMS.txt` + tái dùng `handleReleaseJSON`) tự chuyển sang đọc tag từ URL redirect `/releases/tag/<tag>` và tải trực tiếp từ `releases/download/<tag>/...` (0 quota REST API), giữ nguyên toàn bộ rào chắn allowlist HTTPS, SemVer, SHA-256 và chữ ký cố định.
+   - Bổ sung header `X-GitHub-Api-Version: 2022-11-28` và thông báo lỗi `403`/`429` tiếng Việt rõ ràng trên macOS.
+- **Kiểm chứng (`v0.0.21`):**
+  - `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`: **PASS (0 cảnh báo)**
+  - `cargo test --workspace`: **PASS** (`zgo-clipboard` 4, `zgo-core` 11+49, `zgo-ffi` 15, `zgo-search` 5, `zgo-translate` 1+19, `zgo-ui` 7)
+  - `node` check scripts `compact.html` & `index.html`: **PASS**
+  - `cargo xwin clippy` x64 & arm64 `-- -D warnings`: **PASS (0 cảnh báo)**
+  - `./scripts/build-macos.sh` + `codesign --verify --deep --strict dist/macos/zGo.app`: **PASS** (ký chứng chỉ cố định zGo)
+  - `./scripts/build-windows.sh`: **PASS** (`zgo-x64.exe` **20 MB**, `zgo-arm64.exe` **17 MB**)
+  - `python3 scripts/release_scan.py dist/macos/zGo.app dist/windows`: **PASS** (`exit=0`, `files=17`, `block=0`, `errors=0`, `warn=15`, `partial=2`)

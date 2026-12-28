@@ -277,6 +277,111 @@ pub fn parse_github_release(json: &str, current_version: &str, preferred_asset: 
     }
 }
 
+/// Extracts the release tag from a GitHub `/releases/latest` redirect URL
+/// (e.g. `https://github.com/owner/repo/releases/tag/v0.0.21` -> `Some("v0.0.21")`).
+///
+/// Rejects non-HTTPS URLs, non-allowlisted hosts, and tags that do not match the expected repo.
+pub fn parse_release_tag_from_url(final_url: &str, repo: &str) -> Option<String> {
+    let url = final_url.trim();
+    if !is_allowed_ota_url(url) {
+        return None;
+    }
+    let repo_clean = repo.trim().trim_matches('/');
+    if repo_clean.is_empty() || !repo_clean.contains('/') {
+        return None;
+    }
+    let without_scheme = url.strip_prefix("https://")?;
+    let (authority, path_rest) = without_scheme.split_once('/')?;
+    let host = authority
+        .strip_suffix(":443")
+        .unwrap_or(authority)
+        .to_ascii_lowercase();
+    if host != "github.com" {
+        return None;
+    }
+    let path_only = path_rest.split(['?', '#']).next().unwrap_or(path_rest);
+    let prefix = format!("{repo_clean}/releases/tag/");
+    if path_only.len() <= prefix.len() {
+        return None;
+    }
+    if !path_only[..prefix.len()].eq_ignore_ascii_case(&prefix) {
+        return None;
+    }
+    let tag = path_only[prefix.len()..].trim_end_matches('/').trim();
+    if tag.is_empty() || tag.contains('/') || tag.contains("..") {
+        return None;
+    }
+    parse_version(tag)?;
+    Some(tag.to_string())
+}
+
+/// Builds an [`OtaStatus`] from a resolved release tag using direct GitHub download URLs
+/// (zero REST API quota consumed).
+pub fn build_direct_ota_status(
+    repo: &str,
+    tag: &str,
+    current_version: &str,
+    preferred_asset: &str,
+) -> OtaStatus {
+    let repo_clean = repo.trim().trim_matches('/');
+    let tag_clean = tag.trim();
+    let cur = current_version.trim();
+    if repo_clean.is_empty() || !repo_clean.contains('/') || parse_version(tag_clean).is_none() {
+        return OtaStatus::Error {
+            message: format!("invalid release tag or repo: {repo_clean:?} / {tag_clean:?}"),
+        };
+    }
+    let version = tag_clean
+        .strip_prefix('v')
+        .or_else(|| tag_clean.strip_prefix('V'))
+        .unwrap_or(tag_clean)
+        .to_string();
+    if !is_newer_version(cur, &version) {
+        return OtaStatus::UpToDate {
+            current_version: cur.to_string(),
+        };
+    }
+
+    let release_url = format!("https://github.com/{repo_clean}/releases/tag/{tag_clean}");
+    let sums_url =
+        format!("https://github.com/{repo_clean}/releases/download/{tag_clean}/SHA256SUMS.txt");
+    let asset_name = preferred_asset.trim();
+    let asset = if asset_name.is_empty() {
+        None
+    } else {
+        let dl_url =
+            format!("https://github.com/{repo_clean}/releases/download/{tag_clean}/{asset_name}");
+        if !is_allowed_ota_url(&dl_url) {
+            return OtaStatus::Error {
+                message: "release download URL rejected: host not allowlisted".to_string(),
+            };
+        }
+        Some(ReleaseAsset {
+            name: asset_name.to_string(),
+            url: dl_url,
+            size: 0,
+        })
+    };
+
+    if !is_allowed_ota_url(&release_url) || !is_allowed_ota_url(&sums_url) {
+        return OtaStatus::Error {
+            message: "release URL rejected: host not allowlisted".to_string(),
+        };
+    }
+
+    OtaStatus::UpdateAvailable {
+        current_version: cur.to_string(),
+        release: OtaRelease {
+            version,
+            tag: tag_clean.to_string(),
+            release_url,
+            notes: String::new(),
+            asset,
+            sha256sums_url: Some(sums_url),
+        },
+    }
+}
+
 /// Extracts the expected lowercase 64-char SHA-256 hex digest for `asset_name` from a
 /// `SHA256SUMS` text file.
 pub fn parse_sha256sums(content: &str, asset_name: &str) -> Option<String> {

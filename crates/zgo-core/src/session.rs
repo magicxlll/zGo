@@ -88,14 +88,10 @@ fn sorted_lines_contain(text: &str, line: &str) -> bool {
 
 fn bamboo_settings(config: &AppConfig) -> Settings {
     let w2u = match config.input_method {
-        InputMethod::SimpleTelex => W2uMode::Disabled,
         InputMethod::TelexW => W2uMode::Everywhere,
-        InputMethod::Telex | InputMethod::Vni | InputMethod::Viqr => {
-            if config.w2u {
-                W2uMode::Everywhere
-            } else {
-                W2uMode::Disabled
-            }
+        // Standalone `w` stays `w` in Telex; typing `ww` converts to `ư` inside `TypingSession`.
+        InputMethod::SimpleTelex | InputMethod::Telex | InputMethod::Vni | InputMethod::Viqr => {
+            W2uMode::Disabled
         }
     };
 
@@ -1930,6 +1926,49 @@ impl TypingSession {
         }
 
         self.enforce_length_limit();
+
+        // Standard Telex double-w: single `w` stays `w`, `ww` becomes `ư`, `www` restores `ww`.
+        if self.config.input_method == InputMethod::Telex
+            && self.config.w2u
+            && matches!(c, 'w' | 'W')
+        {
+            if (self.raw_keys == "w" || self.raw_keys == "W") && self.displayed == self.raw_keys {
+                let is_upper = self.raw_keys.starts_with('W');
+                let u_str = if is_upper { "Ư" } else { "ư" };
+                // Feed native `u`+`w` into the engine so follow-up tones (`wws` -> `ứ`) work.
+                self.typing.reset();
+                self.typing.key(Key::Char(if is_upper { 'U' } else { 'u' }));
+                self.typing.key(Key::Char('w'));
+                self.displayed = u_str.to_string();
+                self.raw_keys.push(c);
+                self.last_en_restored = None;
+                self.last_vn_override_applied = false;
+                return self.encode_action_if_needed(
+                    u_str,
+                    SessionAction::Replace {
+                        backspaces: 1,
+                        text: u_str.to_string(),
+                    },
+                );
+            }
+            if self.raw_keys.eq_ignore_ascii_case("ww")
+                && (self.displayed == "ư" || self.displayed == "Ư")
+            {
+                let restored = self.raw_keys.clone();
+                self.typing.rebuild(&restored);
+                self.displayed = restored.clone();
+                self.raw_keys.push(c);
+                self.last_en_restored = None;
+                self.last_vn_override_applied = false;
+                return self.encode_action_if_needed(
+                    &restored,
+                    SessionAction::Replace {
+                        backspaces: 1,
+                        text: restored.clone(),
+                    },
+                );
+            }
+        }
 
         let took = self.typing.key(Key::Char(c));
         let commit = self.typing.take_commit();

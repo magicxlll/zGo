@@ -111,3 +111,11 @@
 
 28. **Bàn phím tùy chỉnh ghi tự do & kiểm tra trùng phím toàn cục (`v0.0.20`) [GLOBAL:uiux]:**
     - Khóa danh sách preset cứng (`*_HOTKEY_PRESETS`) trong `sanitize_hotkey` khiến người dùng không thể tự ghi tổ hợp phím riêng. Cần chuyển sang chuẩn hóa động `normalize_hotkey_slug` theo thứ tự `ctrl → alt → shift → <key>` (giữ nguyên toàn bộ slug cũ như `alt_shift_space`, `ctrl_shift_d`), parser động trên cả Win32 và macOS, cộng thêm kiểm tra xung đột trên toàn bộ 14 phím tắt toàn cục trước khi lưu.
+
+29. **Win32 `SendInput`: quên `KEYEVENTF_EXTENDEDKEY` cho `VK_LEFT`, quên nhả `Shift` trước `ReplaceCursor`, và hoàn trả Clipboard quá sớm (`v0.0.21`) [GLOBAL:uiux]:**
+    - Khi gửi `VK_LEFT` để tái bôi đen sau Smart Case trên trình duyệt, thiếu cờ `KEYEVENTF_EXTENDEDKEY` khiến Chromium/Electron hiểu nhầm thành phím NumPad 4 và không tái bôi đen; ngoài ra khi phím tắt mặc định đổi sang `Ctrl+Shift+A`, phải nhả cả `Ctrl` và `Alt` trước `Shift+Left` để không chọn theo từ (`Ctrl+Shift+Left`).
+    - Trong `SendJob::ReplaceCursor` (đóng mở ngoặc tự động), người dùng vẫn đang giữ vật lý phím `Shift` khi gõ `(`, `"`, `{` — chỉ nhả `Ctrl` mà không nhả `Shift` làm `VK_LEFT` biến thành `Shift+Left` và **bôi đen ngoặc đóng** khiến ký tự tiếp theo ghi đè mất ngoặc đóng.
+    - Khôi phục Clipboard gốc sau `Ctrl+V`/`Cmd+V` chỉ sau 55–75 ms là quá ngắn với Excel/Google Sheets, làm app dán nhầm nội dung cũ trong Clipboard. Phải nâng độ trễ hoàn trả lên `350 ms` kèm bộ đếm thế hệ (`RESTORE_GEN` / `clipboardRestoreGen`) để chuỗi nhấn lặp không bao giờ hoàn trả sớm.
+
+30. **Fallback kiểm tra OTA khi GitHub REST API chạm rate limit HTTP 403/429 (`v0.0.21`) [GLOBAL:uiux]:**
+    - Giới hạn 60 lượt/giờ không đăng nhập trên `api.github.com` dễ làm kiểm tra OTA báo lỗi HTTP 403 trên mạng dùng chung. Khi gặp `403`/`429`, chuyển sang `HEAD https://github.com/<repo>/releases/latest` (0 quota REST API) để đọc tag từ URL chuyển hướng `/releases/tag/<tag>`, kiểm tra `SHA256SUMS.txt` có đúng asset của nền tảng, rồi vẫn đi qua cùng bộ kiểm tra SemVer + allowlist HTTPS + SHA-256 (+ chữ ký cố định trên macOS).

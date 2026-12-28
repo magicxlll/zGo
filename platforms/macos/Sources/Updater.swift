@@ -95,13 +95,17 @@ final class ZgoUpdater: NSObject, URLSessionDownloadDelegate {
             var request = URLRequest(url: url)
             request.setValue("zGo/\(self.currentVersion)", forHTTPHeaderField: "User-Agent")
             request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+            request.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
 
             let task = self.session.dataTask(with: request) { [weak self] data, response, error in
                 guard let self = self else { return }
+                var handedOff = false
                 defer {
-                    DispatchQueue.main.async {
-                        self.isBusy = false
-                        self.activeTask = nil
+                    if !handedOff {
+                        DispatchQueue.main.async {
+                            self.isBusy = false
+                            self.activeTask = nil
+                        }
                     }
                 }
 
@@ -117,6 +121,11 @@ final class ZgoUpdater: NSObject, URLSessionDownloadDelegate {
                 }
 
                 if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                    if http.statusCode == 403 || http.statusCode == 429 {
+                        handedOff = true
+                        self.checkViaLatestRedirect(repo: trimmedRepo, originalStatus: http.statusCode)
+                        return
+                    }
                     let msg = http.statusCode == 404
                         ? "Chưa có bản phát hành nào."
                         : "Máy chủ cập nhật phản hồi lỗi HTTP \(http.statusCode)."
@@ -146,6 +155,129 @@ final class ZgoUpdater: NSObject, URLSessionDownloadDelegate {
             self.activeTask = task
             task.resume()
         }
+    }
+
+    private func finishRateLimited(_ code: Int) {
+        updateState(
+            state: "error",
+            latestVersion: "",
+            updateAvailable: false,
+            message: "Đang vượt giới hạn truy vấn GitHub (HTTP \(code)), vui lòng thử lại sau ít phút.",
+            progressPercent: 0
+        )
+    }
+
+    /// Fallback when GitHub REST API returns HTTP 403/429 (unauthenticated rate limit).
+    /// Resolves the newest tag via `HEAD https://github.com/<repo>/releases/latest` (zero API quota)
+    /// and verifies `SHA256SUMS.txt` includes `zGo-macos.zip` before delegating to Rust SemVer logic.
+    private func checkViaLatestRedirect(repo: String, originalStatus: Int) {
+        guard let latestURL = URL(string: "https://github.com/\(repo)/releases/latest") else {
+            DispatchQueue.main.async {
+                self.isBusy = false
+                self.activeTask = nil
+                self.finishRateLimited(originalStatus)
+            }
+            return
+        }
+
+        var headReq = URLRequest(url: latestURL)
+        headReq.httpMethod = "HEAD"
+        headReq.setValue("zGo/\(currentVersion)", forHTTPHeaderField: "User-Agent")
+
+        let headTask = session.dataTask(with: headReq) { [weak self] _, response, error in
+            guard let self = self else { return }
+            let clearBusy = {
+                DispatchQueue.main.async {
+                    self.isBusy = false
+                    self.activeTask = nil
+                }
+            }
+
+            guard error == nil,
+                  let finalURL = response?.url,
+                  finalURL.scheme?.lowercased() == "https",
+                  finalURL.host?.lowercased() == "github.com",
+                  let tag = self.extractTag(from: finalURL, repo: repo),
+                  let sumsURL = URL(string: "https://github.com/\(repo)/releases/download/\(tag)/SHA256SUMS.txt"),
+                  let assetURL = URL(string: "https://github.com/\(repo)/releases/download/\(tag)/\(Self.assetFileName)")
+            else {
+                clearBusy()
+                self.finishRateLimited(originalStatus)
+                return
+            }
+
+            // Confirm SHA256SUMS.txt contains our macOS package before advertising the update.
+            var sumsReq = URLRequest(url: sumsURL)
+            sumsReq.setValue("zGo/\(self.currentVersion)", forHTTPHeaderField: "User-Agent")
+            let sumsTask = self.session.dataTask(with: sumsReq) { [weak self] data, sumsResp, sumsErr in
+                guard let self = self else { return }
+                defer { clearBusy() }
+
+                guard sumsErr == nil,
+                      let http = sumsResp as? HTTPURLResponse,
+                      (200...299).contains(http.statusCode),
+                      let data = data,
+                      let sumsText = String(data: data, encoding: .utf8),
+                      self.sha256SumsContainsAsset(sumsText, assetName: Self.assetFileName)
+                else {
+                    self.finishRateLimited(originalStatus)
+                    return
+                }
+
+                let synthetic: [String: Any] = [
+                    "tag_name": tag,
+                    "html_url": "https://github.com/\(repo)/releases/tag/\(tag)",
+                    "assets": [
+                        [
+                            "name": Self.assetFileName,
+                            "browser_download_url": assetURL.absoluteString,
+                            "size": 0,
+                        ],
+                        [
+                            "name": Self.sha256FileName,
+                            "browser_download_url": sumsURL.absoluteString,
+                            "size": 0,
+                        ],
+                    ],
+                ]
+                guard let jsonData = try? JSONSerialization.data(withJSONObject: synthetic),
+                      let jsonStr = String(data: jsonData, encoding: .utf8)
+                else {
+                    self.finishRateLimited(originalStatus)
+                    return
+                }
+                self.handleReleaseJSON(jsonStr)
+            }
+            DispatchQueue.main.async { self.activeTask = sumsTask }
+            sumsTask.resume()
+        }
+        DispatchQueue.main.async { self.activeTask = headTask }
+        headTask.resume()
+    }
+
+    private func extractTag(from url: URL, repo: String) -> String? {
+        let path = url.path
+        let prefix = "/\(repo)/releases/tag/"
+        guard path.lowercased().hasPrefix(prefix.lowercased()) else { return nil }
+        let tag = String(path.dropFirst(prefix.count))
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
+        guard !tag.isEmpty, !tag.contains("/"), !tag.contains("..") else { return nil }
+        return tag
+    }
+
+    private func sha256SumsContainsAsset(_ text: String, assetName: String) -> Bool {
+        let target = assetName.lowercased()
+        for rawLine in text.split(whereSeparator: \.isNewline) {
+            let line = rawLine.trimmingCharacters(in: .whitespaces)
+            guard !line.isEmpty, !line.hasPrefix("#") else { continue }
+            let parts = line.split(maxSplits: 1, whereSeparator: \.isWhitespace)
+            guard parts.count == 2, parts[0].count == 64 else { continue }
+            var name = parts[1].trimmingCharacters(in: .whitespaces)
+            if name.hasPrefix("*") { name.removeFirst() }
+            if name.hasPrefix("./") { name.removeFirst(2) }
+            if name.lowercased() == target { return true }
+        }
+        return false
     }
 
     func installUpdate() {

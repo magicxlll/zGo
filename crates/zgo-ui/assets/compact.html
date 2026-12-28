@@ -1046,7 +1046,7 @@
       <span class="inline-status" id="inline-status" role="status" aria-live="polite">Ctrl+Shift+Z</span>
       <button type="button" class="ota-btn" id="btn-check-ota" aria-label="Kiểm tra cập nhật" data-tip-static="Kiểm tra cập nhật · Ctrl+U" data-tip-scope="Local">
         <span class="ota-dot is-ok" id="ota-dot" aria-hidden="true"></span>
-        <span id="compact-ver">v0.0.20</span>
+        <span id="compact-ver">v0.0.21</span>
       </button>
     </footer>
   </main>
@@ -1091,7 +1091,7 @@
         compact_hotkey: "ctrl_shift_z",
         rescue_hotkey: "ctrl_shift_r",
         convert_hotkey: "ctrl_shift_f6",
-        smart_case_hotkey: "shift_a",
+        smart_case_hotkey: "ctrl_shift_a",
         search_hotkey: "alt_shift_space",
         translate: {
           auto_clipboard: false,
@@ -1101,7 +1101,7 @@
         },
         ota: {
           state: "idle",
-          current_version: "0.0.20",
+          current_version: "0.0.21",
           latest_version: "",
           update_available: false,
           message: "",
@@ -1109,7 +1109,7 @@
         },
         status: {
           engine: "zGo Core",
-          version: "0.0.20",
+          version: "0.0.21",
           hook_active: false,
           focused_app: "",
           app_profile: "normal",
@@ -1151,7 +1151,7 @@
           case "compact": return fmtHotkey(state.compact_hotkey || "ctrl_shift_z");
           case "rescue": return `Cứu chữ: ${fmtHotkey(state.rescue_hotkey || "ctrl_shift_r")}`;
           case "convert": return fmtHotkey(state.convert_hotkey || "ctrl_shift_f6");
-          case "smart_case": return `Đổi Hoa/Thường: ${fmtHotkey(state.smart_case_hotkey || "shift_a")}`;
+          case "smart_case": return `Đổi Hoa/Thường: ${fmtHotkey(state.smart_case_hotkey || "ctrl_shift_a")}`;
           case "search": return fmtHotkey(state.search_hotkey || "alt_shift_space");
           case "tr_sel": return `Dịch chọn: ${fmtHotkey(tr.hotkey_selection || "ctrl_shift_d")}`;
           case "tr_ocr": return fmtHotkey(tr.hotkey_ocr || "ctrl_shift_o");
@@ -1200,7 +1200,7 @@
             state.ota = { ...state.ota, state: "checking", message: "Đang kiểm tra…" };
             renderOta();
             window.setTimeout(() => {
-              state.ota = { ...state.ota, state: "up_to_date", current_version: "0.0.20", update_available: false, message: "Mới nhất" };
+              state.ota = { ...state.ota, state: "up_to_date", current_version: "0.0.21", update_available: false, message: "Mới nhất" };
               renderOta();
               setInlineStatus("Đã mới nhất", "success");
             }, 420);
@@ -1257,7 +1257,7 @@
       function renderOta() {
         const ota = state.ota || {};
         const st = state.status || {};
-        const curVer = ota.current_version || st.version || "0.0.20";
+        const curVer = ota.current_version || st.version || "0.0.21";
         const btn = $("btn-check-ota");
         const dot = $("ota-dot");
         const verEl = $("compact-ver");

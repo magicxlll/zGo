@@ -159,8 +159,17 @@ fn telex_basic_and_advanced() {
     assert_eq!(TypingSession::preview_sequence(&cfg, "dduowcj"), "được");
     assert_eq!(TypingSession::preview_sequence(&cfg, "giois"), "giói");
     assert_eq!(TypingSession::preview_sequence(&cfg, "quys"), "quý");
-    assert_eq!(TypingSession::preview_sequence(&cfg, "w"), "ư");
-    assert_eq!(TypingSession::preview_sequence(&cfg, "W"), "Ư");
+    assert_eq!(TypingSession::preview_sequence(&cfg, "w"), "w");
+    assert_eq!(TypingSession::preview_sequence(&cfg, "W"), "W");
+    assert_eq!(TypingSession::preview_sequence(&cfg, "ww"), "ư");
+    assert_eq!(TypingSession::preview_sequence(&cfg, "WW"), "Ư");
+    assert_eq!(TypingSession::preview_sequence(&cfg, "wws"), "ứ");
+    assert_eq!(TypingSession::preview_sequence(&cfg, "www"), "ww");
+    assert_eq!(TypingSession::preview_sequence(&cfg, "w "), "w ");
+    assert_eq!(TypingSession::preview_sequence(&cfg, "ww "), "ư ");
+    assert_eq!(TypingSession::preview_sequence(&cfg, "aw"), "ă");
+    assert_eq!(TypingSession::preview_sequence(&cfg, "ow"), "ơ");
+    assert_eq!(TypingSession::preview_sequence(&cfg, "uw"), "ư");
     assert_eq!(
         TypingSession::preview_sequence(&cfg, "tieengs vieetj "),
         "tiếng việt "
@@ -194,6 +203,7 @@ fn vni_simple_telex_telex_w_viqr() {
         "tiếng"
     );
     assert_eq!(TypingSession::preview_sequence(&simple_telex, "w"), "w");
+    assert_eq!(TypingSession::preview_sequence(&simple_telex, "ww"), "ww");
 
     let telex_w = AppConfig {
         input_method: InputMethod::TelexW,
@@ -1845,6 +1855,69 @@ fn remote_desktop_wildcard_exclusion_and_schema_v2_migration() {
     assert!(old.tray_click_toggle);
     assert!(old.smart_brackets_enabled);
     assert!(old.auto_space_punctuation);
+    assert_eq!(old.smart_case_hotkey, "ctrl_shift_a");
+}
+
+#[test]
+fn ota_redirect_tag_parser_and_direct_fallback() {
+    use zgo_core::{OtaStatus, build_direct_ota_status, parse_release_tag_from_url};
+
+    assert_eq!(
+        parse_release_tag_from_url(
+            "https://github.com/magicxlll/zGo/releases/tag/v0.0.21",
+            "magicxlll/zGo"
+        ),
+        Some("v0.0.21".to_string())
+    );
+    assert_eq!(
+        parse_release_tag_from_url(
+            "https://github.com/magicxlll/zGo/releases/tag/v0.0.21?ref=ota",
+            "magicxlll/zGo"
+        ),
+        Some("v0.0.21".to_string())
+    );
+    assert_eq!(
+        parse_release_tag_from_url(
+            "http://github.com/magicxlll/zGo/releases/tag/v0.0.21",
+            "magicxlll/zGo"
+        ),
+        None
+    );
+    assert_eq!(
+        parse_release_tag_from_url(
+            "https://evil.example/magicxlll/zGo/releases/tag/v0.0.21",
+            "magicxlll/zGo"
+        ),
+        None
+    );
+    assert_eq!(
+        parse_release_tag_from_url(
+            "https://github.com/other/repo/releases/tag/v0.0.21",
+            "magicxlll/zGo"
+        ),
+        None
+    );
+
+    match build_direct_ota_status("magicxlll/zGo", "v0.0.21", "0.0.20", "zgo-x64.exe") {
+        OtaStatus::UpdateAvailable { release, .. } => {
+            assert_eq!(release.version, "0.0.21");
+            assert_eq!(release.tag, "v0.0.21");
+            assert_eq!(
+                release.asset.as_ref().map(|a| a.url.as_str()),
+                Some("https://github.com/magicxlll/zGo/releases/download/v0.0.21/zgo-x64.exe")
+            );
+            assert_eq!(
+                release.sha256sums_url.as_deref(),
+                Some("https://github.com/magicxlll/zGo/releases/download/v0.0.21/SHA256SUMS.txt")
+            );
+        }
+        other => panic!("expected UpdateAvailable, got {other:?}"),
+    }
+
+    assert!(matches!(
+        build_direct_ota_status("magicxlll/zGo", "v0.0.20", "0.0.20", "zgo-x64.exe"),
+        OtaStatus::UpToDate { .. }
+    ));
 }
 
 #[test]

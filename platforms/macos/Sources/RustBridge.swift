@@ -87,6 +87,7 @@ final class RustBridge {
     private(set) var lastError: String?
     private let smartCaseLock = NSLock()
     private var lastCaseCycle: (original: String, current: String, trailingWs: String, mode: String, origClip: String?, hadSelection: Bool, reselected: Bool, time: Date)?
+    private var clipboardRestoreGen: Int = 0
 
     var onStateChanged: (() -> Void)?
     var onTranslateResult: (([String: Any]) -> Void)?
@@ -1064,9 +1065,23 @@ final class RustBridge {
         }
     }
 
+    private func bumpClipboardRestoreGen() -> Int {
+        smartCaseLock.lock()
+        defer { smartCaseLock.unlock() }
+        clipboardRestoreGen += 1
+        return clipboardRestoreGen
+    }
+
     private func restoreClipboardIfUnchanged(orig: String?, expectedCount: Int) {
-        guard let orig = orig, NSPasteboard.general.changeCount == expectedCount else { return }
-        DispatchQueue.main.async {
+        guard let orig = orig else { return }
+        let myGen = bumpClipboardRestoreGen()
+        // Wait long enough for heavy apps (Excel, Sheets, browsers) to finish reading Cmd+V.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+            guard let self = self else { return }
+            self.smartCaseLock.lock()
+            let currentGen = self.clipboardRestoreGen
+            self.smartCaseLock.unlock()
+            guard currentGen == myGen, NSPasteboard.general.changeCount == expectedCount else { return }
             self.translateService.writeClipboardSuppressed(orig)
         }
     }
@@ -1089,6 +1104,7 @@ final class RustBridge {
                 return nil
             }()
             if let cached = cached,
+               (!cached.hadSelection || cached.reselected),
                typingTarget == nil || (!cached.hadSelection && cached.current + cached.trailingWs == typingTarget!.text + typingTarget!.trailingWs),
                let (nextText, nextMode) = self.callCycleSmartCase(text: cached.current, prevMode: cached.mode)
             {
@@ -1133,8 +1149,9 @@ final class RustBridge {
 
                     let pasteboard = NSPasteboard.general
                     DispatchQueue.main.sync {
-                        self.translateService.ignoreClipboardUntil = Date().addingTimeInterval(1.5)
+                        self.translateService.ignoreClipboardUntil = Date().addingTimeInterval(1.8)
                     }
+                    _ = self.bumpClipboardRestoreGen()
                     if !cached.reselected {
                         for _ in 0..<oldFullLen { self.postSyntheticKey(0x33, flags: []) }
                         usleep(14_000)
@@ -1143,7 +1160,7 @@ final class RustBridge {
                     pasteboard.setString(fullNext, forType: .string)
                     let pasteCount = pasteboard.changeCount
                     self.postSyntheticKey(0x09, flags: .maskCommand) // Cmd+V
-                    usleep(65_000)
+                    usleep(105_000)
                     if fullNext.count <= 120 && !fullNext.contains("\n") {
                         self.postReselectLeft(count: fullNext.count)
                         nowReselected = true
@@ -1253,7 +1270,7 @@ final class RustBridge {
             }
             self.postSyntheticKey(0x08, flags: .maskCommand) // Cmd+C
 
-            let copyDeadline = Date().addingTimeInterval(0.22)
+            let copyDeadline = Date().addingTimeInterval(0.30)
             while pasteboard.changeCount == beforeCount && Date() < copyDeadline {
                 usleep(12_000)
             }
@@ -1264,11 +1281,12 @@ final class RustBridge {
                 guard let (nextText, nextMode) = self.callCycleSmartCase(text: selected, prevMode: nil) else {
                     return
                 }
+                _ = self.bumpClipboardRestoreGen()
                 pasteboard.clearContents()
                 pasteboard.setString(nextText, forType: .string)
                 let pasteCount = pasteboard.changeCount
                 self.postSyntheticKey(0x09, flags: .maskCommand) // Cmd+V
-                usleep(75_000)
+                usleep(105_000)
                 var reselected = false
                 if nextText.count <= 120 && !nextText.contains("\n") {
                     self.postReselectLeft(count: nextText.count)

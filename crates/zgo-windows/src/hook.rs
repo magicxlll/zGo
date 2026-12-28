@@ -92,6 +92,17 @@ pub fn held_ctrl_keys() -> impl Iterator<Item = (VIRTUAL_KEY, bool)> {
     .map(|(_, vk, extended)| (vk, extended))
 }
 
+/// Physically held Shift keys as `(virtual key, extended)`.
+pub fn held_shift_keys() -> impl Iterator<Item = (VIRTUAL_KEY, bool)> {
+    [
+        (&SHIFT_LEFT, VK_LSHIFT, false),
+        (&SHIFT_RIGHT, VK_RSHIFT, false),
+    ]
+    .into_iter()
+    .filter(|(held, ..)| held.load(Ordering::Relaxed))
+    .map(|(_, vk, extended)| (vk, extended))
+}
+
 #[inline]
 pub fn is_alt_down() -> bool {
     ALT_LEFT.load(Ordering::Relaxed) || ALT_RIGHT.load(Ordering::Relaxed)

@@ -313,7 +313,7 @@ fn default_convert_hotkey() -> String {
 }
 
 fn default_smart_case_hotkey() -> String {
-    "shift_a".to_string()
+    "ctrl_shift_a".to_string()
 }
 
 fn default_capture_region_hotkey() -> String {
@@ -1036,7 +1036,7 @@ mod tests {
         assert_eq!(parsed.ui_style, UiStyle::Paper);
         assert_eq!(parsed.compact_hotkey, "ctrl_shift_z");
         assert_eq!(parsed.convert_hotkey, "ctrl_shift_f6");
-        assert_eq!(parsed.smart_case_hotkey, "shift_a");
+        assert_eq!(parsed.smart_case_hotkey, "ctrl_shift_a");
         assert_eq!(parsed.status.engine, "zGo Core");
         assert_eq!(parsed.status.app_profile, "normal");
         assert_eq!(parsed.ota.state, "idle");

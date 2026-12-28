@@ -13,18 +13,19 @@ use std::{
 use windows::{
     Win32::Networking::WinHttp::{
         URL_COMPONENTS, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_ADDREQ_FLAG_ADD,
-        WINHTTP_ADDREQ_FLAG_REPLACE, WINHTTP_FLAG_SECURE, WINHTTP_OPTION_REDIRECT_POLICY,
+        WINHTTP_ADDREQ_FLAG_REPLACE, WINHTTP_DISABLE_REDIRECTS, WINHTTP_FLAG_SECURE,
+        WINHTTP_OPTION_DISABLE_FEATURE, WINHTTP_OPTION_REDIRECT_POLICY,
         WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP, WINHTTP_QUERY_CONTENT_LENGTH,
-        WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE, WinHttpAddRequestHeaders,
-        WinHttpCloseHandle, WinHttpConnect, WinHttpCrackUrl, WinHttpOpen, WinHttpOpenRequest,
-        WinHttpQueryDataAvailable, WinHttpQueryHeaders, WinHttpReadData, WinHttpReceiveResponse,
-        WinHttpSendRequest, WinHttpSetOption, WinHttpSetTimeouts,
+        WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_LOCATION, WINHTTP_QUERY_STATUS_CODE,
+        WinHttpAddRequestHeaders, WinHttpCloseHandle, WinHttpConnect, WinHttpCrackUrl, WinHttpOpen,
+        WinHttpOpenRequest, WinHttpQueryDataAvailable, WinHttpQueryHeaders, WinHttpReadData,
+        WinHttpReceiveResponse, WinHttpSendRequest, WinHttpSetOption, WinHttpSetTimeouts,
     },
     core::{PCWSTR, PWSTR, w},
 };
 use zgo_core::updater::{
-    OtaStatus, is_allowed_ota_url, parse_github_release, parse_sha256sums, sha256_file_hex,
-    verify_sha256_hex,
+    OtaStatus, build_direct_ota_status, is_allowed_ota_url, parse_github_release,
+    parse_release_tag_from_url, parse_sha256sums, sha256_file_hex, verify_sha256_hex,
 };
 use zgo_ui::OtaSnapshot;
 
@@ -311,26 +312,174 @@ where
     Ok(out)
 }
 
+fn http_get_redirect_location(url: &str, timeout_ms: i32) -> Result<String, String> {
+    let parsed = parse_https_url(url)?;
+    if !is_allowed_ota_url(url) {
+        return Err("Tên miền cập nhật không nằm trong danh sách cho phép.".to_string());
+    }
+    let user_agent = to_wide_null(&format!("zGo/{}", env!("CARGO_PKG_VERSION")));
+    let session_ptr = unsafe {
+        WinHttpOpen(
+            PCWSTR(user_agent.as_ptr()),
+            WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+            None,
+            None,
+            0,
+        )
+    };
+    if session_ptr.is_null() {
+        return Err("Không khởi tạo được kết nối mạng hệ thống.".to_string());
+    }
+    let session = HInternetGuard(session_ptr);
+    unsafe {
+        let _ = WinHttpSetTimeouts(session.0, timeout_ms, timeout_ms, timeout_ms, timeout_ms);
+    }
+
+    let host_w = to_wide_null(&parsed.host);
+    let connect_ptr = unsafe { WinHttpConnect(session.0, PCWSTR(host_w.as_ptr()), parsed.port, 0) };
+    if connect_ptr.is_null() {
+        return Err("Không kết nối được tới máy chủ cập nhật.".to_string());
+    }
+    let connect = HInternetGuard(connect_ptr);
+
+    let path_w = to_wide_null(&parsed.path_and_query);
+    let request_ptr = unsafe {
+        WinHttpOpenRequest(
+            connect.0,
+            w!("HEAD"),
+            PCWSTR(path_w.as_ptr()),
+            None,
+            None,
+            std::ptr::null(),
+            WINHTTP_FLAG_SECURE,
+        )
+    };
+    if request_ptr.is_null() {
+        return Err("Không tạo được yêu cầu kiểm tra bản cập nhật.".to_string());
+    }
+    let request = HInternetGuard(request_ptr);
+
+    let disable = WINHTTP_DISABLE_REDIRECTS;
+    unsafe {
+        let _ = WinHttpSetOption(
+            Some(request.0),
+            WINHTTP_OPTION_DISABLE_FEATURE,
+            Some(&disable.to_ne_bytes()),
+        );
+        WinHttpSendRequest(request.0, None, None, 0, 0, 0)
+            .map_err(|e| format!("Gửi yêu cầu kiểm tra thất bại: {e}"))?;
+        WinHttpReceiveResponse(request.0, std::ptr::null_mut())
+            .map_err(|e| format!("Không nhận được phản hồi từ máy chủ: {e}"))?;
+    }
+
+    let mut status_code: u32 = 0;
+    let mut status_size: u32 = size_of::<u32>() as u32;
+    unsafe {
+        WinHttpQueryHeaders(
+            request.0,
+            WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+            None,
+            Some((&raw mut status_code).cast()),
+            &mut status_size,
+            std::ptr::null_mut(),
+        )
+        .map_err(|e| format!("Không đọc được mã trạng thái HTTP: {e}"))?;
+    }
+    if !(300..400).contains(&status_code) {
+        return Err(format!(
+            "Máy chủ phát hành không chuyển hướng (HTTP {status_code})."
+        ));
+    }
+
+    let mut buf = vec![0u16; 1024];
+    let mut byte_len = (buf.len() * size_of::<u16>()) as u32;
+    unsafe {
+        WinHttpQueryHeaders(
+            request.0,
+            WINHTTP_QUERY_LOCATION,
+            None,
+            Some(buf.as_mut_ptr().cast()),
+            &mut byte_len,
+            std::ptr::null_mut(),
+        )
+        .map_err(|e| format!("Không đọc được đường dẫn chuyển hướng: {e}"))?;
+    }
+    let units = (byte_len as usize) / size_of::<u16>();
+    let location = wide_slice_to_string(&buf[..units.min(buf.len())]);
+    if location.is_empty() {
+        return Err("Thiếu đường dẫn chuyển hướng bản phát hành.".to_string());
+    }
+    Ok(location)
+}
+
+fn fetch_latest_release_via_redirect(repo: &str) -> Result<OtaStatus, String> {
+    let latest_url = format!("https://github.com/{repo}/releases/latest");
+    let location = http_get_redirect_location(&latest_url, METADATA_TIMEOUT_MS)?;
+    let tag = parse_release_tag_from_url(&location, repo)
+        .ok_or_else(|| "Không xác định được phiên bản từ chuyển hướng GitHub.".to_string())?;
+    let status =
+        build_direct_ota_status(repo, &tag, env!("CARGO_PKG_VERSION"), target_asset_name());
+    if let OtaStatus::UpdateAvailable { ref release, .. } = status
+        && let Some(ref sums_url) = release.sha256sums_url
+    {
+        let sums_bytes = http_get_https(
+            sums_url,
+            "text/plain",
+            METADATA_TIMEOUT_MS,
+            MAX_METADATA_BYTES,
+            |_, _| {},
+        )?;
+        let sums_text = String::from_utf8(sums_bytes)
+            .map_err(|_| "Tệp SHA256SUMS.txt không đúng định dạng UTF-8.".to_string())?;
+        if parse_sha256sums(&sums_text, target_asset_name()).is_none() {
+            return Err(format!(
+                "Bản phát hành {tag} không chứa tệp {} tương thích.",
+                target_asset_name()
+            ));
+        }
+    }
+    Ok(status)
+}
+
 fn fetch_latest_release(repo: &str) -> Result<OtaStatus, String> {
     let repo = repo.trim().trim_matches('/');
     if repo.is_empty() || !repo.contains('/') {
         return Err("Chưa cấu hình kho phát hành cập nhật hợp lệ.".to_string());
     }
     let url = format!("https://api.github.com/repos/{repo}/releases?per_page=15");
-    let bytes = http_get_https(
+    match http_get_https(
         &url,
         "application/vnd.github+json",
         METADATA_TIMEOUT_MS,
         MAX_METADATA_BYTES,
         |_, _| {},
-    )?;
-    let body = String::from_utf8(bytes)
-        .map_err(|_| "Phản hồi thông tin phiên bản không hợp lệ.".to_string())?;
-    Ok(parse_github_release(
-        &body,
-        env!("CARGO_PKG_VERSION"),
-        target_asset_name(),
-    ))
+    ) {
+        Ok(bytes) => {
+            let body = String::from_utf8(bytes)
+                .map_err(|_| "Phản hồi thông tin phiên bản không hợp lệ.".to_string())?;
+            Ok(parse_github_release(
+                &body,
+                env!("CARGO_PKG_VERSION"),
+                target_asset_name(),
+            ))
+        }
+        Err(api_err) => {
+            if api_err.contains("giới hạn truy vấn GitHub") {
+                diag::log(&format!(
+                    "ota API rate limited for repo={repo}; trying releases/latest fallback"
+                ));
+                match fetch_latest_release_via_redirect(repo) {
+                    Ok(status) => Ok(status),
+                    Err(fb_err) => {
+                        diag::log(&format!("ota redirect fallback failed: {fb_err}"));
+                        Err(api_err)
+                    }
+                }
+            } else {
+                Err(api_err)
+            }
+        }
+    }
 }
 
 fn make_snapshot(

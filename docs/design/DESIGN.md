@@ -213,7 +213,7 @@ Base unit: **4px** (`--space-1`..`--space-8`).
 | `Global` | Mở menu nhanh | `Ctrl+Shift+Z` | `compact_hotkey` |
 | `Global` | Cứu chữ | `Ctrl+Shift+R` | `rescue_hotkey` |
 | `Global` | Đổi mã Clipboard | `Ctrl+Shift+F6` | `convert_hotkey` |
-| `Global` | Đổi chữ Hoa / Thường thông minh | `Shift+A` (khi bôi đen) | `smart_case_hotkey` |
+| `Global` | Đổi chữ Hoa / Thường thông minh | `Ctrl+Shift+A` (khi bôi đen) | `smart_case_hotkey` |
 | `Global` | Tìm kiếm tệp | `Alt+Shift+Space` | `search_hotkey` |
 | `Global` | Dịch vùng chọn | `Ctrl+Shift+D` | `translate.hotkey_selection` |
 | `Global` | OCR màn hình | `Ctrl+Shift+O` | `translate.hotkey_ocr` |

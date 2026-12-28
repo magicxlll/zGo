@@ -319,9 +319,14 @@ pub fn run_sender_loop(shared: Arc<SharedApp>, rx: Receiver<SendJob>) {
                 forward_deletes,
                 pace_ms,
             } => {
+                // Temporarily release both Ctrl and Shift so `VK_BACK`, `VK_DELETE`, `VK_LEFT`,
+                // and `VK_RIGHT` never become `Shift+Left` (selecting the closing bracket) or
+                // `Shift+Delete` (cutting text).
                 let held_ctrl: Vec<_> = hook::held_ctrl_keys().collect();
-                if !held_ctrl.is_empty() {
+                let held_shift: Vec<_> = hook::held_shift_keys().collect();
+                if !held_ctrl.is_empty() || !held_shift.is_empty() {
                     push_ctrl_keys(&mut buf, &held_ctrl, KEYEVENTF_KEYUP);
+                    push_ctrl_keys(&mut buf, &held_shift, KEYEVENTF_KEYUP);
                     delivered &= flush_inputs(&buf);
                     buf.clear();
                 }
@@ -348,10 +353,12 @@ pub fn run_sender_loop(shared: Arc<SharedApp>, rx: Receiver<SendJob>) {
                     push_vk_tap(&mut buf, VK_RIGHT, true);
                 }
                 delivered &= flush_inputs(&buf);
-                if !held_ctrl.is_empty() {
-                    let still_held: Vec<_> = hook::held_ctrl_keys().collect();
+                if !held_ctrl.is_empty() || !held_shift.is_empty() {
+                    let still_ctrl: Vec<_> = hook::held_ctrl_keys().collect();
+                    let still_shift: Vec<_> = hook::held_shift_keys().collect();
                     buf.clear();
-                    push_ctrl_keys(&mut buf, &still_held, KEYBD_EVENT_FLAGS(0));
+                    push_ctrl_keys(&mut buf, &still_ctrl, KEYBD_EVENT_FLAGS(0));
+                    push_ctrl_keys(&mut buf, &still_shift, KEYBD_EVENT_FLAGS(0));
                     delivered &= flush_inputs(&buf);
                 }
             }
