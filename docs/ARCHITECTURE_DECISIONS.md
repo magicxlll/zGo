@@ -41,3 +41,13 @@
 - **Bối cảnh:** Chính sách 0đ không dùng chứng chỉ trả phí, nhưng ký ad-hoc làm người dùng phải xóa và cấp lại quyền sau mỗi bản.
 - **Quyết định:** Một chứng chỉ tự ký cố định, khóa riêng chỉ nằm trên máy người phát hành; CI build Windows vào bản nháp, bản macOS được ký tại máy rồi ghép vào. Điều kiện chữ ký công khai được ghi trong repo; bản phát hành phải thỏa điều kiện đó. Trình cập nhật từ chối gói có chữ ký khác.
 - **Kết quả:** Hai bản build khác `cdhash` cùng thỏa một điều kiện chữ ký. Ứng dụng vẫn chưa được Apple công chứng nên lần mở đầu tiên sau khi tải bằng trình duyệt vẫn có cảnh báo của Gatekeeper.
+
+### Case: Pure-Rust Super Clipboard Crate (`crates/zgo-clipboard`)
+- **Bối cảnh:** Cần tích hợp trình quản lý lịch sử Clipboard nâng cao (bền vững qua khởi động lại, tìm mờ/regex/`#tag`, che mật khẩu/API key, biến đổi văn bản offline, dán gộp `Ctrl+Click`, hàng đợi dán FIFO/LIFO, lưu ảnh & OCR) cho cả Windows và macOS mà không thêm phụ thuộc C hay nền tảng web ngoài.
+- **Quyết định:** Tách lớp thành crate thuần Rust `crates/zgo-clipboard` (chỉ dùng `serde`, `serde_json`, `sha2`, `regex`, `zgo-core`), lưu lịch sử tại `clipboard_history.json` (ghi nguyên tử) + ảnh tại `clipboard_media/<hash>.png` (trần 50 MB), và phơi bày qua C-ABI `ZgoClipboard` (7 hàm `extern "C"` bọc `catch_unwind`).
+- **Kết quả:** Dùng chung một lõi logic trên Windows và macOS, 4/4 test tích hợp + FFI round-trip PASS, biên dịch chéo sạch 0 cảnh báo.
+
+### Case: Native + Canvas Hybrid Capture & Screen Recording Studio (`capture.html`)
+- **Bối cảnh:** Cần tính năng chụp vùng/toàn màn hình, quay phim màn hình kèm 11 công cụ ghi chú nâng cao và tự động chép ảnh chụp vào Clipboard mà không kéo binary nặng hay phụ thuộc đám mây.
+- **Quyết định:** Thiết kế `crates/zgo-ui/assets/capture.html` (`960×640`, offline *Warm Paper & Matte Ink* + *Liquid Glass*) đảm nhiệm canvas ghi chú (mũi tên, đường thẳng, khung, elip, bút vẽ, bút dạ quang, chữ inline, đánh số bước, làm mờ, đèn rọi, cắt ảnh, undo/redo, dải nhiều ảnh). Lớp native Windows (`capture.rs`) dùng bộ mã hóa PNG thuần Rust (`flate2`), `CF_DIB`+`PNG` kép cho Clipboard, và quay video ưu tiên `ffmpeg gdigrab` (fallback 0-dep WinRT `JpegEncoderId` + muxer RIFF MJPEG `.avi`); lớp macOS (`CaptureService.swift`) dùng `/usr/sbin/screencapture` + `AVCaptureSession`/`AVCaptureScreenInput` + `Vision` OCR.
+- **Kết quả:** Chụp ảnh tự động vào Clipboard tức thì, ghi chú cập nhật lại Clipboard có debounce, 0 phụ thuộc trả phí.

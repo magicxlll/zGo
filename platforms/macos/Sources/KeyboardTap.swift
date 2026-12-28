@@ -24,16 +24,22 @@ private let kKeyCodeSpace: CGKeyCode = 0x31
 private let kKeyCodeTab: CGKeyCode = 0x30
 private let kKeyCodeEscape: CGKeyCode = 0x35
 private let kKeyCodeRightArrow: CGKeyCode = 0x7C
+private let kKeyCodeLeftArrow: CGKeyCode = 0x7B
+private let kKeyCodeForwardDelete: CGKeyCode = 0x75
 private let kKeyCodeR: CGKeyCode = 0x0F
 private let kKeyCodeA: CGKeyCode = 0x00
+private let kKeyCodeB: CGKeyCode = 0x0B
 private let kKeyCodeZ: CGKeyCode = 0x06
 private let kKeyCodeC: CGKeyCode = 0x08
+private let kKeyCodeV: CGKeyCode = 0x09
+private let kKeyCodeS: CGKeyCode = 0x01
 private let kKeyCodeM: CGKeyCode = 0x2E
 private let kKeyCodeD: CGKeyCode = 0x02
 private let kKeyCodeF: CGKeyCode = 0x03
 private let kKeyCodeO: CGKeyCode = 0x1F
 private let kKeyCodeQ: CGKeyCode = 0x0C
 private let kKeyCodeT: CGKeyCode = 0x11
+private let kKeyCodeGrave: CGKeyCode = 0x32
 private let kKeyCodeF6: CGKeyCode = 0x61
 
 private let kNavigationKeyCodes: Set<CGKeyCode> = [
@@ -65,6 +71,7 @@ enum ZgoAction {
     case passThrough
     case consume
     case replace(backspaces: Int, text: String)
+    case replaceCursor(backspaces: Int, text: String, moveLeft: Int, moveRight: Int, forwardDeletes: Int)
 
     static func parse(json: String?) -> ZgoAction {
         guard let obj = jsonObject(json), let kind = obj["kind"] as? String else {
@@ -77,6 +84,19 @@ enum ZgoAction {
             let bs = (obj["backspaces"] as? NSNumber)?.intValue ?? 0
             let text = (obj["text"] as? String) ?? ""
             return .replace(backspaces: max(0, bs), text: text)
+        case "replace_cursor":
+            let bs = (obj["backspaces"] as? NSNumber)?.intValue ?? 0
+            let text = (obj["text"] as? String) ?? ""
+            let ml = (obj["move_left"] as? NSNumber)?.intValue ?? 0
+            let mr = (obj["move_right"] as? NSNumber)?.intValue ?? 0
+            let fd = (obj["forward_deletes"] as? NSNumber)?.intValue ?? 0
+            return .replaceCursor(
+                backspaces: max(0, bs),
+                text: text,
+                moveLeft: max(0, ml),
+                moveRight: max(0, mr),
+                forwardDeletes: max(0, fd)
+            )
         default:
             return .passThrough
         }
@@ -117,6 +137,11 @@ final class KeyboardTap {
         var rescueHotkey = "ctrl_shift_r"
         var convertHotkey = "ctrl_shift_f6"
         var smartCaseHotkey = "shift_a"
+        var captureRegionHotkey = "alt_shift_c"
+        var captureFullscreenHotkey = "alt_shift_f"
+        var captureRecordHotkey = "alt_shift_r"
+        var clipboardHotkey = "ctrl_shift_v"
+        var clipboardStackHotkey = "ctrl_shift_b"
         var translateHotkeys = TranslateHotkeys()
         var accelBackspace = true
         var terminalPaceMs = 0
@@ -141,6 +166,12 @@ final class KeyboardTap {
         case translateScreenRegion
         case openTranslate
         case openSearch
+        case openCapture
+        case captureRegion
+        case captureFullscreen
+        case captureRecordToggle
+        case openClipboard
+        case pasteStackNext
     }
 
     /// Subset of the core `InputPolicy` the tap needs.
@@ -435,6 +466,26 @@ final class KeyboardTap {
             send(.openSearch)
             return nil
         }
+        if matchesExtraHotkey(config.captureRegionHotkey, keyCode: keyCode, mods: mods) {
+            send(.captureRegion)
+            return nil
+        }
+        if matchesExtraHotkey(config.captureFullscreenHotkey, keyCode: keyCode, mods: mods) {
+            send(.captureFullscreen)
+            return nil
+        }
+        if matchesExtraHotkey(config.captureRecordHotkey, keyCode: keyCode, mods: mods) {
+            send(.captureRecordToggle)
+            return nil
+        }
+        if matchesExtraHotkey(config.clipboardHotkey, keyCode: keyCode, mods: mods) {
+            send(.openClipboard)
+            return nil
+        }
+        if matchesExtraHotkey(config.clipboardStackHotkey, keyCode: keyCode, mods: mods) {
+            send(.pasteStackNext)
+            return nil
+        }
 
         // Password fields: the system hides these keys from other taps, and zGo stays out as well.
         if config.excluded || IsSecureEventInputEnabled() {
@@ -513,6 +564,16 @@ final class KeyboardTap {
                 endWord()
                 return pass
             }
+            // Remote desktop clients sometimes emit keyCode 0 carrying a control scalar.
+            if scalar == " " {
+                return handleKey(ZGO_KEY_SPACE, typed: " ", pass: pass, proxy: proxy, config)
+            }
+            if scalar == "\r" || scalar == "\n" {
+                return handleEnter(plain: mods.isEmpty, pass: pass, proxy: proxy, config)
+            }
+            if scalar == "\t" {
+                return handleKey(ZGO_KEY_TAB, typed: nil, pass: pass, proxy: proxy, config)
+            }
             return handleKey(ZGO_KEY_CHAR, typed: scalar, pass: pass, proxy: proxy, config)
         }
     }
@@ -527,6 +588,18 @@ final class KeyboardTap {
             return nil
         case let .replace(backspaces, text):
             emitReplacement(backspaces: backspaces, text: text, proxy: proxy, config: config)
+            return nil
+        case let .replaceCursor(backspaces, text, moveLeft, moveRight, forwardDeletes):
+            emitReplacement(backspaces: backspaces, text: text, proxy: proxy, config: config)
+            for _ in 0..<forwardDeletes {
+                post(keyCode: kKeyCodeForwardDelete, flags: [], proxy: proxy)
+            }
+            for _ in 0..<moveLeft {
+                post(keyCode: kKeyCodeLeftArrow, flags: [], proxy: proxy)
+            }
+            for _ in 0..<moveRight {
+                post(keyCode: kKeyCodeRightArrow, flags: [], proxy: proxy)
+            }
             return nil
         }
     }
@@ -782,6 +855,52 @@ final class KeyboardTap {
         }
     }
 
+    private func matchesExtraHotkey(_ hotkey: String, keyCode: CGKeyCode, mods: CGEventFlags) -> Bool {
+        switch hotkey {
+        case "alt_shift_c": return keyCode == kKeyCodeC && mods == [.maskAlternate, .maskShift]
+        case "ctrl_shift_s": return keyCode == kKeyCodeS && mods == [.maskControl, .maskShift]
+        case "ctrl_alt_c": return keyCode == kKeyCodeC && mods == [.maskControl, .maskAlternate]
+        case "alt_shift_f": return keyCode == kKeyCodeF && mods == [.maskAlternate, .maskShift]
+        case "ctrl_alt_f": return keyCode == kKeyCodeF && mods == [.maskControl, .maskAlternate]
+        case "alt_shift_r": return keyCode == kKeyCodeR && mods == [.maskAlternate, .maskShift]
+        case "ctrl_alt_r": return keyCode == kKeyCodeR && mods == [.maskControl, .maskAlternate]
+        case "ctrl_shift_v": return keyCode == kKeyCodeV && mods == [.maskControl, .maskShift]
+        case "alt_shift_v": return keyCode == kKeyCodeV && mods == [.maskAlternate, .maskShift]
+        case "ctrl_backtick": return keyCode == kKeyCodeGrave && mods == .maskControl
+        case "alt_v": return keyCode == kKeyCodeV && mods == .maskAlternate
+        case "ctrl_shift_b": return keyCode == kKeyCodeB && mods == [.maskControl, .maskShift]
+        case "alt_shift_b": return keyCode == kKeyCodeB && mods == [.maskAlternate, .maskShift]
+        default: return false
+        }
+    }
+
+    /// Pure, thread-safe ANSI keycode fallback used ONLY when remote desktop clients inject
+    /// synthetic CGEvents with an empty unicode string. Never calls TIS APIs off the main thread.
+    private static func ansiKeyCodeToScalar(_ keyCode: CGKeyCode, shift: Bool, caps: Bool) -> UnicodeScalar? {
+        let letters: [CGKeyCode: (String, String)] = [
+            0x00: ("a", "A"), 0x0B: ("b", "B"), 0x08: ("c", "C"), 0x02: ("d", "D"), 0x0E: ("e", "E"),
+            0x03: ("f", "F"), 0x05: ("g", "G"), 0x04: ("h", "H"), 0x22: ("i", "I"), 0x26: ("j", "J"),
+            0x28: ("k", "K"), 0x25: ("l", "L"), 0x2E: ("m", "M"), 0x2D: ("n", "N"), 0x1F: ("o", "O"),
+            0x23: ("p", "P"), 0x0C: ("q", "Q"), 0x0F: ("r", "R"), 0x01: ("s", "S"), 0x11: ("t", "T"),
+            0x20: ("u", "U"), 0x09: ("v", "V"), 0x0D: ("w", "W"), 0x07: ("x", "X"), 0x10: ("y", "Y"),
+            0x06: ("z", "Z"),
+        ]
+        if let (lo, hi) = letters[keyCode] {
+            return (shift != caps ? hi : lo).unicodeScalars.first
+        }
+        let others: [CGKeyCode: (String, String)] = [
+            0x12: ("1", "!"), 0x13: ("2", "@"), 0x14: ("3", "#"), 0x15: ("4", "$"), 0x17: ("5", "%"),
+            0x16: ("6", "^"), 0x1A: ("7", "&"), 0x1C: ("8", "*"), 0x19: ("9", "("), 0x1D: ("0", ")"),
+            0x1B: ("-", "_"), 0x18: ("=", "+"), 0x21: ("[", "{"), 0x1E: ("]", "}"), 0x2A: ("\\", "|"),
+            0x29: (";", ":"), 0x27: ("'", "\""), 0x2B: (",", "<"), 0x2F: (".", ">"), 0x2C: ("/", "?"),
+            0x32: ("`", "~"),
+        ]
+        if let (normal, shifted) = others[keyCode] {
+            return (shift ? shifted : normal).unicodeScalars.first
+        }
+        return nil
+    }
+
     private func singleScalar(of event: CGEvent) -> UnicodeScalar? {
         var chars = [UniChar](repeating: 0, count: 4)
         var actualLength = 0
@@ -790,9 +909,18 @@ final class KeyboardTap {
             actualStringLength: &actualLength,
             unicodeString: &chars
         )
-        guard actualLength > 0 else { return nil }
-        let scalars = String(utf16CodeUnits: chars, count: actualLength).unicodeScalars
-        return scalars.count == 1 ? scalars.first : nil
+        if actualLength > 0 {
+            let scalars = String(utf16CodeUnits: chars, count: actualLength).unicodeScalars
+            if scalars.count == 1 { return scalars.first }
+        }
+        let mods = event.flags.intersection([.maskCommand, .maskControl, .maskAlternate])
+        guard mods.isEmpty else { return nil }
+        let keyCode = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))
+        return Self.ansiKeyCodeToScalar(
+            keyCode,
+            shift: event.flags.contains(.maskShift),
+            caps: event.flags.contains(.maskAlphaShift)
+        )
     }
 
     // MARK: - Synthetic events
@@ -817,7 +945,7 @@ final class KeyboardTap {
             if let proxy = proxy {
                 event.tapPostEvent(proxy)
             } else {
-                event.post(tap: .cghidEventTap)
+                event.post(tap: .cgSessionEventTap)
             }
         }
     }

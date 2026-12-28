@@ -462,7 +462,7 @@ mod tests {
     #[test]
     fn config_patch_preserves_fields_the_host_does_not_know() {
         let original = json!({
-            "schema_version": 1,
+            "schema_version": zgo_core::config::CONFIG_SCHEMA_VERSION,
             "vn_word_overrides": { "her": "hẻ" },
             "cad_smart_mode": false,
             "browser_apps": ["only.browser"],

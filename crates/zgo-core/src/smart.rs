@@ -115,6 +115,71 @@ fn parse_list_prefix(line: &str) -> Option<ListMatch<'_>> {
     None
 }
 
+/// Maps an opening bracket or quote character to its matching closer.
+pub const fn smart_bracket_pair(ch: char) -> Option<char> {
+    match ch {
+        '(' => Some(')'),
+        '[' => Some(']'),
+        '{' => Some('}'),
+        '"' => Some('"'),
+        '\'' => Some('\''),
+        '`' => Some('`'),
+        _ => None,
+    }
+}
+
+/// Returns `true` if `ch` is a closing bracket or symmetric quote eligible for overtype/exit.
+pub const fn is_smart_bracket_closer(ch: char) -> bool {
+    matches!(ch, ')' | ']' | '}' | '"' | '\'' | '`')
+}
+
+/// Returns `true` if `ch` triggers automatic trailing space insertion.
+pub const fn is_auto_space_punct(ch: char) -> bool {
+    matches!(ch, '.' | ',' | ';' | ':' | '!' | '?')
+}
+
+/// Determines whether auto-spacing after `punct` should be suppressed based on context before it.
+pub fn should_suppress_auto_space(
+    punct: char,
+    line_before: &str,
+    is_browser_omnibox: bool,
+    code_token_bypass: bool,
+) -> bool {
+    if code_token_bypass {
+        return true;
+    }
+    let Some(prev) = line_before.chars().next_back() else {
+        return true;
+    };
+    if prev.is_whitespace() {
+        return true;
+    }
+    // Avoid doubling punctuation like `..`, `?!`, `!!` or opening brackets like `(.`.
+    if is_auto_space_punct(prev) || matches!(prev, '(' | '[' | '{' | '/' | '\\') {
+        return true;
+    }
+    // Preserve decimals (`3.14`), thousands (`1,000`), and versions (`v0.0.19`).
+    if matches!(punct, '.' | ',') && prev.is_ascii_digit() {
+        return true;
+    }
+    if matches!(punct, '.' | ':') {
+        let token = line_before.rsplit(char::is_whitespace).next().unwrap_or("");
+        if token.contains('@')
+            || token.contains("://")
+            || token.contains('/')
+            || token.contains('\\')
+            || token.to_ascii_lowercase().starts_with("www.")
+        {
+            return true;
+        }
+        // In a browser address bar, avoid turning `google.com` into `google. com`.
+        if is_browser_omnibox && !line_before.contains(char::is_whitespace) {
+            return true;
+        }
+    }
+    false
+}
+
 /// Computes smart continuation, outdent, or list-exit action when pressing `Enter`.
 pub fn compute_smart_enter(line_before_cursor: &str) -> SmartEnterResult {
     let line = line_before_cursor

@@ -30,7 +30,102 @@ fn apply_action(screen: &mut String, key: SessionKey, action: SessionAction) {
             }
             screen.push_str(&text);
         }
+        SessionAction::ReplaceCursor {
+            backspaces,
+            text,
+            move_left,
+            move_right,
+            forward_deletes,
+        } => {
+            for _ in 0..backspaces {
+                screen.pop();
+            }
+            screen.push_str(&text);
+            let _ = (move_left, move_right, forward_deletes);
+        }
     }
+}
+
+fn apply_action_cursor(
+    screen: &mut String,
+    caret: &mut usize,
+    key: SessionKey,
+    action: SessionAction,
+) {
+    let char_count = |s: &str| s.chars().count();
+    let byte_idx = |s: &str, ci: usize| s.char_indices().nth(ci).map(|(i, _)| i).unwrap_or(s.len());
+    match action {
+        SessionAction::PassThrough => {
+            let ch = match key {
+                SessionKey::Char(c) => Some(c),
+                SessionKey::Space => Some(' '),
+                SessionKey::Enter => Some('\n'),
+                SessionKey::Tab => Some('\t'),
+                SessionKey::Backspace => {
+                    if *caret > 0 {
+                        let start = byte_idx(screen, *caret - 1);
+                        let end = byte_idx(screen, *caret);
+                        screen.replace_range(start..end, "");
+                        *caret -= 1;
+                    }
+                    None
+                }
+                SessionKey::Escape | SessionKey::Boundary => None,
+            };
+            if let Some(c) = ch {
+                let pos = byte_idx(screen, *caret);
+                screen.insert(pos, c);
+                *caret += 1;
+            }
+        }
+        SessionAction::Consume => {}
+        SessionAction::Replace { backspaces, text } => {
+            let del_start = caret.saturating_sub(backspaces);
+            let s = byte_idx(screen, del_start);
+            let e = byte_idx(screen, *caret);
+            screen.replace_range(s..e, &text);
+            *caret = del_start + char_count(&text);
+        }
+        SessionAction::ReplaceCursor {
+            backspaces,
+            text,
+            move_left,
+            move_right,
+            forward_deletes,
+        } => {
+            let del_start = caret.saturating_sub(backspaces);
+            let s = byte_idx(screen, del_start);
+            let e = byte_idx(screen, *caret);
+            screen.replace_range(s..e, &text);
+            *caret = del_start + char_count(&text);
+            for _ in 0..forward_deletes {
+                if *caret < char_count(screen) {
+                    let fs = byte_idx(screen, *caret);
+                    let fe = byte_idx(screen, *caret + 1);
+                    screen.replace_range(fs..fe, "");
+                }
+            }
+            *caret = caret.saturating_sub(move_left);
+            *caret = (*caret + move_right).min(char_count(screen));
+        }
+    }
+}
+
+fn type_with_cursor(session: &mut TypingSession, seq: &str) -> (String, usize) {
+    let mut screen = String::new();
+    let mut caret = 0usize;
+    for c in seq.chars() {
+        let key = match c {
+            '\x08' => SessionKey::Backspace,
+            '\n' => SessionKey::Enter,
+            '\t' => SessionKey::Tab,
+            ' ' => SessionKey::Space,
+            ch => SessionKey::Char(ch),
+        };
+        let action = session.process_key(key);
+        apply_action_cursor(&mut screen, &mut caret, key, action);
+    }
+    (screen, caret)
 }
 
 fn type_str(session: &mut TypingSession, seq: &str) -> String {
@@ -1472,7 +1567,7 @@ fn swapped_neighbour_keys_are_fixed_when_the_word_ends() {
         ("dduowgnf ", "đường "),
         ("tieegns ", "tiếng "),
         ("htuowng ", "thương "),
-        ("nawgn.", "năng."),
+        ("nawgn.", "năng. "),
         ("nawgn\n", "năng\n"),
         ("tooi nawgn dduwowcj ", "tôi năng được "),
     ] {
@@ -1512,7 +1607,8 @@ fn toggle_gives_back_the_keys_of_a_fixed_word() {
 }
 
 fn assert_typed(method: InputMethod, cases: &[(&str, &str)]) {
-    let cfg = config_with_method(method);
+    let mut cfg = config_with_method(method);
+    cfg.auto_space_punctuation = false;
     for (typed, expected) in cases {
         let mut session = TypingSession::new(&cfg);
         assert_eq!(type_str(&mut session, typed), *expected, "{typed:?}");
@@ -1655,4 +1751,141 @@ fn smart_case_preserves_acronyms_codes_and_cycles() {
         convert_smart_case("ĐƯỜNG ƯỚC Ộ", SmartCaseMode::Title),
         "Đường Ước Ộ"
     );
+}
+
+#[test]
+fn remote_desktop_wildcard_exclusion_and_schema_v2_migration() {
+    let mut old: AppConfig = serde_json::from_value(json!({
+        "schema_version": 1,
+        "excluded_apps": ["mstsc.exe"]
+    }))
+    .unwrap();
+    old.sanitize();
+    assert!(old.is_excluded_app("UltraViewer_Desktop.exe"));
+    assert!(old.is_excluded_app("SkyPC-2.4.exe"));
+    assert!(old.is_excluded_app("C:\\Program Files\\UltraViewer\\UltraViewer_Service.exe"));
+    assert!(old.is_excluded_app("com.skypc.viewer"));
+    assert!(old.is_excluded_app("com.carriez.rustdesk"));
+    assert!(!old.is_excluded_app("chrome.exe"));
+    assert!(old.process_remote_keys);
+    assert!(old.tray_click_toggle);
+    assert!(old.smart_brackets_enabled);
+    assert!(old.auto_space_punctuation);
+}
+
+#[test]
+fn smart_brackets_autopair_overtype_tab_exit_and_backspace() {
+    let cfg = AppConfig::default();
+
+    // Auto-pair + Tab quick-exit
+    let mut session = TypingSession::new(&cfg);
+    let (screen, caret) = type_with_cursor(&mut session, "(hello\t world");
+    assert_eq!(screen, "(hello) world");
+    assert_eq!(caret, screen.chars().count());
+
+    // Vietnamese word finalized before opening bracket
+    let mut session = TypingSession::new(&cfg);
+    let (screen, caret) = type_with_cursor(&mut session, "vieetj(");
+    assert_eq!(screen, "việt()");
+    assert_eq!(caret, 5); // between '(' and ')'
+
+    // Overtype closing bracket/quote
+    let mut session = TypingSession::new(&cfg);
+    let (screen, caret) = type_with_cursor(&mut session, "\"xin chaof\"");
+    assert_eq!(screen, "\"xin chào\"");
+    assert_eq!(caret, screen.chars().count());
+
+    // Empty pair Backspace deletes both chars
+    let mut session = TypingSession::new(&cfg);
+    let (screen, caret) = type_with_cursor(&mut session, "(\x08");
+    assert_eq!(screen, "");
+    assert_eq!(caret, 0);
+
+    // Contraction guard: don't must NOT auto-close apostrophe
+    let mut en_cfg = AppConfig {
+        enabled: false,
+        ..AppConfig::default()
+    };
+    en_cfg.sanitize();
+    let mut session = TypingSession::new(&en_cfg);
+    let (screen, caret) = type_with_cursor(&mut session, "don't");
+    assert_eq!(screen, "don't");
+    assert_eq!(caret, 5);
+
+    // Disabled inside CodeTerminal profile
+    let mut session = TypingSession::new(&cfg);
+    session.set_policy(InputPolicy::resolve(
+        &cfg,
+        AppProfile::CodeTerminal,
+        &FieldHints::default(),
+    ));
+    session.set_profile(AppProfile::CodeTerminal);
+    let (screen, caret) = type_with_cursor(&mut session, "(");
+    assert_eq!(screen, "(");
+    assert_eq!(caret, 1);
+
+    // Yields '[' when Vietnamese bracket keys mode is active
+    let vn_brackets_cfg = AppConfig {
+        brackets: true,
+        ..AppConfig::default()
+    };
+    let mut session = TypingSession::new(&vn_brackets_cfg);
+    let (screen, _) = type_with_cursor(&mut session, "[");
+    assert_eq!(screen, "ơ");
+}
+
+#[test]
+fn auto_space_punctuation_with_smart_guards() {
+    let cfg = AppConfig::default();
+
+    // Adds single space after comma/period and swallows manual duplicate space
+    let mut session = TypingSession::new(&cfg);
+    let (screen, _) = type_with_cursor(&mut session, "xin chaof, thees giois. tot");
+    assert_eq!(screen, "xin chào, thế giói. tot");
+
+    // Ellipsis collapses auto-space cleanly
+    let mut session = TypingSession::new(&cfg);
+    let (screen, _) = type_with_cursor(&mut session, "cho... ");
+    assert_eq!(screen, "cho... ");
+
+    // Decimals, versions, emails, and URLs are preserved without spaces
+    for token in ["3.14", "1,000", "v0.0.19", "user@gmail.com"] {
+        let mut session = TypingSession::new(&AppConfig {
+            enabled: false,
+            ..AppConfig::default()
+        });
+        let (screen, _) = type_with_cursor(&mut session, token);
+        assert_eq!(screen, token, "token={token}");
+    }
+
+    // Browser omnibox preserves domains without space
+    let mut session = TypingSession::new(&AppConfig {
+        enabled: false,
+        ..AppConfig::default()
+    });
+    session.set_profile(AppProfile::BrowserOmnibox);
+    let (screen, _) = type_with_cursor(&mut session, "google.com");
+    assert_eq!(screen, "google.com");
+
+    // Closing bracket absorbs auto-space before closer
+    let mut session = TypingSession::new(&cfg);
+    let (screen, _) = type_with_cursor(&mut session, "(a,)");
+    assert_eq!(screen, "(a,)");
+
+    // Disabled in CodeTerminal and CadClipboard profiles
+    for prof in [AppProfile::CodeTerminal, AppProfile::CadClipboard] {
+        let mut session = TypingSession::new(&cfg);
+        session.set_profile(prof);
+        let (screen, _) = type_with_cursor(&mut session, "a,b");
+        assert_eq!(screen, "a,b", "profile={prof:?}");
+    }
+
+    // Respects setting toggle off
+    let off_cfg = AppConfig {
+        auto_space_punctuation: false,
+        ..AppConfig::default()
+    };
+    let mut session = TypingSession::new(&off_cfg);
+    let (screen, _) = type_with_cursor(&mut session, "a,b");
+    assert_eq!(screen, "a,b");
 }

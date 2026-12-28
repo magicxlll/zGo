@@ -5,6 +5,8 @@ mod autostart;
 #[cfg(windows)]
 mod cad_bridge;
 #[cfg(windows)]
+mod capture;
+#[cfg(windows)]
 mod clipboard;
 #[cfg(windows)]
 mod diag;

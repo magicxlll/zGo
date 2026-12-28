@@ -74,6 +74,17 @@ struct ZgoConfig: Decodable {
     let ghost_in_terminal: Bool
     let private_mode: Bool
     let banking_strip_accents: Bool
+    let process_remote_keys: Bool
+    let tray_click_toggle: Bool
+    let smart_brackets_enabled: Bool
+    let auto_space_punctuation: Bool
+    let capture_auto_copy: Bool
+    let capture_region_hotkey: String
+    let capture_fullscreen_hotkey: String
+    let capture_record_hotkey: String
+    let clipboard_history_enabled: Bool
+    let clipboard_hotkey: String
+    let clipboard_stack_hotkey: String
 
     private enum CodingKeys: String, CodingKey {
         case enabled, input_method, modern_tone, free_tone, restore_non_vn, fix_swapped_keys, w2u, brackets
@@ -84,6 +95,9 @@ struct ZgoConfig: Decodable {
         case ghost_enabled, auto_learn_enabled, smart_enter_enabled, accel_backspace_enabled
         case accel_backspace_speed, ota_auto_check, ota_repo, grammar_engine, search_hotkey
         case ghost_in_terminal, private_mode, banking_strip_accents
+        case process_remote_keys, tray_click_toggle, smart_brackets_enabled, auto_space_punctuation
+        case capture_auto_copy, capture_region_hotkey, capture_fullscreen_hotkey, capture_record_hotkey
+        case clipboard_history_enabled, clipboard_hotkey, clipboard_stack_hotkey
     }
 
     /// Names used by the settings page for settings the core calls differently.
@@ -153,12 +167,21 @@ struct ZgoConfig: Decodable {
         return (parts.last.map(String.init) ?? trimmed).lowercased()
     }
 
+    private static func matchesPattern(_ rawEntry: String, _ normalizedApp: String) -> Bool {
+        let pat = normalizeAppId(rawEntry)
+        guard !pat.isEmpty, !normalizedApp.isEmpty else { return false }
+        if pat.hasSuffix("*") {
+            let prefix = String(pat.dropLast())
+            return !prefix.isEmpty && normalizedApp.hasPrefix(prefix)
+        }
+        return pat == normalizedApp
+    }
+
     private func listContains(_ list: [String], bundleId: String, name: String) -> Bool {
         let b = Self.normalizeAppId(bundleId)
         let n = Self.normalizeAppId(name)
         return list.contains { raw in
-            let entry = Self.normalizeAppId(raw)
-            return !entry.isEmpty && (entry == b || entry == n)
+            Self.matchesPattern(raw, b) || Self.matchesPattern(raw, n)
         }
     }
 

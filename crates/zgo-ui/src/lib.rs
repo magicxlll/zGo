@@ -21,6 +21,12 @@ pub const SEARCH_HTML: &str = include_str!("../assets/search.html");
 /// First-launch macOS permissions onboarding sheet HTML (`560x500`).
 pub const PERMISSIONS_HTML: &str = include_str!("../assets/permissions.html");
 
+/// Standalone Capture & Screen Recording Studio HTML (`960x640`).
+pub const CAPTURE_HTML: &str = include_str!("../assets/capture.html");
+
+/// Standalone Super Clipboard manager HTML (`820x560`).
+pub const CLIPBOARD_HTML: &str = include_str!("../assets/clipboard.html");
+
 /// Official vector brand glyph (`#1B6B5A` lacquer jade + `#F7F6F3` geometric folded-ribbon mark).
 pub const APP_ICON_SVG: &str = include_str!("../../../assets/icons/zgo-logo.svg");
 
@@ -135,6 +141,50 @@ pub enum UiCommand {
     OpenTranslateWithText { text: String },
     /// Opens the standalone instant file & content search window.
     OpenSearch,
+    /// Opens the standalone Capture & Screen Recording Studio window.
+    OpenCapture,
+    /// Starts an interactive screen-region screenshot capture.
+    CaptureRegion,
+    /// Captures the full screen immediately.
+    CaptureFullscreen,
+    /// Starts native screen video recording.
+    CaptureStartRecording { region: bool, mic: bool },
+    /// Stops active native screen video recording.
+    CaptureStopRecording,
+    /// Writes a base64-encoded PNG image onto the OS clipboard.
+    CopyImagePng { data_base64: String },
+    /// Saves a base64-encoded capture image into the user's captures directory.
+    SaveCaptureFile {
+        data_base64: String,
+        filename: String,
+        format: String,
+    },
+    /// Runs native offline OCR on a base64-encoded PNG image and sends text to translator.
+    OcrImagePng { data_base64: String },
+    /// Opens the user's captures folder in Explorer/Finder.
+    OpenCaptureFolder,
+    /// Opens the standalone Super Clipboard window.
+    OpenClipboard,
+    /// Queries local Super Clipboard history.
+    ClipboardQuery {
+        query: String,
+        use_regex: bool,
+        kind: String,
+        source_app: String,
+        tag: String,
+    },
+    /// Pastes a single clipboard item into the previously focused application.
+    ClipboardPaste { id: String, plain_text: bool },
+    /// Merges multiple clipboard items and pastes them into the previously focused app.
+    ClipboardPasteMerged { ids: Vec<String>, separator: String },
+    /// Pops the next item from the paste stack/queue and pastes it.
+    ClipboardPopStack,
+    /// Applies a JSON mutation op on the Super Clipboard store.
+    ClipboardMutate { op: Value },
+    /// Loads a stored clipboard image item into Capture Studio for annotation.
+    ClipboardOpenInCapture { id: String },
+    /// Runs native offline OCR on a stored clipboard image item.
+    ClipboardOcrImage { id: String },
     /// Copies arbitrary UTF-8 text to the OS clipboard without triggering auto-translate.
     CopyText { text: String },
     /// Reads current clipboard text into the translation source editor.
@@ -264,6 +314,26 @@ fn default_convert_hotkey() -> String {
 
 fn default_smart_case_hotkey() -> String {
     "shift_a".to_string()
+}
+
+fn default_capture_region_hotkey() -> String {
+    "alt_shift_c".to_string()
+}
+
+fn default_capture_fullscreen_hotkey() -> String {
+    "alt_shift_f".to_string()
+}
+
+fn default_capture_record_hotkey() -> String {
+    "alt_shift_r".to_string()
+}
+
+fn default_clipboard_hotkey() -> String {
+    "ctrl_shift_v".to_string()
+}
+
+fn default_clipboard_stack_hotkey() -> String {
+    "ctrl_shift_b".to_string()
 }
 
 /// Non-secret metadata for a single translation provider shown in UI.
@@ -495,6 +565,28 @@ pub struct UiSnapshot {
     #[serde(default)]
     pub banking_strip_accents: bool,
     #[serde(default = "default_true")]
+    pub process_remote_keys: bool,
+    #[serde(default = "default_true")]
+    pub tray_click_toggle: bool,
+    #[serde(default = "default_true")]
+    pub smart_brackets_enabled: bool,
+    #[serde(default = "default_true")]
+    pub auto_space_punctuation: bool,
+    #[serde(default = "default_true")]
+    pub capture_auto_copy: bool,
+    #[serde(default = "default_capture_region_hotkey")]
+    pub capture_region_hotkey: String,
+    #[serde(default = "default_capture_fullscreen_hotkey")]
+    pub capture_fullscreen_hotkey: String,
+    #[serde(default = "default_capture_record_hotkey")]
+    pub capture_record_hotkey: String,
+    #[serde(default = "default_true")]
+    pub clipboard_history_enabled: bool,
+    #[serde(default = "default_clipboard_hotkey")]
+    pub clipboard_hotkey: String,
+    #[serde(default = "default_clipboard_stack_hotkey")]
+    pub clipboard_stack_hotkey: String,
+    #[serde(default = "default_true")]
     pub auto_learn_enabled: bool,
     #[serde(default = "default_true")]
     pub smart_enter_enabled: bool,
@@ -562,6 +654,17 @@ impl Default for UiSnapshot {
             ghost_in_terminal: false,
             private_mode: false,
             banking_strip_accents: false,
+            process_remote_keys: true,
+            tray_click_toggle: true,
+            smart_brackets_enabled: true,
+            auto_space_punctuation: true,
+            capture_auto_copy: true,
+            capture_region_hotkey: default_capture_region_hotkey(),
+            capture_fullscreen_hotkey: default_capture_fullscreen_hotkey(),
+            capture_record_hotkey: default_capture_record_hotkey(),
+            clipboard_history_enabled: true,
+            clipboard_hotkey: default_clipboard_hotkey(),
+            clipboard_stack_hotkey: default_clipboard_stack_hotkey(),
             auto_learn_enabled: true,
             smart_enter_enabled: true,
             accel_backspace_enabled: true,
@@ -951,6 +1054,10 @@ mod tests {
             "capture_ocr_translate",
             "open_translate",
             "open_search",
+            "open_capture",
+            "open_clipboard",
+            "btn-top-translate",
+            "max-width: 380px",
             "english_autocorrect",
             "ghost_enabled",
             "btn-theme-cycle",
@@ -999,11 +1106,17 @@ mod tests {
             "auto_learn_enabled",
             "ota_auto_check",
             "update_translate_config",
-            "translate_text",
             "capture_ocr_translate",
-            "speak_text",
             "set_translate_api_key",
             "clear_translate_history",
+            "sw-tray-click-toggle",
+            "sw-process-remote-keys",
+            "sw-smart-brackets",
+            "sw-auto-space-punct",
+            "sw-capture-auto-copy",
+            "sw-clipboard-history",
+            "open_capture",
+            "open_clipboard",
             "reset_defaults",
             "open_config_folder",
             "reinstall_hook",
@@ -1025,6 +1138,50 @@ mod tests {
             assert!(
                 SETTINGS_HTML.contains(needle),
                 "SETTINGS_HTML is missing required feature: {needle}"
+            );
+        }
+        assert!(
+            !SETTINGS_HTML.contains("id=\"tr-input\""),
+            "SETTINGS_HTML must not contain the removed inline translate input box"
+        );
+    }
+
+    #[test]
+    fn capture_and_clipboard_html_satisfy_invariants() {
+        assert_common_design_invariants("CAPTURE_HTML", CAPTURE_HTML);
+        for needle in [
+            "capture_region",
+            "capture_fullscreen",
+            "capture_start_recording",
+            "capture_stop_recording",
+            "copy_image_png",
+            "save_capture_file",
+            "ocr_image_png",
+            "open_capture_folder",
+            "data-style",
+            "prefers-reduced-transparency: reduce",
+        ] {
+            assert!(
+                CAPTURE_HTML.contains(needle),
+                "CAPTURE_HTML missing: {needle}"
+            );
+        }
+
+        assert_common_design_invariants("CLIPBOARD_HTML", CLIPBOARD_HTML);
+        for needle in [
+            "clipboard_query",
+            "clipboard_paste",
+            "clipboard_paste_merged",
+            "clipboard_pop_stack",
+            "clipboard_mutate",
+            "clipboard_open_in_capture",
+            "clipboard_ocr_image",
+            "data-style",
+            "prefers-reduced-transparency: reduce",
+        ] {
+            assert!(
+                CLIPBOARD_HTML.contains(needle),
+                "CLIPBOARD_HTML missing: {needle}"
             );
         }
     }

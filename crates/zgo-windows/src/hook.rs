@@ -436,8 +436,14 @@ fn handle_keyboard(n_code: i32, w_param: WPARAM, l_param: LPARAM) -> Option<LRES
     }
     let kbd = unsafe { &*kbd_ptr };
 
-    // Never re-process our own or any other injected keystrokes.
-    if kbd.dwExtraInfo == ZGO_INJECTED_TAG || (kbd.flags.0 & LLKHF_INJECTED.0) != 0 {
+    // Never re-process zGo's own injected events. For external injected events (remote desktop
+    // hosts such as SkyPC/UltraViewer/RustDesk), honor `process_remote_keys` and skip VK_PACKET.
+    if kbd.dwExtraInfo == ZGO_INJECTED_TAG {
+        return None;
+    }
+    if (kbd.flags.0 & LLKHF_INJECTED.0) != 0
+        && (!shared.process_remote_keys.load(Ordering::Relaxed) || kbd.vkCode == 0xE7)
+    {
         return None;
     }
 
@@ -593,6 +599,65 @@ fn handle_keyboard(n_code: i32, w_param: WPARAM, l_param: LPARAM) -> Option<LRES
         vk,
     ) {
         shared.post_tray(WM_APP_OPEN_SEARCH);
+        return consume_key(vk);
+    }
+
+    // Configurable hotkeys: Capture Studio & Super Clipboard.
+    if matches_translate_hotkey(
+        shared.capture_region_hotkey_packed.load(Ordering::Relaxed),
+        ctrl,
+        shift,
+        alt,
+        win,
+        vk,
+    ) {
+        shared.post_tray(crate::state::WM_APP_CAPTURE_REGION);
+        return consume_key(vk);
+    }
+    if matches_translate_hotkey(
+        shared
+            .capture_fullscreen_hotkey_packed
+            .load(Ordering::Relaxed),
+        ctrl,
+        shift,
+        alt,
+        win,
+        vk,
+    ) {
+        shared.post_tray(crate::state::WM_APP_CAPTURE_FULLSCREEN);
+        return consume_key(vk);
+    }
+    if matches_translate_hotkey(
+        shared.capture_record_hotkey_packed.load(Ordering::Relaxed),
+        ctrl,
+        shift,
+        alt,
+        win,
+        vk,
+    ) {
+        shared.post_tray(crate::state::WM_APP_CAPTURE_RECORD_TOGGLE);
+        return consume_key(vk);
+    }
+    if matches_translate_hotkey(
+        shared.clipboard_hotkey_packed.load(Ordering::Relaxed),
+        ctrl,
+        shift,
+        alt,
+        win,
+        vk,
+    ) {
+        shared.post_tray(crate::state::WM_APP_OPEN_CLIPBOARD);
+        return consume_key(vk);
+    }
+    if matches_translate_hotkey(
+        shared.clipboard_stack_hotkey_packed.load(Ordering::Relaxed),
+        ctrl,
+        shift,
+        alt,
+        win,
+        vk,
+    ) {
+        shared.post_tray(crate::state::WM_APP_PASTE_STACK_NEXT);
         return consume_key(vk);
     }
 
@@ -854,6 +919,32 @@ fn dispatch_action(
         SessionAction::Consume => consume_key(vk),
         SessionAction::Replace { backspaces, text } => {
             let job = replace_job(shared, backspaces, text, profile);
+            if shared.enqueue_send(job) {
+                consume_key(vk)
+            } else {
+                None
+            }
+        }
+        SessionAction::ReplaceCursor {
+            backspaces,
+            text,
+            move_left,
+            move_right,
+            forward_deletes,
+        } => {
+            let pace_ms = if profile == AppProfile::CodeTerminal {
+                shared.terminal_pace_ms.load(Ordering::Relaxed)
+            } else {
+                0
+            };
+            let job = SendJob::ReplaceCursor {
+                backspaces,
+                text,
+                move_left,
+                move_right,
+                forward_deletes,
+                pace_ms,
+            };
             if shared.enqueue_send(job) {
                 consume_key(vk)
             } else {

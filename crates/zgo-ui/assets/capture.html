@@ -1,0 +1,1312 @@
+<!doctype html>
+<html lang="vi" data-theme="system" data-style="paper">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>zGo — Chụp &amp; Quay màn hình</title>
+  <style>
+    /* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5 */
+    /* zGo Capture Studio — 960x640, Warm Paper & Matte Ink + Liquid Glass, 100% offline */
+
+    :root {
+      --bg-canvas: #F7F6F3;
+      --bg-stage: #ECEAE3;
+      --bg-surface: #FFFFFF;
+      --bg-subtle: #EFEDE8;
+      --ink-primary: #161614;
+      --ink-muted: #5F5E58;
+      --border-hairline: #E4E2DA;
+      --border-strong: #CECBC0;
+      --accent: #1B6B5A;
+      --accent-hover: #155648;
+      --accent-soft: #E5F2EE;
+      --accent-ink: #FFFFFF;
+      --danger: #B8322E;
+      --danger-soft: #FBECEB;
+      --warning: #8F5B00;
+      --warning-soft: #FBF3DC;
+      --focus-ring: #1B6B5A;
+      --font-display: 'Iowan Old Style', 'Palatino Linotype', 'Georgia', serif;
+      --font-ui: 'Segoe UI Variable Text', 'SF Pro Text', 'Helvetica Neue', system-ui, sans-serif;
+      --font-mono: 'Cascadia Mono', 'SF Mono', 'JetBrains Mono', ui-monospace, monospace;
+      --radius-xs: 4px;
+      --radius-sm: 6px;
+      --radius-md: 8px;
+      --radius-pill: 999px;
+      --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+      --glass-surface: var(--bg-surface);
+      --glass-border: var(--border-hairline);
+      --glass-shadow: none;
+      --glass-blur: none;
+      color-scheme: light;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --bg-canvas: #121210;
+        --bg-stage: #0B0B0A;
+        --bg-surface: #1A1A17;
+        --bg-subtle: #23231F;
+        --ink-primary: #F2F1EC;
+        --ink-muted: #A3A198;
+        --border-hairline: #2E2E29;
+        --border-strong: #42423B;
+        --accent: #45B59B;
+        --accent-hover: #58C6AC;
+        --accent-soft: #17302A;
+        --accent-ink: #0D1412;
+        --danger: #E86A66;
+        --danger-soft: #351B1A;
+        --warning: #E5B454;
+        --warning-soft: #332711;
+        --focus-ring: #58C6AC;
+        color-scheme: dark;
+      }
+    }
+
+    :root[data-theme="dark"] {
+      --bg-canvas: #121210;
+      --bg-stage: #0B0B0A;
+      --bg-surface: #1A1A17;
+      --bg-subtle: #23231F;
+      --ink-primary: #F2F1EC;
+      --ink-muted: #A3A198;
+      --border-hairline: #2E2E29;
+      --border-strong: #42423B;
+      --accent: #45B59B;
+      --accent-hover: #58C6AC;
+      --accent-soft: #17302A;
+      --accent-ink: #0D1412;
+      --danger: #E86A66;
+      --danger-soft: #351B1A;
+      --warning: #E5B454;
+      --warning-soft: #332711;
+      --focus-ring: #58C6AC;
+      color-scheme: dark;
+    }
+
+    :root[data-style="liquid"] {
+      --glass-surface: rgba(255, 255, 255, 0.54);
+      --glass-border: rgba(255, 255, 255, 0.72);
+      --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 8px 24px rgba(15, 32, 27, 0.08);
+      --glass-blur: blur(26px) saturate(200%);
+    }
+
+    :root[data-style="liquid"][data-theme="dark"] {
+      --glass-surface: rgba(26, 36, 33, 0.58);
+      --glass-border: rgba(255, 255, 255, 0.16);
+      --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 10px 28px rgba(0, 0, 0, 0.36);
+      --glass-blur: blur(26px) saturate(200%);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root[data-style="liquid"]:not([data-theme="light"]) {
+        --glass-surface: rgba(26, 36, 33, 0.58);
+        --glass-border: rgba(255, 255, 255, 0.16);
+        --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 10px 28px rgba(0, 0, 0, 0.36);
+        --glass-blur: blur(26px) saturate(200%);
+      }
+    }
+
+    @media (prefers-reduced-transparency: reduce) {
+      :root[data-style="liquid"] {
+        --glass-surface: var(--bg-surface);
+        --glass-border: var(--border-hairline);
+        --glass-shadow: none;
+        --glass-blur: none;
+      }
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      overflow-x: clip;
+      background-color: var(--bg-canvas);
+      color: var(--ink-primary);
+      font-family: var(--font-ui);
+      font-size: 13px;
+      line-height: 1.35;
+      -webkit-font-smoothing: antialiased;
+      user-select: none;
+    }
+
+    button, input, select { font-family: inherit; font-size: inherit; color: inherit; }
+    :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+    .icon {
+      width: 15px;
+      height: 15px;
+      flex: 0 0 15px;
+      stroke: currentColor;
+      stroke-width: 1.75;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      fill: none;
+    }
+
+    .shell {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      height: 100vh;
+      border-top: 2px solid var(--accent);
+      background: var(--bg-canvas);
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      height: 46px;
+      padding: 0 12px;
+      border-bottom: 1px solid var(--border-hairline);
+      background: var(--glass-surface);
+      -webkit-backdrop-filter: var(--glass-blur);
+      backdrop-filter: var(--glass-blur);
+      flex: 0 0 auto;
+    }
+
+    .bar-group { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .bar-sep { width: 1px; height: 20px; background: var(--border-hairline); margin: 0 2px; }
+
+    .icon-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      height: 30px;
+      min-width: 30px;
+      padding: 0 8px;
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-sm);
+      background: var(--bg-surface);
+      color: var(--ink-primary);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 110ms var(--ease-out), border-color 110ms var(--ease-out), color 110ms var(--ease-out);
+    }
+
+    .icon-btn:hover:not(:disabled) { background: var(--bg-subtle); border-color: var(--border-strong); }
+    .icon-btn:disabled { opacity: 0.42; cursor: not-allowed; }
+    .icon-btn.is-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+    .icon-btn.is-primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+    .icon-btn.is-active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+    .icon-btn.is-danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+
+    .mode-seg {
+      display: inline-flex;
+      padding: 2px;
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-sm);
+      background: var(--bg-subtle);
+      gap: 2px;
+    }
+
+    .seg-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 24px;
+      padding: 0 10px;
+      border: 1px solid transparent;
+      border-radius: var(--radius-xs);
+      background: transparent;
+      color: var(--ink-muted);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+
+    .seg-btn.is-active {
+      background: var(--bg-surface);
+      border-color: var(--accent);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .fname-input {
+      width: 145px;
+      height: 28px;
+      padding: 0 8px;
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-xs);
+      background: var(--bg-surface);
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      user-select: text;
+    }
+
+    .fmt-select {
+      height: 28px;
+      padding: 0 6px;
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-xs);
+      background: var(--bg-surface);
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+    }
+
+    .stage {
+      position: relative;
+      flex: 1 1 auto;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      background: var(--bg-stage);
+    }
+
+    /* Empty State */
+    .empty-card {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 18px;
+      padding: 28px 34px;
+      border: 1px solid var(--border-hairline);
+      border-radius: 12px;
+      background: var(--glass-surface);
+      box-shadow: var(--glass-shadow);
+      -webkit-backdrop-filter: var(--glass-blur);
+      backdrop-filter: var(--glass-blur);
+    }
+
+    .empty-title {
+      margin: 0;
+      font-family: var(--font-display);
+      font-size: 22px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+
+    .empty-tiles {
+      display: grid;
+      grid-template-columns: repeat(4, 132px);
+      gap: 10px;
+    }
+
+    .tile-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      height: 104px;
+      padding: 10px;
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      background: var(--bg-surface);
+      cursor: pointer;
+      transition: transform 120ms var(--ease-out), border-color 120ms var(--ease-out), background-color 120ms var(--ease-out);
+    }
+
+    .tile-btn:hover { border-color: var(--accent); background: var(--accent-soft); transform: translateY(-1px); }
+    .tile-btn.is-primary { border-color: var(--accent); }
+    .tile-label { font-size: 12.5px; font-weight: 600; }
+    .tile-kbd {
+      padding: 2px 6px;
+      border-radius: var(--radius-xs);
+      background: var(--bg-subtle);
+      color: var(--ink-muted);
+      font-family: var(--font-mono);
+      font-size: 10px;
+    }
+
+    .empty-hint { margin: 0; font-size: 11.5px; color: var(--ink-muted); }
+
+    /* Canvas Stage */
+    .canvas-wrap {
+      position: relative;
+      flex: 1 1 auto;
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 14px 18px 82px;
+      overflow: hidden;
+    }
+
+    canvas#studio-canvas {
+      max-width: 100%;
+      max-height: 100%;
+      border-radius: 6px;
+      border: 1px solid var(--border-strong);
+      background: #000;
+      cursor: crosshair;
+      display: block;
+    }
+
+    .inline-text {
+      position: absolute;
+      min-width: 140px;
+      padding: 4px 8px;
+      border: 1.5px solid var(--accent);
+      border-radius: var(--radius-xs);
+      background: rgba(20, 20, 18, 0.88);
+      color: #fff;
+      font-size: 14px;
+      font-weight: 600;
+      outline: none;
+      z-index: 20;
+      user-select: text;
+    }
+
+    /* Multi-shot strip + Floating tool dock */
+    .bottom-dock-wrap {
+      position: absolute;
+      left: 50%;
+      bottom: 12px;
+      transform: translateX(-50%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 7px;
+      max-width: calc(100% - 24px);
+      z-index: 15;
+    }
+
+    .shot-strip {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 6px;
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      background: var(--glass-surface);
+      -webkit-backdrop-filter: var(--glass-blur);
+      backdrop-filter: var(--glass-blur);
+      max-width: 100%;
+      overflow-x: auto;
+    }
+
+    .shot-thumb {
+      width: 52px;
+      height: 34px;
+      border: 1.5px solid var(--border-hairline);
+      border-radius: 4px;
+      padding: 0;
+      overflow: hidden;
+      background: var(--bg-subtle);
+      cursor: pointer;
+      flex: 0 0 auto;
+    }
+
+    .shot-thumb.is-active { border-color: var(--accent); }
+    .shot-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+    .tool-dock {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 5px 8px;
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      background: var(--glass-surface);
+      box-shadow: var(--glass-shadow);
+      -webkit-backdrop-filter: var(--glass-blur);
+      backdrop-filter: var(--glass-blur);
+    }
+
+    .tool-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 30px;
+      height: 30px;
+      padding: 0 5px;
+      border: 1px solid transparent;
+      border-radius: var(--radius-xs);
+      background: transparent;
+      color: var(--ink-primary);
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .tool-btn:hover { background: var(--bg-subtle); }
+    .tool-btn.is-active { background: var(--accent); color: var(--accent-ink); }
+    .tool-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    .swatch {
+      width: 18px;
+      height: 18px;
+      border-radius: var(--radius-pill);
+      border: 1.5px solid rgba(128, 128, 128, 0.4);
+      padding: 0;
+      cursor: pointer;
+      background: transparent;
+    }
+
+    .swatch.is-active { border: 2px solid var(--ink-primary); transform: scale(1.14); }
+
+    /* Video Recorder View */
+    .video-card {
+      width: min(740px, calc(100% - 36px));
+      padding: 20px 22px;
+      border: 1px solid var(--border-hairline);
+      border-radius: 12px;
+      background: var(--glass-surface);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .rec-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .rec-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .rec-timer {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: var(--radius-pill);
+      background: var(--bg-subtle);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .rec-dot { width: 8px; height: 8px; border-radius: 99px; background: var(--border-strong); }
+    .rec-timer.is-rec { background: var(--danger-soft); color: var(--danger); }
+    .rec-timer.is-rec .rec-dot { background: var(--danger); animation: blink 1s infinite; }
+
+    @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
+
+    .rec-preview {
+      min-height: 240px;
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      background: var(--bg-stage);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 18px;
+      text-align: center;
+    }
+
+    .rec-path {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-muted);
+      word-break: break-all;
+      user-select: text;
+    }
+
+    .toast {
+      position: fixed;
+      top: 56px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-4px);
+      padding: 6px 12px;
+      border-radius: var(--radius-pill);
+      background: var(--ink-primary);
+      color: var(--bg-canvas);
+      font-size: 12px;
+      font-weight: 500;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out);
+      z-index: 60;
+    }
+
+    .toast.is-open { opacity: 1; transform: translateX(-50%) translateY(0); }
+    .toast.is-error { background: var(--danger); color: #fff; }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="bar-group">
+        <button type="button" class="icon-btn" id="btn-undo" title="Hoàn tác (Ctrl+Z)" disabled>
+          <svg class="icon" viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
+        </button>
+        <button type="button" class="icon-btn" id="btn-redo" title="Làm lại (Ctrl+Shift+Z)" disabled>
+          <svg class="icon" viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>
+        </button>
+        <span class="bar-sep"></span>
+        <div class="mode-seg" role="tablist">
+          <button type="button" class="seg-btn is-active" id="tab-image" role="tab" aria-selected="true">Ảnh &amp; Ghi chú</button>
+          <button type="button" class="seg-btn" id="tab-video" role="tab" aria-selected="false">Quay màn hình</button>
+        </div>
+      </div>
+
+      <div class="bar-group">
+        <input type="text" class="fname-input" id="filename-input" value="zgo-capture" aria-label="Tên tệp">
+        <select class="fmt-select" id="format-select" aria-label="Định dạng">
+          <option value="png">PNG</option>
+          <option value="jpg">JPG</option>
+          <option value="webp">WEBP</option>
+        </select>
+      </div>
+
+      <div class="bar-group">
+        <button type="button" class="icon-btn is-active" id="btn-auto-copy" title="Tự động chép ảnh chụp vào Clipboard">Tự chép</button>
+        <button type="button" class="icon-btn is-primary" id="btn-copy-img" title="Chép ảnh (Ctrl+C)" disabled>Chép ảnh</button>
+        <button type="button" class="icon-btn" id="btn-save-img" title="Lưu ảnh (Ctrl+S)" disabled>Lưu</button>
+        <button type="button" class="icon-btn" id="btn-ocr-img" title="OCR &amp; Dịch" disabled>OCR</button>
+        <button type="button" class="icon-btn" id="btn-open-folder" title="Mở thư mục lưu">
+          <svg class="icon" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <main class="stage">
+      <!-- Image / Annotation Mode -->
+      <section id="view-image" style="width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;position:relative;">
+        <div class="empty-card" id="empty-state">
+          <h1 class="empty-title">Studio Chụp &amp; Quay màn hình</h1>
+          <div class="empty-tiles">
+            <button type="button" class="tile-btn is-primary" id="tile-region">
+              <svg class="icon" style="width:22px;height:22px;" viewBox="0 0 24 24"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><rect x="8" y="8" width="8" height="8" rx="1"/></svg>
+              <span class="tile-label">Chụp vùng</span>
+              <span class="tile-kbd">Alt+Shift+C</span>
+            </button>
+            <button type="button" class="tile-btn" id="tile-fullscreen">
+              <svg class="icon" style="width:22px;height:22px;" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 20h8M12 17v3"/></svg>
+              <span class="tile-label">Toàn màn</span>
+              <span class="tile-kbd">Alt+Shift+F</span>
+            </button>
+            <button type="button" class="tile-btn" id="tile-record">
+              <svg class="icon" style="width:22px;height:22px;" viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3z"/></svg>
+              <span class="tile-label">Quay phim</span>
+              <span class="tile-kbd">Alt+Shift+R</span>
+            </button>
+            <button type="button" class="tile-btn" id="tile-open">
+              <svg class="icon" style="width:22px;height:22px;" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+              <span class="tile-label">Mở / Dán</span>
+              <span class="tile-kbd">Ctrl+V</span>
+            </button>
+          </div>
+          <input type="file" id="file-open" accept="image/*" hidden>
+          <p class="empty-hint">Kéo thả ảnh vào cửa sổ hoặc nhấn Ctrl+V để dán từ Clipboard</p>
+        </div>
+
+        <div class="canvas-wrap" id="canvas-wrap" hidden>
+          <canvas id="studio-canvas"></canvas>
+          <input type="text" class="inline-text" id="inline-text" placeholder="Nhập ghi chú, Enter..." hidden>
+        </div>
+
+        <div class="bottom-dock-wrap">
+          <div class="shot-strip" id="shot-strip" hidden></div>
+          <div class="tool-dock" role="toolbar" aria-label="Công cụ ghi chú">
+            <button type="button" class="tool-btn is-active" data-tool="arrow" title="Mũi tên (A)">
+              <svg class="icon" viewBox="0 0 24 24"><line x1="5" y1="19" x2="19" y2="5"/><polyline points="9 5 19 5 19 15"/></svg>
+            </button>
+            <button type="button" class="tool-btn" data-tool="line" title="Đường thẳng (L)">
+              <svg class="icon" viewBox="0 0 24 24"><line x1="5" y1="19" x2="19" y2="5"/></svg>
+            </button>
+            <button type="button" class="tool-btn" data-tool="rect" title="Khung chữ nhật (R)">
+              <svg class="icon" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="1.5"/></svg>
+            </button>
+            <button type="button" class="tool-btn" data-tool="ellipse" title="Elip / tròn (O)">
+              <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg>
+            </button>
+            <button type="button" class="tool-btn" data-tool="pen" title="Bút vẽ (P)">
+              <svg class="icon" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
+            </button>
+            <button type="button" class="tool-btn" data-tool="highlighter" title="Bút dạ quang (M)">
+              <svg class="icon" viewBox="0 0 24 24"><path d="M4 20h16"/><path d="M7 16l8-8 3 3-8 8H7v-3z"/></svg>
+            </button>
+            <button type="button" class="tool-btn" data-tool="text" title="Chữ ghi chú (T)">T</button>
+            <button type="button" class="tool-btn" data-tool="step" title="Đánh số bước 1-2-3 (S)">
+              <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M10.5 9.5L12 8v8"/></svg>
+            </button>
+            <button type="button" class="tool-btn" data-tool="blur" title="Làm mờ vùng bí mật (B)">
+              <svg class="icon" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="1.5"/><path d="M4 10h16M4 14h16M10 4v16M14 4v16"/></svg>
+            </button>
+            <button type="button" class="tool-btn" data-tool="spotlight" title="Đèn rọi (H)">
+              <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>
+            </button>
+            <button type="button" class="tool-btn" data-tool="crop" title="Cắt ảnh (C)">
+              <svg class="icon" viewBox="0 0 24 24"><path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/></svg>
+            </button>
+            <span class="bar-sep"></span>
+            <button type="button" class="swatch is-active" data-color="#ef4444" style="background:#ef4444;" aria-label="Đỏ"></button>
+            <button type="button" class="swatch" data-color="#f59e0b" style="background:#f59e0b;" aria-label="Vàng"></button>
+            <button type="button" class="swatch" data-color="#10b981" style="background:#10b981;" aria-label="Xanh lá"></button>
+            <button type="button" class="swatch" data-color="#38bdf8" style="background:#38bdf8;" aria-label="Xanh dương"></button>
+            <button type="button" class="swatch" data-color="#161614" style="background:#161614;" aria-label="Đen"></button>
+            <button type="button" class="swatch" data-color="#ffffff" style="background:#ffffff;" aria-label="Trắng"></button>
+            <span class="bar-sep"></span>
+            <button type="button" class="tool-btn" id="btn-stroke" title="Độ dày nét">4px</button>
+            <button type="button" class="tool-btn" id="btn-reset-shot" title="Khôi phục ảnh gốc" disabled>
+              <svg class="icon" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+            </button>
+            <button type="button" class="tool-btn" id="btn-new-cap" title="Chụp vùng mới">
+              <svg class="icon" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Video Recorder Mode -->
+      <section id="view-video" hidden>
+        <div class="video-card">
+          <div class="rec-head">
+            <div class="rec-controls">
+              <button type="button" class="icon-btn is-primary" id="btn-rec-start">Bắt đầu quay</button>
+              <button type="button" class="icon-btn is-danger" id="btn-rec-stop" disabled>Dừng quay</button>
+              <span class="rec-timer" id="rec-timer"><span class="rec-dot"></span><span id="rec-time-text">00:00</span></span>
+            </div>
+            <div class="rec-controls">
+              <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;">
+                <input type="checkbox" id="chk-rec-region"> Quay vùng chọn
+              </label>
+              <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;">
+                <input type="checkbox" id="chk-rec-mic"> Ghi kèm Mic
+              </label>
+            </div>
+          </div>
+          <div class="rec-preview" id="rec-preview">
+            <div id="rec-status-title" style="font-size:15px;font-weight:600;">Sẵn sàng quay video màn hình</div>
+            <div class="rec-path" id="rec-status-detail">Video sẽ được lưu tự động vào thư mục Pictures/zGo Captures</div>
+            <div class="rec-controls" id="rec-result-actions" hidden>
+              <button type="button" class="icon-btn is-primary" id="btn-rec-open">Mở video</button>
+              <button type="button" class="icon-btn" id="btn-rec-reveal">Hiện trong thư mục</button>
+              <button type="button" class="icon-btn" id="btn-rec-copy-path">Chép đường dẫn</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    (() => {
+      "use strict";
+
+      const hasWinBridge = () => typeof window.ipc !== "undefined" && window.ipc && typeof window.ipc.postMessage === "function";
+      const hasWKWebView = () => typeof window.webkit !== "undefined" && window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.zgo;
+      function post(payload) {
+        if (hasWinBridge()) { window.ipc.postMessage(JSON.stringify(payload)); return; }
+        if (hasWKWebView()) { window.webkit.messageHandlers.zgo.postMessage(payload); return; }
+      }
+      window.__zgoPost = post;
+
+      const $ = (id) => document.getElementById(id);
+      const canvas = $("studio-canvas");
+      const ctx = canvas.getContext("2d");
+      const STROKE_SIZES = [2, 4, 6, 8];
+
+      let autoCopy = true;
+      let tool = "arrow";
+      let color = "#ef4444";
+      let strokeIdx = 1;
+      let shots = [];
+      let activeShotIdx = -1;
+      let drawing = false;
+      let startPt = null;
+      let currentPt = null;
+      let penPoints = [];
+      let pendingTextPt = null;
+      let autoCopyTimer = 0;
+      let recTimer = 0;
+      let recStartedAt = 0;
+      let lastVideoPath = "";
+      let toastTimer = 0;
+
+      function showToast(msg, isError = false) {
+        const el = $("toast");
+        el.textContent = msg;
+        el.className = isError ? "toast is-open is-error" : "toast is-open";
+        window.clearTimeout(toastTimer);
+        toastTimer = window.setTimeout(() => { el.className = "toast"; }, 2600);
+      }
+
+      function applyThemeAndStyle(data) {
+        if (!data) return;
+        document.documentElement.dataset.theme = data.theme === "light" || data.theme === "dark" ? data.theme : "system";
+        document.documentElement.dataset.style = data.ui_style === "liquid" ? "liquid" : "paper";
+        if (typeof data.capture_auto_copy === "boolean") {
+          autoCopy = data.capture_auto_copy;
+          $("btn-auto-copy").classList.toggle("is-active", autoCopy);
+        }
+      }
+
+      function activeShot() {
+        return activeShotIdx >= 0 && activeShotIdx < shots.length ? shots[activeShotIdx] : null;
+      }
+
+      function syncActionButtons() {
+        const s = activeShot();
+        const hasImg = Boolean(s);
+        $("btn-copy-img").disabled = !hasImg;
+        $("btn-save-img").disabled = !hasImg;
+        $("btn-ocr-img").disabled = !hasImg;
+        $("btn-reset-shot").disabled = !hasImg;
+        $("btn-undo").disabled = !s || s.undo.length === 0;
+        $("btn-redo").disabled = !s || s.redo.length === 0;
+        $("empty-state").hidden = hasImg;
+        $("canvas-wrap").hidden = !hasImg;
+      }
+
+      function renderStrip() {
+        const strip = $("shot-strip");
+        if (shots.length <= 1) { strip.hidden = true; strip.textContent = ""; return; }
+        strip.hidden = false;
+        strip.textContent = "";
+        shots.forEach((shot, idx) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = idx === activeShotIdx ? "shot-thumb is-active" : "shot-thumb";
+          const img = document.createElement("img");
+          img.src = shot.thumbUrl;
+          img.alt = `Ảnh ${idx + 1}`;
+          btn.appendChild(img);
+          btn.addEventListener("click", () => {
+            activeShotIdx = idx;
+            redraw();
+            renderStrip();
+            syncActionButtons();
+          });
+          strip.appendChild(btn);
+        });
+      }
+
+      function loadImageFromDataUrl(dataUrl, autoCopiedFlag = false) {
+        const img = new Image();
+        img.onload = () => {
+          shots.push({
+            origImg: img,
+            baseImg: img,
+            w: img.naturalWidth,
+            h: img.naturalHeight,
+            annotations: [],
+            undo: [],
+            redo: [],
+            stepCounter: 1,
+            thumbUrl: dataUrl
+          });
+          activeShotIdx = shots.length - 1;
+          setMode("image");
+          redraw();
+          renderStrip();
+          syncActionButtons();
+          if (autoCopiedFlag) showToast("Đã tự động chép ảnh chụp vào Clipboard");
+        };
+        img.src = dataUrl;
+      }
+
+      function snapshotState(shot) {
+        shot.undo.push({
+          annotations: JSON.parse(JSON.stringify(shot.annotations)),
+          stepCounter: shot.stepCounter,
+          baseSrc: shot.baseImg.src,
+          w: shot.w,
+          h: shot.h
+        });
+        if (shot.undo.length > 40) shot.undo.shift();
+        shot.redo = [];
+      }
+
+      function restoreSnapshot(shot, snap) {
+        shot.annotations = snap.annotations;
+        shot.stepCounter = snap.stepCounter;
+        if (snap.baseSrc !== shot.baseImg.src) {
+          const img = new Image();
+          img.onload = () => {
+            shot.baseImg = img;
+            shot.w = snap.w;
+            shot.h = snap.h;
+            redraw();
+          };
+          img.src = snap.baseSrc;
+        } else {
+          redraw();
+        }
+      }
+
+      function drawAnnotation(targetCtx, ann, baseData) {
+        const lw = ann.width || 4;
+        targetCtx.save();
+        targetCtx.strokeStyle = ann.color;
+        targetCtx.fillStyle = ann.color;
+        targetCtx.lineWidth = lw;
+        targetCtx.lineCap = "round";
+        targetCtx.lineJoin = "round";
+
+        if (ann.type === "arrow") {
+          const dx = ann.x2 - ann.x1, dy = ann.y2 - ann.y1;
+          const angle = Math.atan2(dy, dx);
+          const head = Math.max(12, lw * 3.8);
+          targetCtx.beginPath();
+          targetCtx.moveTo(ann.x1, ann.y1);
+          targetCtx.lineTo(ann.x2, ann.y2);
+          targetCtx.stroke();
+          targetCtx.beginPath();
+          targetCtx.moveTo(ann.x2, ann.y2);
+          targetCtx.lineTo(ann.x2 - head * Math.cos(angle - Math.PI / 6), ann.y2 - head * Math.sin(angle - Math.PI / 6));
+          targetCtx.lineTo(ann.x2 - head * Math.cos(angle + Math.PI / 6), ann.y2 - head * Math.sin(angle + Math.PI / 6));
+          targetCtx.closePath();
+          targetCtx.fill();
+        } else if (ann.type === "line") {
+          targetCtx.beginPath();
+          targetCtx.moveTo(ann.x1, ann.y1);
+          targetCtx.lineTo(ann.x2, ann.y2);
+          targetCtx.stroke();
+        } else if (ann.type === "rect") {
+          targetCtx.strokeRect(ann.x1, ann.y1, ann.x2 - ann.x1, ann.y2 - ann.y1);
+        } else if (ann.type === "ellipse") {
+          const cx = (ann.x1 + ann.x2) / 2, cy = (ann.y1 + ann.y2) / 2;
+          const rx = Math.abs(ann.x2 - ann.x1) / 2, ry = Math.abs(ann.y2 - ann.y1) / 2;
+          targetCtx.beginPath();
+          targetCtx.ellipse(cx, cy, Math.max(1, rx), Math.max(1, ry), 0, 0, Math.PI * 2);
+          targetCtx.stroke();
+        } else if (ann.type === "pen" && ann.points && ann.points.length > 1) {
+          targetCtx.beginPath();
+          targetCtx.moveTo(ann.points[0].x, ann.points[0].y);
+          for (let i = 1; i < ann.points.length; i++) targetCtx.lineTo(ann.points[i].x, ann.points[i].y);
+          targetCtx.stroke();
+        } else if (ann.type === "highlighter" && ann.points && ann.points.length > 1) {
+          targetCtx.globalAlpha = 0.36;
+          targetCtx.lineWidth = lw * 4.2;
+          targetCtx.beginPath();
+          targetCtx.moveTo(ann.points[0].x, ann.points[0].y);
+          for (let i = 1; i < ann.points.length; i++) targetCtx.lineTo(ann.points[i].x, ann.points[i].y);
+          targetCtx.stroke();
+        } else if (ann.type === "text") {
+          const fs = Math.max(16, lw * 5.2);
+          targetCtx.font = `700 ${fs}px "Segoe UI Variable Text", "SF Pro Text", sans-serif`;
+          const m = targetCtx.measureText(ann.text);
+          targetCtx.fillStyle = "rgba(18, 18, 16, 0.72)";
+          targetCtx.fillRect(ann.x - 5, ann.y - fs, m.width + 10, fs + 8);
+          targetCtx.fillStyle = ann.color;
+          targetCtx.fillText(ann.text, ann.x, ann.y);
+        } else if (ann.type === "step") {
+          const r = Math.max(14, lw * 3.5);
+          targetCtx.beginPath();
+          targetCtx.arc(ann.x, ann.y, r, 0, Math.PI * 2);
+          targetCtx.fill();
+          targetCtx.strokeStyle = "#ffffff";
+          targetCtx.lineWidth = 2;
+          targetCtx.stroke();
+          targetCtx.fillStyle = ann.color.toLowerCase() === "#ffffff" ? "#161614" : "#ffffff";
+          targetCtx.font = `700 ${Math.round(r * 1.15)}px "Segoe UI Variable Text", sans-serif`;
+          targetCtx.textAlign = "center";
+          targetCtx.textBaseline = "middle";
+          targetCtx.fillText(String(ann.num), ann.x, ann.y + 0.5);
+        } else if (ann.type === "blur" && baseData) {
+          const x0 = Math.max(0, Math.floor(Math.min(ann.x1, ann.x2)));
+          const y0 = Math.max(0, Math.floor(Math.min(ann.y1, ann.y2)));
+          const x1 = Math.min(baseData.width, Math.ceil(Math.max(ann.x1, ann.x2)));
+          const y1 = Math.min(baseData.height, Math.ceil(Math.max(ann.y1, ann.y2)));
+          const bs = 12;
+          const d = baseData.data;
+          for (let y = y0; y < y1; y += bs) {
+            for (let x = x0; x < x1; x += bs) {
+              const idx = (y * baseData.width + x) * 4;
+              targetCtx.fillStyle = `rgb(${d[idx]},${d[idx + 1]},${d[idx + 2]})`;
+              targetCtx.fillRect(x, y, Math.min(bs, x1 - x), Math.min(bs, y1 - y));
+            }
+          }
+        } else if (ann.type === "spotlight") {
+          const x = Math.min(ann.x1, ann.x2), y = Math.min(ann.y1, ann.y2);
+          const w = Math.abs(ann.x2 - ann.x1), h = Math.abs(ann.y2 - ann.y1);
+          targetCtx.fillStyle = "rgba(0, 0, 0, 0.56)";
+          targetCtx.beginPath();
+          targetCtx.rect(0, 0, canvas.width, canvas.height);
+          targetCtx.rect(x, y, w, h);
+          targetCtx.fill("evenodd");
+          targetCtx.strokeStyle = ann.color;
+          targetCtx.lineWidth = 2;
+          targetCtx.strokeRect(x, y, w, h);
+        }
+        targetCtx.restore();
+      }
+
+      function redraw(previewAnn = null) {
+        const s = activeShot();
+        if (!s) return;
+        if (canvas.width !== s.w || canvas.height !== s.h) {
+          canvas.width = s.w;
+          canvas.height = s.h;
+        }
+        ctx.clearRect(0, 0, s.w, s.h);
+        ctx.drawImage(s.baseImg, 0, 0, s.w, s.h);
+        const needsBase = s.annotations.some((a) => a.type === "blur") || (previewAnn && previewAnn.type === "blur");
+        const baseData = needsBase ? ctx.getImageData(0, 0, s.w, s.h) : null;
+        s.annotations.forEach((a) => drawAnnotation(ctx, a, baseData));
+        if (previewAnn) {
+          if (previewAnn.type === "crop") {
+            ctx.save();
+            ctx.strokeStyle = "#45B59B";
+            ctx.setLineDash([6, 4]);
+            ctx.lineWidth = 2;
+            ctx.strokeRect(previewAnn.x1, previewAnn.y1, previewAnn.x2 - previewAnn.x1, previewAnn.y2 - previewAnn.y1);
+            ctx.restore();
+          } else {
+            drawAnnotation(ctx, previewAnn, baseData);
+          }
+        }
+      }
+
+      function canvasPoint(e) {
+        const r = canvas.getBoundingClientRect();
+        return {
+          x: (e.clientX - r.left) * (canvas.width / r.width),
+          y: (e.clientY - r.top) * (canvas.height / r.height)
+        };
+      }
+
+      function scheduleAutoCopyAnnotated() {
+        if (!autoCopy || !activeShot()) return;
+        window.clearTimeout(autoCopyTimer);
+        autoCopyTimer = window.setTimeout(() => {
+          const b64 = exportPngBase64();
+          if (b64) post({ cmd: "copy_image_png", data_base64: b64 });
+        }, 420);
+      }
+
+      function exportPngBase64() {
+        const s = activeShot();
+        if (!s) return "";
+        redraw();
+        const url = canvas.toDataURL("image/png");
+        return url.split(",")[1] || "";
+      }
+
+      function exportSelectedBase64() {
+        const s = activeShot();
+        if (!s) return { base64: "", format: "png" };
+        redraw();
+        const fmt = $("format-select").value || "png";
+        const mime = fmt === "jpg" ? "image/jpeg" : fmt === "webp" ? "image/webp" : "image/png";
+        const url = canvas.toDataURL(mime, 0.92);
+        return { base64: url.split(",")[1] || "", format: fmt };
+      }
+
+      function applyCrop(x1, y1, x2, y2) {
+        const s = activeShot();
+        if (!s) return;
+        const x = Math.max(0, Math.round(Math.min(x1, x2)));
+        const y = Math.max(0, Math.round(Math.min(y1, y2)));
+        const w = Math.min(s.w - x, Math.round(Math.abs(x2 - x1)));
+        const h = Math.min(s.h - y, Math.round(Math.abs(y2 - y1)));
+        if (w < 12 || h < 12) return;
+        redraw();
+        const tmp = document.createElement("canvas");
+        tmp.width = w; tmp.height = h;
+        tmp.getContext("2d").drawImage(canvas, x, y, w, h, 0, 0, w, h);
+        const croppedUrl = tmp.toDataURL("image/png");
+        const img = new Image();
+        img.onload = () => {
+          snapshotState(s);
+          s.baseImg = img;
+          s.w = w; s.h = h;
+          s.annotations = [];
+          s.thumbUrl = croppedUrl;
+          redraw();
+          renderStrip();
+          syncActionButtons();
+          scheduleAutoCopyAnnotated();
+        };
+        img.src = croppedUrl;
+      }
+
+      canvas.addEventListener("pointerdown", (e) => {
+        const s = activeShot();
+        if (!s || e.button !== 0) return;
+        const pt = canvasPoint(e);
+        if (tool === "text") {
+          pendingTextPt = pt;
+          const inp = $("inline-text");
+          const wrapRect = $("canvas-wrap").getBoundingClientRect();
+          inp.style.left = `${Math.max(12, Math.min(wrapRect.width - 170, e.clientX - wrapRect.left))}px`;
+          inp.style.top = `${Math.max(12, Math.min(wrapRect.height - 44, e.clientY - wrapRect.top))}px`;
+          inp.value = "";
+          inp.hidden = false;
+          inp.focus();
+          return;
+        }
+        if (tool === "step") {
+          snapshotState(s);
+          s.annotations.push({ type: "step", x: pt.x, y: pt.y, color, width: STROKE_SIZES[strokeIdx], num: s.stepCounter++ });
+          redraw();
+          syncActionButtons();
+          scheduleAutoCopyAnnotated();
+          return;
+        }
+        drawing = true;
+        startPt = pt;
+        currentPt = pt;
+        penPoints = [pt];
+        canvas.setPointerCapture(e.pointerId);
+      });
+
+      canvas.addEventListener("pointermove", (e) => {
+        if (!drawing || !activeShot()) return;
+        currentPt = canvasPoint(e);
+        if (tool === "pen" || tool === "highlighter") {
+          penPoints.push(currentPt);
+          redraw({ type: tool, points: penPoints, color, width: STROKE_SIZES[strokeIdx] });
+        } else {
+          redraw({ type: tool, x1: startPt.x, y1: startPt.y, x2: currentPt.x, y2: currentPt.y, color, width: STROKE_SIZES[strokeIdx] });
+        }
+      });
+
+      canvas.addEventListener("pointerup", () => {
+        const s = activeShot();
+        if (!drawing || !s) return;
+        drawing = false;
+        const w = STROKE_SIZES[strokeIdx];
+        if (tool === "crop") {
+          applyCrop(startPt.x, startPt.y, currentPt.x, currentPt.y);
+          return;
+        }
+        if (tool === "pen" || tool === "highlighter") {
+          if (penPoints.length > 1) {
+            snapshotState(s);
+            s.annotations.push({ type: tool, points: penPoints.slice(), color, width: w });
+          }
+        } else if (Math.hypot(currentPt.x - startPt.x, currentPt.y - startPt.y) >= 4) {
+          snapshotState(s);
+          s.annotations.push({ type: tool, x1: startPt.x, y1: startPt.y, x2: currentPt.x, y2: currentPt.y, color, width: w });
+        }
+        redraw();
+        syncActionButtons();
+        scheduleAutoCopyAnnotated();
+      });
+
+      $("inline-text").addEventListener("keydown", (e) => {
+        if (e.key === "Escape") { $("inline-text").hidden = true; pendingTextPt = null; }
+        else if (e.key === "Enter") {
+          const val = $("inline-text").value.trim();
+          $("inline-text").hidden = true;
+          const s = activeShot();
+          if (s && pendingTextPt && val) {
+            snapshotState(s);
+            s.annotations.push({ type: "text", x: pendingTextPt.x, y: pendingTextPt.y, text: val, color, width: STROKE_SIZES[strokeIdx] });
+            redraw();
+            syncActionButtons();
+            scheduleAutoCopyAnnotated();
+          }
+          pendingTextPt = null;
+        }
+      });
+
+      function setMode(mode) {
+        const isImg = mode === "image";
+        $("tab-image").classList.toggle("is-active", isImg);
+        $("tab-video").classList.toggle("is-active", !isImg);
+        $("view-image").hidden = !isImg;
+        $("view-video").hidden = isImg;
+      }
+
+      $("tab-image").addEventListener("click", () => setMode("image"));
+      $("tab-video").addEventListener("click", () => setMode("video"));
+      $("tile-region").addEventListener("click", () => post({ cmd: "capture_region" }));
+      $("tile-fullscreen").addEventListener("click", () => post({ cmd: "capture_fullscreen" }));
+      $("tile-record").addEventListener("click", () => setMode("video"));
+      $("tile-open").addEventListener("click", () => $("file-open").click());
+      $("btn-new-cap").addEventListener("click", () => post({ cmd: "capture_region" }));
+      $("btn-open-folder").addEventListener("click", () => post({ cmd: "open_capture_folder" }));
+
+      $("file-open").addEventListener("change", (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => loadImageFromDataUrl(String(reader.result || ""), false);
+        reader.readAsDataURL(file);
+        e.target.value = "";
+      });
+
+      $("btn-auto-copy").addEventListener("click", () => {
+        autoCopy = !autoCopy;
+        $("btn-auto-copy").classList.toggle("is-active", autoCopy);
+        post({ cmd: "update_config", patch: { capture_auto_copy: autoCopy } });
+        showToast(autoCopy ? "Đã bật tự chép Clipboard" : "Đã tắt tự chép Clipboard");
+      });
+
+      $("btn-copy-img").addEventListener("click", () => {
+        const b64 = exportPngBase64();
+        if (b64) { post({ cmd: "copy_image_png", data_base64: b64 }); showToast("Đã chép ảnh vào Clipboard"); }
+      });
+
+      $("btn-save-img").addEventListener("click", () => {
+        const exp = exportSelectedBase64();
+        if (!exp.base64) return;
+        post({ cmd: "save_capture_file", data_base64: exp.base64, filename: $("filename-input").value.trim() || "zgo-capture", format: exp.format });
+      });
+
+      $("btn-ocr-img").addEventListener("click", () => {
+        const b64 = exportPngBase64();
+        if (b64) { post({ cmd: "ocr_image_png", data_base64: b64 }); showToast("Đang nhận diện chữ OCR…"); }
+      });
+
+      $("btn-undo").addEventListener("click", () => {
+        const s = activeShot();
+        if (!s || s.undo.length === 0) return;
+        s.redo.push({ annotations: JSON.parse(JSON.stringify(s.annotations)), stepCounter: s.stepCounter, baseSrc: s.baseImg.src, w: s.w, h: s.h });
+        restoreSnapshot(s, s.undo.pop());
+        syncActionButtons();
+        scheduleAutoCopyAnnotated();
+      });
+
+      $("btn-redo").addEventListener("click", () => {
+        const s = activeShot();
+        if (!s || s.redo.length === 0) return;
+        s.undo.push({ annotations: JSON.parse(JSON.stringify(s.annotations)), stepCounter: s.stepCounter, baseSrc: s.baseImg.src, w: s.w, h: s.h });
+        restoreSnapshot(s, s.redo.pop());
+        syncActionButtons();
+        scheduleAutoCopyAnnotated();
+      });
+
+      $("btn-reset-shot").addEventListener("click", () => {
+        const s = activeShot();
+        if (!s) return;
+        snapshotState(s);
+        s.baseImg = s.origImg;
+        s.w = s.origImg.naturalWidth;
+        s.h = s.origImg.naturalHeight;
+        s.annotations = [];
+        s.stepCounter = 1;
+        redraw();
+        syncActionButtons();
+      });
+
+      $("btn-stroke").addEventListener("click", () => {
+        strokeIdx = (strokeIdx + 1) % STROKE_SIZES.length;
+        $("btn-stroke").textContent = `${STROKE_SIZES[strokeIdx]}px`;
+      });
+
+      document.querySelectorAll("[data-tool]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          tool = btn.dataset.tool;
+          document.querySelectorAll("[data-tool]").forEach((b) => b.classList.toggle("is-active", b === btn));
+        });
+      });
+
+      document.querySelectorAll("[data-color]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          color = btn.dataset.color;
+          document.querySelectorAll("[data-color]").forEach((b) => b.classList.toggle("is-active", b === btn));
+        });
+      });
+
+      function setRecordingUi(isRec) {
+        $("btn-rec-start").disabled = isRec;
+        $("btn-rec-stop").disabled = !isRec;
+        $("rec-timer").classList.toggle("is-rec", isRec);
+        window.clearInterval(recTimer);
+        if (isRec) {
+          recStartedAt = Date.now();
+          $("rec-status-title").textContent = "Đang quay màn hình…";
+          $("rec-result-actions").hidden = true;
+          recTimer = window.setInterval(() => {
+            const sec = Math.floor((Date.now() - recStartedAt) / 1000);
+            const mm = String(Math.floor(sec / 60)).padStart(2, "0");
+            const ss = String(sec % 60).padStart(2, "0");
+            $("rec-time-text").textContent = `${mm}:${ss}`;
+          }, 250);
+        }
+      }
+
+      $("btn-rec-start").addEventListener("click", () => {
+        post({ cmd: "capture_start_recording", region: $("chk-rec-region").checked, mic: $("chk-rec-mic").checked });
+        setRecordingUi(true);
+      });
+
+      $("btn-rec-stop").addEventListener("click", () => {
+        post({ cmd: "capture_stop_recording" });
+        setRecordingUi(false);
+        $("rec-status-title").textContent = "Đang hoàn tất tệp video…";
+      });
+
+      $("btn-rec-open").addEventListener("click", () => {
+        if (lastVideoPath) post({ cmd: "search_open_file", path: lastVideoPath, reveal_folder: false });
+      });
+      $("btn-rec-reveal").addEventListener("click", () => {
+        if (lastVideoPath) post({ cmd: "search_open_file", path: lastVideoPath, reveal_folder: true });
+      });
+      $("btn-rec-copy-path").addEventListener("click", () => {
+        if (lastVideoPath) { post({ cmd: "copy_text", text: lastVideoPath }); showToast("Đã chép đường dẫn"); }
+      });
+
+      document.addEventListener("paste", (e) => {
+        const items = e.clipboardData && e.clipboardData.items;
+        if (!items) return;
+        for (let i = 0; i < items.length; i++) {
+          if (items[i].type.startsWith("image/")) {
+            const file = items[i].getAsFile();
+            if (!file) continue;
+            const reader = new FileReader();
+            reader.onload = () => loadImageFromDataUrl(String(reader.result || ""), false);
+            reader.readAsDataURL(file);
+            break;
+          }
+        }
+      });
+
+      document.addEventListener("dragover", (e) => e.preventDefault());
+      document.addEventListener("drop", (e) => {
+        e.preventDefault();
+        const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+        if (!file || !file.type.startsWith("image/")) return;
+        const reader = new FileReader();
+        reader.onload = () => loadImageFromDataUrl(String(reader.result || ""), false);
+        reader.readAsDataURL(file);
+      });
+
+      document.addEventListener("keydown", (e) => {
+        if (document.activeElement && (document.activeElement.tagName === "INPUT" || document.activeElement.tagName === "TEXTAREA")) return;
+        const mod = e.ctrlKey || e.metaKey;
+        const k = e.key.toLowerCase();
+        if (mod && k === "z" && !e.shiftKey) { e.preventDefault(); $("btn-undo").click(); }
+        else if (mod && k === "z" && e.shiftKey) { e.preventDefault(); $("btn-redo").click(); }
+        else if (mod && k === "c") { e.preventDefault(); $("btn-copy-img").click(); }
+        else if (mod && k === "s") { e.preventDefault(); $("btn-save-img").click(); }
+        else if (!mod && !e.altKey) {
+          const map = { a: "arrow", l: "line", r: "rect", o: "ellipse", p: "pen", m: "highlighter", t: "text", s: "step", b: "blur", h: "spotlight", c: "crop" };
+          if (map[k]) {
+            const btn = document.querySelector(`[data-tool="${map[k]}"]`);
+            if (btn) btn.click();
+          }
+        }
+      });
+
+      window.__zgoReceive = (msg) => {
+        if (!msg || !msg.type) return;
+        if (msg.type === "snapshot") applyThemeAndStyle(msg.data);
+        else if (msg.type === "capture_result" && msg.data && msg.data.data_url) {
+          loadImageFromDataUrl(msg.data.data_url, Boolean(msg.data.auto_copied));
+        } else if (msg.type === "capture_saved" && msg.data) {
+          showToast(msg.data.ok ? `Đã lưu: ${msg.data.path}` : (msg.data.message || "Lưu thất bại"), !msg.data.ok);
+        } else if (msg.type === "recording_state" && msg.data) {
+          setRecordingUi(Boolean(msg.data.recording));
+          if (!msg.data.recording && msg.data.path) {
+            lastVideoPath = msg.data.path;
+            $("rec-status-title").textContent = "Đã lưu video màn hình";
+            $("rec-status-detail").textContent = msg.data.path;
+            $("rec-result-actions").hidden = false;
+            showToast("Đã lưu video");
+          } else if (msg.data.error) {
+            $("rec-status-title").textContent = "Không thể quay video";
+            $("rec-status-detail").textContent = msg.data.error;
+            showToast(msg.data.error, true);
+          }
+        }
+      };
+
+      syncActionButtons();
+      post({ cmd: "ready" });
+    })();
+  </script>
+</body>
+</html>

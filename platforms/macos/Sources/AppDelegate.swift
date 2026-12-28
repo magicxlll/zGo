@@ -62,8 +62,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func setupStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        item.menu = statusMenu
         self.statusItem = item
+        if let btn = item.button {
+            btn.target = self
+            btn.action = #selector(handleStatusBarClick(_:))
+            btn.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        }
 
         let appVersion = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "0.0.1"
         let header = NSMenuItem(title: "zGo v\(appVersion)", action: nil, keyEquivalent: "")
@@ -117,6 +121,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         searchItem.target = self
         statusMenu.addItem(searchItem)
+
+        let capItem = NSMenuItem(
+            title: "Chụp & Quay màn hình (Option+Shift+C)...",
+            action: #selector(handleOpenCapture),
+            keyEquivalent: ""
+        )
+        capItem.target = self
+        statusMenu.addItem(capItem)
+
+        let cbItem = NSMenuItem(
+            title: "Siêu Clipboard (Ctrl+Shift+V)...",
+            action: #selector(handleOpenClipboard),
+            keyEquivalent: ""
+        )
+        cbItem.target = self
+        statusMenu.addItem(cbItem)
 
         let trSelItem = NSMenuItem(
             title: "Dịch vùng chọn (Cmd+Shift+D)",
@@ -246,6 +266,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     // MARK: - Actions
+
+    @objc private func handleStatusBarClick(_ sender: NSStatusBarButton) {
+        let ev = NSApp.currentEvent
+        let isRight = ev?.type == .rightMouseUp || (ev?.modifierFlags.contains(.control) == true)
+        if !isRight && bridge.config.tray_click_toggle {
+            bridge.toggleVietnamese()
+            return
+        }
+        statusItem?.menu = statusMenu
+        sender.performClick(nil)
+        statusItem?.menu = nil
+    }
+
+    @objc private func handleOpenCapture() {
+        settingsController.showCapture()
+    }
+
+    @objc private func handleOpenClipboard() {
+        settingsController.showClipboard()
+    }
 
     @objc private func handleToggleVietnamese() {
         bridge.toggleVietnamese()

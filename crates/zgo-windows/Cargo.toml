@@ -11,11 +11,14 @@ path = "src/main.rs"
 
 [target.'cfg(windows)'.dependencies]
 zgo-core.workspace = true
+zgo-clipboard.workspace = true
 zgo-search.workspace = true
 zgo-translate.workspace = true
 zgo-ui.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+base64 = "0.22"
 tao = "0.35"
 wry = "0.55"
 windows = { version = "0.58", features = [

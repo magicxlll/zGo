@@ -9,13 +9,43 @@ use serde::{Deserialize, Serialize};
 use crate::error::CoreError;
 use crate::syllable::is_valid_vn_syllable;
 
-/// Default excluded process names (lowercase) where Vietnamese typing is bypassed.
+/// Default excluded process names / bundle IDs (lowercase) where Vietnamese typing is bypassed.
+///
+/// Entries ending with `*` perform prefix matching (e.g. `"ultraviewer*"`).
 pub const DEFAULT_EXCLUDED_APPS: &[&str] = &[
     "mstsc.exe",
     "rustdesk.exe",
     "anydesk.exe",
     "teamviewer.exe",
     "parsec.exe",
+    "ultraviewer*",
+    "skypc*",
+    "todesk*",
+    "sunloginclient.exe",
+    "deskin*",
+    "vncviewer.exe",
+    "nomachine.exe",
+    "nxplayer.exe",
+    "moonlight.exe",
+    "splashtop*",
+    "screenconnect*",
+    "com.carriez.rustdesk",
+    "com.teamviewer.teamviewer",
+    "com.philandro.anydesk",
+    "com.microsoft.rdc.macos",
+    "com.apple.remotedesktop",
+    "com.parsecgaming.parsec",
+    "com.realvnc.vncviewer",
+    "com.youqu.todesk",
+    "com.zuler.deskin",
+    "com.oray.sunloginc",
+    "com.nomachine.nxplayer",
+    "com.p5sys.jump.mac.viewer",
+    "com.splashtop.personal",
+    "com.edovia.screens5",
+    "com.skypc*",
+    "vn.skypc*",
+    "com.ultraviewer*",
     "valorant-win64-shipping.exe",
     "cs2.exe",
     "dota2.exe",
@@ -110,7 +140,7 @@ pub const DEFAULT_CODE_TERMINAL_APPS: &[&str] = &[
 
 /// Current [`AppConfig::schema_version`]. Bump when built-in app lists gain entries that existing
 /// installs should receive once.
-pub const CONFIG_SCHEMA_VERSION: u32 = 1;
+pub const CONFIG_SCHEMA_VERSION: u32 = 2;
 
 /// Default GitHub repository used for OTA release checks.
 pub const DEFAULT_OTA_REPO: &str = "magicxlll/zGo";
@@ -135,6 +165,28 @@ pub const CONVERT_HOTKEY_PRESETS: &[&str] = &["ctrl_shift_f6", "ctrl_alt_c", "no
 
 /// Supported global hotkey presets for cycling smart letter case of the active selection.
 pub const SMART_CASE_HOTKEY_PRESETS: &[&str] = &["shift_a", "ctrl_shift_a", "alt_shift_a", "none"];
+
+/// Supported global hotkey presets for region screenshot capture.
+pub const CAPTURE_REGION_HOTKEY_PRESETS: &[&str] =
+    &["alt_shift_c", "ctrl_shift_s", "ctrl_alt_c", "none"];
+
+/// Supported global hotkey presets for fullscreen screenshot capture.
+pub const CAPTURE_FULLSCREEN_HOTKEY_PRESETS: &[&str] = &["alt_shift_f", "ctrl_alt_f", "none"];
+
+/// Supported global hotkey presets for screen video recording toggle.
+pub const CAPTURE_RECORD_HOTKEY_PRESETS: &[&str] = &["alt_shift_r", "ctrl_alt_r", "none"];
+
+/// Supported global hotkey presets for opening the Super Clipboard window.
+pub const CLIPBOARD_HOTKEY_PRESETS: &[&str] = &[
+    "ctrl_shift_v",
+    "alt_shift_v",
+    "ctrl_backtick",
+    "alt_v",
+    "none",
+];
+
+/// Supported global hotkey presets for popping the next item in the Clipboard paste stack.
+pub const CLIPBOARD_STACK_HOTKEY_PRESETS: &[&str] = &["ctrl_shift_b", "alt_shift_b", "none"];
 
 /// UI surface material style.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -339,6 +391,26 @@ fn default_smart_case_hotkey() -> String {
     "shift_a".to_string()
 }
 
+fn default_capture_region_hotkey() -> String {
+    "alt_shift_c".to_string()
+}
+
+fn default_capture_fullscreen_hotkey() -> String {
+    "alt_shift_f".to_string()
+}
+
+fn default_capture_record_hotkey() -> String {
+    "alt_shift_r".to_string()
+}
+
+fn default_clipboard_hotkey() -> String {
+    "ctrl_shift_v".to_string()
+}
+
+fn default_clipboard_stack_hotkey() -> String {
+    "ctrl_shift_b".to_string()
+}
+
 /// Persistent application configuration for zGo v2.
 ///
 /// Every field carries a serde default so older or partial JSON files load safely.
@@ -428,6 +500,34 @@ pub struct AppConfig {
     pub banking_hosts: Vec<String>,
     /// Emit unaccented text on banking pages (transfer memos reject diacritics).
     pub banking_strip_accents: bool,
+    /// Allow processing non-`VK_PACKET` injected keystrokes from remote desktop servers on host.
+    #[serde(default = "default_true")]
+    pub process_remote_keys: bool,
+    /// Single-click tray icon toggles EN/VI quickly; double-click opens compact menu.
+    #[serde(default = "default_true")]
+    pub tray_click_toggle: bool,
+    /// Auto-pair brackets/quotes (`()`, `""`, `{}`, `[]`, `''`, `` `` ``) with Tab jump-out.
+    #[serde(default = "default_true")]
+    pub smart_brackets_enabled: bool,
+    /// Auto-insert a trailing space after punctuation (`.`, `,`, `;`, `:`, `!`, `?`).
+    #[serde(default = "default_true")]
+    pub auto_space_punctuation: bool,
+    /// Automatically copy captured screenshots into the system clipboard.
+    #[serde(default = "default_true")]
+    pub capture_auto_copy: bool,
+    #[serde(default = "default_capture_region_hotkey")]
+    pub capture_region_hotkey: String,
+    #[serde(default = "default_capture_fullscreen_hotkey")]
+    pub capture_fullscreen_hotkey: String,
+    #[serde(default = "default_capture_record_hotkey")]
+    pub capture_record_hotkey: String,
+    /// Persist local clipboard history across restarts (Super Clipboard).
+    #[serde(default = "default_true")]
+    pub clipboard_history_enabled: bool,
+    #[serde(default = "default_clipboard_hotkey")]
+    pub clipboard_hotkey: String,
+    #[serde(default = "default_clipboard_stack_hotkey")]
+    pub clipboard_stack_hotkey: String,
     /// Built-in list migration marker; absent (`0`) in files written before v0.0.7.
     #[serde(default = "schema_unversioned")]
     pub schema_version: u32,
@@ -482,6 +582,17 @@ impl Default for AppConfig {
             private_mode: false,
             banking_hosts: Vec::new(),
             banking_strip_accents: false,
+            process_remote_keys: true,
+            tray_click_toggle: true,
+            smart_brackets_enabled: true,
+            auto_space_punctuation: true,
+            capture_auto_copy: true,
+            capture_region_hotkey: default_capture_region_hotkey(),
+            capture_fullscreen_hotkey: default_capture_fullscreen_hotkey(),
+            capture_record_hotkey: default_capture_record_hotkey(),
+            clipboard_history_enabled: true,
+            clipboard_hotkey: default_clipboard_hotkey(),
+            clipboard_stack_hotkey: default_clipboard_stack_hotkey(),
             schema_version: CONFIG_SCHEMA_VERSION,
         }
     }
@@ -492,6 +603,28 @@ fn normalize_app_id(app_id: &str) -> String {
     let trimmed = app_id.trim();
     let basename = trimmed.rsplit(['/', '\\']).next().unwrap_or(trimmed);
     basename.to_ascii_lowercase()
+}
+
+/// Matches a normalized app ID against an exact entry or trailing-wildcard pattern (`prefix*`).
+pub fn matches_app_pattern(entry: &str, normalized_app: &str) -> bool {
+    let pat = normalize_app_id(entry);
+    if pat.is_empty() || normalized_app.is_empty() {
+        return false;
+    }
+    if let Some(prefix) = pat.strip_suffix('*') {
+        !prefix.is_empty() && normalized_app.starts_with(prefix)
+    } else {
+        pat == normalized_app
+    }
+}
+
+fn sanitize_hotkey(val: &mut String, presets: &[&str], default_fn: fn() -> String) {
+    let lower = val.trim().to_ascii_lowercase();
+    if presets.contains(&lower.as_str()) {
+        *val = lower;
+    } else {
+        *val = default_fn();
+    }
 }
 
 impl AppConfig {
@@ -532,6 +665,31 @@ impl AppConfig {
         } else {
             self.smart_case_hotkey = default_smart_case_hotkey();
         }
+        sanitize_hotkey(
+            &mut self.capture_region_hotkey,
+            CAPTURE_REGION_HOTKEY_PRESETS,
+            default_capture_region_hotkey,
+        );
+        sanitize_hotkey(
+            &mut self.capture_fullscreen_hotkey,
+            CAPTURE_FULLSCREEN_HOTKEY_PRESETS,
+            default_capture_fullscreen_hotkey,
+        );
+        sanitize_hotkey(
+            &mut self.capture_record_hotkey,
+            CAPTURE_RECORD_HOTKEY_PRESETS,
+            default_capture_record_hotkey,
+        );
+        sanitize_hotkey(
+            &mut self.clipboard_hotkey,
+            CLIPBOARD_HOTKEY_PRESETS,
+            default_clipboard_hotkey,
+        );
+        sanitize_hotkey(
+            &mut self.clipboard_stack_hotkey,
+            CLIPBOARD_STACK_HOTKEY_PRESETS,
+            default_clipboard_stack_hotkey,
+        );
         let mut cleaned = BTreeMap::new();
         for (k, v) in &self.vn_word_overrides {
             let key = k.trim().to_ascii_lowercase();
@@ -547,9 +705,14 @@ impl AppConfig {
         self.vn_word_overrides = cleaned;
         self.banking_hosts.retain(|h| !h.trim().is_empty());
         self.banking_hosts.truncate(200);
-        if self.schema_version < CONFIG_SCHEMA_VERSION {
+        if self.schema_version < 1 {
             merge_missing(&mut self.browser_apps, DEFAULT_BROWSER_APPS);
             merge_missing(&mut self.code_terminal_apps, DEFAULT_CODE_TERMINAL_APPS);
+        }
+        if self.schema_version < 2 {
+            merge_missing(&mut self.excluded_apps, DEFAULT_EXCLUDED_APPS);
+        }
+        if self.schema_version < CONFIG_SCHEMA_VERSION {
             self.schema_version = CONFIG_SCHEMA_VERSION;
         }
     }
@@ -621,7 +784,7 @@ impl AppConfig {
         self.app_profile(app_id) == AppProfile::CodeTerminal
     }
 
-    /// Returns `true` if `app_id` (executable name or full path) is in `excluded_apps`.
+    /// Returns `true` if `app_id` (executable name or full path) matches an entry in `excluded_apps`.
     pub fn is_excluded_app(&self, app_id: &str) -> bool {
         let needle = normalize_app_id(app_id);
         if needle.is_empty() {
@@ -629,7 +792,7 @@ impl AppConfig {
         }
         self.excluded_apps
             .iter()
-            .any(|entry| normalize_app_id(entry) == needle)
+            .any(|entry| matches_app_pattern(entry, &needle))
     }
 
     /// Returns `true` if `app_id` (executable name or full path) is in `shift_left_apps`.

@@ -386,3 +386,44 @@ Người dùng gõ thật 407 phím với `tools/key-trace` và báo ba lỗi:
    - macOS (`SettingsWindowController.swift`): giữ ấm `WKWebView` (`orderOut(nil)` thay vì `.close()`), fade-out `0.12s` / fade-in `0.16s` căn theo tâm cửa sổ trước, fade-in khi mở lạnh sau `didFinish` (fallback `250ms`) chống nháy trắng.
    - Windows (`webview.rs`): `reposition_and_resize_centered` tính kích thước + vị trí theo tâm cửa sổ trước trong 1 lệnh `SetWindowPos` nguyên tử + `@keyframes shell-enter` `150ms`.
 - **Kiểm chứng (`v0.0.18`):** `cc -std=c99 -Wall -Wextra -Werror` OK, `node --check` 5/5 HTML OK, `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (**99/99 PASS**), `./scripts/build-macos.sh` OK (`dist/macos/zGo.app`, ký chứng chỉ cố định zGo), `cargo xwin clippy --target x86_64-pc-windows-msvc -p zgo-windows -- -D warnings` OK (0 cảnh báo).
+
+---
+
+## 26. Remote Desktop, sửa resize Mini ↔ Cài đặt sâu, toggle khay, ngoặc/cách thông minh, Capture Studio & Super Clipboard (`v0.0.19`, `2026-12-28`)
+
+1. **Gõ tiếng Việt qua điều khiển từ xa (Win ↔ Mac):**
+   - `config.rs`: `CONFIG_SCHEMA_VERSION = 2` (di chuyển 1 lần `excluded_apps` với pattern wildcard hậu tố `*` cho phần mềm điều khiển từ xa qua `matches_app_pattern`), thêm `process_remote_keys`.
+   - `hook.rs`: cho phép phím `LLKHF_INJECTED` không phải `VK_PACKET` (`!= 0xE7`) khi `process_remote_keys` bật và `dwExtraInfo != ZGO_INJECTED_TAG`; xác minh mọi lời gọi `SendInput` (`sender.rs`, `smart_case.rs`, `translate_service.rs`) đều gắn `ZGO_INJECTED_TAG`.
+   - `KeyboardTap.swift`: bổ sung bảng dự phòng thuần `ansiKeyCodeToScalar` (0 lệnh `TIS*` trên tap thread), xử lý `keyCode == 0` cho Space/Enter/Tab, dùng `.cgSessionEventTap` khi `proxy == nil`.
+2. **Sửa lỗi kích thước cửa sổ khi chuyển Cài đặt sâu → Mini:**
+   - Windows (`webview.rs`): thêm `mode_spec`, `target_logical_size`, `needs_size_verify`, unmaximize trước khi thu nhỏ, thứ tự ràng buộc không ghi đè nhau, `AdjustWindowRectExForDpi` + `SWP_FRAMECHANGED`, xác minh lại kích thước client ở `PageLoaded`/`ready`.
+   - macOS (`SettingsWindowController.swift`): khóa `contentMinSize`/`contentMaxSize`/`setContentSize(380,444)` khi `showCompact()`.
+3. **Nhấn đơn icon khay đổi nhanh Anh/Việt (`tray_click_toggle`):**
+   - Windows (`tray.rs`): `WM_LBUTTONUP` đảo EN/VI khi bật; `WM_LBUTTONDBLCLK` hoàn tác + `SUPPRESS_NEXT_LBUTTONUP` rồi mở menu Compact.
+   - macOS (`AppDelegate.swift`): nhấn trái đảo EN/VI khi bật, nhấn phải mở menu.
+4. **Đóng/mở ngoặc thông minh (`smart_brackets_enabled`):**
+   - `crates/zgo-core/src/smart.rs` & `session.rs`: thêm `SessionAction::ReplaceCursor { backspaces, text, move_left, move_right, forward_deletes }`, `bracket_stack` (tối đa 16), tự chèn cặp `()`, `""`, `{}`, `[]`, `''`, `` `` ``, overtype ký tự đóng, `Backspace` xóa cặp rỗng, `Tab` thoát nhanh (hoạt động cả chế độ Việt/Anh, tôn trọng `policy.compose`, bỏ qua `CodeTerminal`, bảo vệ `'` và VIQR).
+   - Host: `sender.rs` (`VK_DELETE`/`VK_LEFT`/`VK_RIGHT` gắn `ZGO_INJECTED_TAG`) và `KeyboardTap.swift` (`.replaceCursor`).
+5. **Tự động cách sau dấu câu (`auto_space_punctuation`):**
+   - Tự chèn dấu cách sau `.`, `,`, `;`, `:`, `!`, `?` có chốt bảo vệ: bỏ qua `CadClipboard`, `CodeTerminal`, số thập phân, phiên bản, email, URL, domain đơn trong `BrowserOmnibox` và chế độ **VIQR**.
+6. **Gỡ ô dịch nội tuyến & thêm nút Dịch trên menu mini:**
+   - `index.html`: gỡ khung `.tr-two-pane` (`#tr-input`) và JS chết; thêm công tắc cho các tính năng mới, mục Capture Studio, Super Clipboard và bảng phím tắt.
+   - `compact.html` (`380×444` không cuộn): thêm `#btn-top-translate` ở góc trên phải, chuyển quick dock sang lưới `3×2` (Dịch, Chụp/Quay, Clipboard, OCR, Tìm tệp, Đổi mã).
+7. **Studio chụp & quay màn hình (`capture.html`, `960×640`):**
+   - 11 công cụ ghi chú (`arrow`, `line`, `rect`, `ellipse`, `pen`, `highlighter`, `text`, `step`, `blur`, `spotlight`, `crop`), undo/redo, bảng màu, độ dày nét, dải multi-shot, tự chép PNG vào clipboard (`capture_auto_copy`), quay màn hình.
+   - Windows (`capture.rs`): encode PNG thuần Rust (`flate2`), GDI capture, `CF_DIB`+`PNG`, lưu an toàn trong `%USERPROFILE%\Pictures\zGo Captures`, OCR WinRT, quay màn hình (`ffmpeg gdigrab` ưu tiên, dự phòng RIFF MJPEG `.avi`).
+   - macOS (`CaptureService.swift`): `/usr/sbin/screencapture`, tự chép PNG, `AVCaptureSession`/`AVCaptureScreenInput`/`AVCaptureMovieFileOutput`, lưu vào `~/Pictures/zGo Captures`, OCR Vision.
+8. **Quản lý Super Clipboard (`crates/zgo-clipboard`, `clipboard.html`, `820×560`):**
+   - Crate thuần Rust (0 C deps): lịch sử bền vững, tìm kiếm fuzzy/Damerau-Levenshtein 1 chuyển vị + không dấu tiếng Việt + `#tag` + regex có trần 256 KB, che bí mật + Reveal, 11 phép biến đổi offline, `Ctrl+Click` ghép nhiều mục, hàng đợi Stack/Queue (FIFO/LIFO), lưu & xem trước ảnh + OCR.
+   - C-ABI (`crates/zgo-ffi`): `ZgoClipboard` + 7 hàm `extern "C"` bọc `catch_unwind` và `// SAFETY:`; `clipboard.rs` hỗ trợ `CF_DIB`+`"PNG"`; `ClipboardService.swift` lọc loại dữ liệu ẩn/tạm của `NSPasteboard`.
+   - Sửa lỗi biên dịch Swift: đổi `private func nowMs()` → `func nowMs()` trong `platforms/macos/Sources/RustBridge.swift`.
+- **Kiểm chứng (`v0.0.19`):**
+  - `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`: **PASS (0 cảnh báo)**
+  - `cargo test --workspace`: **PASS** (`zgo-core` 11 unit + 46 integration, `zgo-clipboard` 4, `zgo-ffi` 15, `zgo-ui` 7, v.v.)
+  - `cc -std=c99 -fsyntax-only -Wall -Wextra -Werror crates/zgo-ffi/include/zgo_ffi.h`: **PASS**
+  - `node --check` 7/7 HTML scripts: **PASS**
+  - `cargo xwin clippy` (`x86_64-pc-windows-msvc` & `aarch64-pc-windows-msvc`) `-- -D warnings`: **PASS (0 cảnh báo)**
+  - `./scripts/build-macos.sh` + `codesign --verify --deep --strict dist/macos/zGo.app`: **PASS** (đủ 7 HTML + `AppIcon.icns`, ký chứng chỉ cố định zGo)
+  - `./scripts/build-windows.sh`: **PASS** (`zgo-x64.exe` **20 MB**, `zgo-arm64.exe` **17 MB**, kèm `AutoZGo.lsp`, `zgo-diagnose.{ps1,cmd}`, `README-TEST.txt`)
+  - `python3 scripts/release_scan.py dist/macos/zGo.app dist/windows`: **PASS** (`exit=0`, `files=17`, `block=0`, `errors=0`, `warn=15`, `partial=2`)
+- **Lưu ý kiểm thử thực tế:** Cần test trên máy thật hai chiều Win ↔ Mac qua phần mềm điều khiển từ xa, nhấn đơn/kép tray Windows, chuyển kích thước Mini ↔ Cài đặt sâu và quay màn hình trên Windows/macOS.

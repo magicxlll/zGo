@@ -1835,6 +1835,26 @@
 
             <div class="row">
               <div class="row-main">
+                <svg class="icon row-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h2"/><path d="M16 4h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-2"/></svg>
+                <span class="row-label-line"><span class="row-label">Đóng mở ngoặc thông minh</span><span class="scope-tag">Tab thoát</span></span>
+              </div>
+              <div class="row-control">
+                <button type="button" class="switch" role="switch" id="sw-smart-brackets" aria-checked="true" aria-label="Đóng mở ngoặc thông minh"><span class="switch-thumb"></span></button>
+              </div>
+            </div>
+
+            <div class="row">
+              <div class="row-main">
+                <svg class="icon row-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="17" r="1.5"/><path d="M11 17h9M15 7l4 4-4 4"/></svg>
+                <span class="row-label">Tự cách sau dấu chấm, dấu phẩy</span>
+              </div>
+              <div class="row-control">
+                <button type="button" class="switch" role="switch" id="sw-auto-space-punct" aria-checked="true" aria-label="Tự động cách sau dấu chấm, dấu phẩy"><span class="switch-thumb"></span></button>
+              </div>
+            </div>
+
+            <div class="row">
+              <div class="row-main">
                 <svg class="icon row-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 6H8l-5 6 5 6h13a1 1 0 0 0 1-1V7a1 1 0 0 0-1-1z"/><path d="M12 10l4 4M16 10l-4 4"/></svg>
                 <span class="row-label">Backspace gia tốc</span>
               </div>
@@ -2179,45 +2199,16 @@
                 <option value="formal">Trang trọng</option>
                 <option value="concise">Ngắn gọn</option>
               </select>
-            </div>
-            <div class="tr-two-pane">
-              <div class="tr-pane">
-                <textarea class="tr-textarea" id="tr-input" placeholder="Nhập văn bản…"></textarea>
-                <div class="tr-pane-meta">
-                  <span id="tr-src-count">0</span>
-                  <button type="button" class="btn btn-sm" id="btn-tr-grammar">Ngữ pháp</button>
-                </div>
-              </div>
-              <div class="tr-pane">
-                <div class="tr-pane-out" id="tr-result-text" aria-live="polite">Bản dịch…</div>
-                <div class="tr-pane-meta">
-                  <span id="tr-result-provider">—</span>
-                  <span id="tr-result-latency">—</span>
-                </div>
-              </div>
-            </div>
-            <div class="grammar-bar" id="tr-grammar-bar" hidden>
-              <div class="grammar-head">
-                <span id="tr-grammar-summary">—</span>
-                <button type="button" class="btn btn-sm" id="btn-tr-grammar-apply">Sửa hết</button>
-              </div>
-              <div class="grammar-chips" id="tr-grammar-chips"></div>
-            </div>
-            <div class="tr-actions">
-              <button type="button" class="btn btn-primary" id="btn-tr-run">Dịch</button>
-              <button type="button" class="btn" id="btn-tr-popout">
+              <button type="button" class="btn btn-primary" id="btn-tr-popout">
                 <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3h7v7M10 14L21 3"/><path d="M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/></svg>
-                <span>Cửa sổ riêng</span>
+                <span>Mở bảng dịch</span>
               </button>
               <button type="button" class="btn" id="btn-tr-ocr">
                 <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><rect x="8" y="8" width="8" height="8" rx="1"/></svg>
                 <span>OCR</span>
               </button>
               <button type="button" class="btn" id="btn-tr-clip">Clipboard</button>
-              <button type="button" class="btn" id="btn-tr-speak">Đọc</button>
-              <button type="button" class="btn" id="btn-tr-copy">Chép</button>
             </div>
-            <div id="tr-result-box" hidden></div>
           </div>
         </div>
 
@@ -2398,6 +2389,119 @@
         </header>
 
         <div class="section">
+          <div class="section-head"><h2 class="section-title">Tiện ích &amp; Khay hệ thống</h2></div>
+          <div class="card">
+            <div class="row">
+              <div class="row-main">
+                <svg class="icon row-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5l7 7-7 7"/></svg>
+                <span class="row-label">Nhấn icon khay đổi nhanh Anh / Việt</span>
+              </div>
+              <div class="row-control">
+                <button type="button" class="switch" role="switch" id="sw-tray-click-toggle" aria-checked="true" aria-label="Nhấn icon khay đổi nhanh Anh Việt"><span class="switch-thumb"></span></button>
+              </div>
+            </div>
+            <div class="row">
+              <div class="row-main">
+                <svg class="icon row-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
+                <span class="row-label">Hỗ trợ gõ tiếng Việt qua điều khiển từ xa</span>
+              </div>
+              <div class="row-control">
+                <button type="button" class="switch" role="switch" id="sw-process-remote-keys" aria-checked="true" aria-label="Hỗ trợ gõ tiếng Việt qua điều khiển từ xa"><span class="switch-thumb"></span></button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="section">
+          <div class="section-head">
+            <h2 class="section-title">Chụp &amp; Quay màn hình</h2>
+            <button type="button" class="btn btn-sm" id="btn-launch-capture">Mở Studio</button>
+          </div>
+          <div class="card">
+            <div class="row">
+              <div class="row-main">
+                <svg class="icon row-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="2.8"/></svg>
+                <span class="row-label">Tự động chép ảnh chụp vào Clipboard</span>
+              </div>
+              <div class="row-control">
+                <button type="button" class="switch" role="switch" id="sw-capture-auto-copy" aria-checked="true" aria-label="Tự động chép ảnh chụp vào Clipboard"><span class="switch-thumb"></span></button>
+              </div>
+            </div>
+            <div class="row">
+              <div class="row-main"><span class="row-label-line"><span class="row-label">Chụp vùng</span><span class="scope-tag is-global">Global</span></span></div>
+              <div class="row-control">
+                <select class="select" id="sel-capture-region-hk" aria-label="Chụp vùng">
+                  <option value="alt_shift_c">Alt + Shift + C</option>
+                  <option value="ctrl_shift_s">Ctrl + Shift + S</option>
+                  <option value="ctrl_alt_c">Ctrl + Alt + C</option>
+                  <option value="none">Tắt</option>
+                </select>
+              </div>
+            </div>
+            <div class="row">
+              <div class="row-main"><span class="row-label-line"><span class="row-label">Chụp toàn màn hình</span><span class="scope-tag is-global">Global</span></span></div>
+              <div class="row-control">
+                <select class="select" id="sel-capture-full-hk" aria-label="Chụp toàn màn hình">
+                  <option value="alt_shift_f">Alt + Shift + F</option>
+                  <option value="ctrl_alt_f">Ctrl + Alt + F</option>
+                  <option value="none">Tắt</option>
+                </select>
+              </div>
+            </div>
+            <div class="row">
+              <div class="row-main"><span class="row-label-line"><span class="row-label">Quay màn hình</span><span class="scope-tag is-global">Global</span></span></div>
+              <div class="row-control">
+                <select class="select" id="sel-capture-rec-hk" aria-label="Quay màn hình">
+                  <option value="alt_shift_r">Alt + Shift + R</option>
+                  <option value="ctrl_alt_r">Ctrl + Alt + R</option>
+                  <option value="none">Tắt</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="section">
+          <div class="section-head">
+            <h2 class="section-title">Siêu Clipboard</h2>
+            <button type="button" class="btn btn-sm" id="btn-launch-clipboard">Mở</button>
+          </div>
+          <div class="card">
+            <div class="row">
+              <div class="row-main">
+                <svg class="icon row-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="3" width="8" height="4" rx="1"/><path d="M16 5h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2"/></svg>
+                <span class="row-label">Lưu lịch sử Clipboard cục bộ</span>
+              </div>
+              <div class="row-control">
+                <button type="button" class="switch" role="switch" id="sw-clipboard-history" aria-checked="true" aria-label="Lưu lịch sử Clipboard cục bộ"><span class="switch-thumb"></span></button>
+              </div>
+            </div>
+            <div class="row">
+              <div class="row-main"><span class="row-label-line"><span class="row-label">Mở Siêu Clipboard</span><span class="scope-tag is-global">Global</span></span></div>
+              <div class="row-control">
+                <select class="select" id="sel-clipboard-hk" aria-label="Mở Siêu Clipboard">
+                  <option value="ctrl_shift_v">Ctrl + Shift + V</option>
+                  <option value="alt_shift_v">Alt + Shift + V</option>
+                  <option value="ctrl_backtick">Ctrl + `</option>
+                  <option value="alt_v">Alt + V</option>
+                  <option value="none">Tắt</option>
+                </select>
+              </div>
+            </div>
+            <div class="row">
+              <div class="row-main"><span class="row-label-line"><span class="row-label">Dán tiếp từ hàng đợi</span><span class="scope-tag is-global">Global</span></span></div>
+              <div class="row-control">
+                <select class="select" id="sel-clipboard-stack-hk" aria-label="Dán tiếp từ hàng đợi">
+                  <option value="ctrl_shift_b">Ctrl + Shift + B</option>
+                  <option value="alt_shift_b">Alt + Shift + B</option>
+                  <option value="none">Tắt</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="section">
           <div class="section-head">
             <h2 class="section-title">Cập nhật</h2>
             <span class="section-meta" id="ota-state-code">sẵn sàng</span>
@@ -2406,8 +2510,8 @@
             <div class="card-pad">
               <div class="ota-head">
                 <div class="ota-version-line">
-                  <span class="ota-ver-big" id="ota-current-ver">v0.0.18</span>
-                  <span class="section-meta" id="ota-latest-ver" hidden>&rarr; v0.0.18</span>
+                  <span class="ota-ver-big" id="ota-current-ver">v0.0.19</span>
+                  <span class="section-meta" id="ota-latest-ver" hidden>&rarr; v0.0.19</span>
                 </div>
                 <span class="status-chip" id="ota-chip">
                   <span class="dot"></span>
@@ -2451,6 +2555,11 @@
             <div class="hk-row"><span class="hk-left"><span class="scope-tag is-global">Global</span><span>Dịch vùng chọn</span></span><kbd id="ref-hk-tr-sel">Ctrl+Shift+D</kbd></div>
             <div class="hk-row"><span class="hk-left"><span class="scope-tag is-global">Global</span><span>OCR màn hình</span></span><kbd id="ref-hk-tr-ocr">Ctrl+Shift+O</kbd></div>
             <div class="hk-row"><span class="hk-left"><span class="scope-tag is-global">Global</span><span>Bảng dịch 2 khung</span></span><kbd id="ref-hk-tr-panel">Ctrl+Shift+Q</kbd></div>
+            <div class="hk-row"><span class="hk-left"><span class="scope-tag is-global">Global</span><span>Chụp vùng màn hình</span></span><kbd id="ref-hk-cap-reg">Alt+Shift+C</kbd></div>
+            <div class="hk-row"><span class="hk-left"><span class="scope-tag is-global">Global</span><span>Chụp toàn màn hình</span></span><kbd id="ref-hk-cap-full">Alt+Shift+F</kbd></div>
+            <div class="hk-row"><span class="hk-left"><span class="scope-tag is-global">Global</span><span>Quay màn hình</span></span><kbd id="ref-hk-cap-rec">Alt+Shift+R</kbd></div>
+            <div class="hk-row"><span class="hk-left"><span class="scope-tag is-global">Global</span><span>Mở Siêu Clipboard</span></span><kbd id="ref-hk-cb-open">Ctrl+Shift+V</kbd></div>
+            <div class="hk-row"><span class="hk-left"><span class="scope-tag is-global">Global</span><span>Dán tiếp hàng đợi</span></span><kbd id="ref-hk-cb-stack">Ctrl+Shift+B</kbd></div>
             <div class="hk-row"><span class="hk-left"><span class="scope-tag">Local</span><span>Chuyển tab Cài đặt</span></span><kbd>Ctrl+1…6</kbd></div>
             <div class="hk-row"><span class="hk-left"><span class="scope-tag">Local</span><span>Mở Cài đặt sâu (từ cửa sổ phụ)</span></span><kbd>Ctrl+,</kbd></div>
             <div class="hk-row"><span class="hk-left"><span class="scope-tag">Local</span><span>Về menu nhanh</span></span><kbd>Ctrl+Shift+M</kbd></div>
@@ -2465,7 +2574,7 @@
           <div class="section-head"><h2 class="section-title">Chẩn đoán</h2></div>
           <div class="card">
             <div class="kv-row"><span class="kv-key">Lõi</span><span class="kv-val" id="diag-engine">zGo Core</span></div>
-            <div class="kv-row"><span class="kv-key">Phiên bản</span><span class="kv-val" id="diag-version">0.0.18</span></div>
+            <div class="kv-row"><span class="kv-key">Phiên bản</span><span class="kv-val" id="diag-version">0.0.19</span></div>
             <div class="kv-row"><span class="kv-key">Bộ bắt phím</span><span class="kv-val" id="diag-hook">—</span></div>
             <div class="kv-row"><span class="kv-key">Hồ sơ</span><span class="kv-val" id="diag-profile">Thông thường</span></div>
             <div class="kv-row"><span class="kv-key">Ứng dụng</span><span class="kv-val" id="diag-focused">—</span></div>
@@ -2516,21 +2625,21 @@
 
         <div class="section">
           <div class="card card-pad about-line">
-            <strong id="about-ver">zGo v0.0.18</strong> &middot; Ngoại tuyến &middot; GPL-3.0-or-later
+            <strong id="about-ver">zGo v0.0.19</strong> &middot; Ngoại tuyến &middot; GPL-3.0-or-later
           </div>
         </div>
       </section>
     </main>
 
     <div class="ota-corner-fab" aria-label="Cập nhật">
-      <button type="button" class="ota-corner-btn" id="btn-check-update" aria-label="Kiểm tra cập nhật" title="Kiểm tra cập nhật (v0.0.18)">
+      <button type="button" class="ota-corner-btn" id="btn-check-update" aria-label="Kiểm tra cập nhật" title="Kiểm tra cập nhật (v0.0.19)">
         <svg class="icon ota-corner-svg" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
           <path d="M21 3v6h-6"/>
         </svg>
         <span class="ota-corner-dot" id="corner-ota-dot" hidden aria-hidden="true"></span>
       </button>
-      <span class="ota-corner-ver" id="corner-ota-ver">v0.0.18</span>
+      <span class="ota-corner-ver" id="corner-ota-ver">v0.0.19</span>
     </div>
   </div>
 
@@ -2630,6 +2739,17 @@
         banking_strip_accents: false,
         auto_learn_enabled: true,
         smart_enter_enabled: true,
+        smart_brackets_enabled: true,
+        auto_space_punctuation: true,
+        tray_click_toggle: true,
+        process_remote_keys: true,
+        capture_auto_copy: true,
+        capture_region_hotkey: "alt_shift_c",
+        capture_fullscreen_hotkey: "alt_shift_f",
+        capture_record_hotkey: "alt_shift_r",
+        clipboard_history_enabled: true,
+        clipboard_hotkey: "ctrl_shift_v",
+        clipboard_stack_hotkey: "ctrl_shift_b",
         accel_backspace_enabled: true,
         accel_backspace_speed: 3,
         ota_auto_check: true,
@@ -2644,7 +2764,7 @@
         cad_apps: [],
         ota: {
           state: "idle",
-          current_version: "0.0.18",
+          current_version: "0.0.19",
           latest_version: "",
           update_available: false,
           message: "",
@@ -2684,7 +2804,7 @@
         shift_left_apps: [],
         status: {
           engine: "zGo Core",
-          version: "0.0.18",
+          version: "0.0.19",
           hook_active: false,
           focused_app: "",
           app_profile: "normal",
@@ -2873,7 +2993,7 @@
             state.ota = { ...state.ota, state: "checking", message: "Đang kiểm tra…" };
             renderOta();
             window.setTimeout(() => {
-              state.ota = { ...state.ota, state: "up_to_date", current_version: "0.0.18", latest_version: "", update_available: false, progress_percent: 0, message: "Đã mới nhất (v0.0.18)" };
+              state.ota = { ...state.ota, state: "up_to_date", current_version: "0.0.19", latest_version: "", update_available: false, progress_percent: 0, message: "Đã mới nhất (v0.0.19)" };
               renderOta();
             }, 420);
             break;
@@ -3067,7 +3187,12 @@
           ["ref-hk-search", state.search_hotkey || "alt_shift_space"],
           ["ref-hk-tr-sel", tr.hotkey_selection || "ctrl_shift_d"],
           ["ref-hk-tr-ocr", tr.hotkey_ocr || "ctrl_shift_o"],
-          ["ref-hk-tr-panel", tr.hotkey_quick_panel || "ctrl_shift_q"]
+          ["ref-hk-tr-panel", tr.hotkey_quick_panel || "ctrl_shift_q"],
+          ["ref-hk-cap-reg", state.capture_region_hotkey || "alt_shift_c"],
+          ["ref-hk-cap-full", state.capture_fullscreen_hotkey || "alt_shift_f"],
+          ["ref-hk-cap-rec", state.capture_record_hotkey || "alt_shift_r"],
+          ["ref-hk-cb-open", state.clipboard_hotkey || "ctrl_shift_v"],
+          ["ref-hk-cb-stack", state.clipboard_stack_hotkey || "ctrl_shift_b"]
         ];
         pairs.forEach(([id, slug]) => {
           const el = $(id);
@@ -3360,7 +3485,7 @@
       function renderOta() {
         const ota = state.ota || {};
         const otaState = ota.state || "idle";
-        const curVer = ota.current_version || (state.status && state.status.version) || "0.0.18";
+        const curVer = ota.current_version || (state.status && state.status.version) || "0.0.19";
         $("nav-ota-dot").hidden = !ota.update_available;
 
         const OTA_LABELS = {
@@ -3471,7 +3596,7 @@
 
       function renderDiagnostics() {
         const st = state.status || {};
-        const ver = st.version || "0.0.18";
+        const ver = st.version || "0.0.19";
         if ($("about-ver")) $("about-ver").textContent = `zGo v${ver}`;
         $("diag-engine").textContent = st.engine || "zGo Core";
         $("diag-version").textContent = ver;
@@ -3527,6 +3652,12 @@
         setSwitch($("sw-banking-strip"), state.banking_strip_accents);
         setSwitch($("sw-auto-learn"), state.auto_learn_enabled);
         setSwitch($("sw-smart-enter"), state.smart_enter_enabled);
+        setSwitch($("sw-smart-brackets"), state.smart_brackets_enabled !== false);
+        setSwitch($("sw-auto-space-punct"), state.auto_space_punctuation !== false);
+        setSwitch($("sw-tray-click-toggle"), state.tray_click_toggle !== false);
+        setSwitch($("sw-process-remote-keys"), state.process_remote_keys !== false);
+        setSwitch($("sw-capture-auto-copy"), state.capture_auto_copy !== false);
+        setSwitch($("sw-clipboard-history"), state.clipboard_history_enabled !== false);
         setSwitch($("sw-accel-bs"), state.accel_backspace_enabled);
         setSwitch($("sw-short-finals"), state.short_finals);
         setSwitch($("sw-short-onsets"), state.short_onsets);
@@ -3555,6 +3686,11 @@
         if ($("sel-smart-case-hotkey")) $("sel-smart-case-hotkey").value = state.smart_case_hotkey || "shift_a";
         if ($("sel-grammar-engine")) $("sel-grammar-engine").value = state.grammar_engine || "basic";
         if ($("sel-search-hotkey")) $("sel-search-hotkey").value = state.search_hotkey || "alt_shift_space";
+        if ($("sel-capture-region-hk")) $("sel-capture-region-hk").value = state.capture_region_hotkey || "alt_shift_c";
+        if ($("sel-capture-full-hk")) $("sel-capture-full-hk").value = state.capture_fullscreen_hotkey || "alt_shift_f";
+        if ($("sel-capture-rec-hk")) $("sel-capture-rec-hk").value = state.capture_record_hotkey || "alt_shift_r";
+        if ($("sel-clipboard-hk")) $("sel-clipboard-hk").value = state.clipboard_hotkey || "ctrl_shift_v";
+        if ($("sel-clipboard-stack-hk")) $("sel-clipboard-stack-hk").value = state.clipboard_stack_hotkey || "ctrl_shift_b";
         renderHotkeyMap();
 
         renderMacros();
@@ -3604,57 +3740,11 @@
         renderTranslate();
       }
 
-      let lastGrammarReport = null;
-      function handleGrammarResult(report) {
-        lastGrammarReport = report;
-        const bar = $("tr-grammar-bar"), sum = $("tr-grammar-summary"), chips = $("tr-grammar-chips"), applyBtn = $("btn-tr-grammar-apply");
-        if (!bar || !sum || !chips) return;
-        const issues = (report && report.issues) || [];
-        bar.hidden = false;
-        chips.textContent = "";
-        if (issues.length === 0) {
-          sum.textContent = "Không có lỗi";
-          if (applyBtn) applyBtn.hidden = true;
-          return;
-        }
-        sum.textContent = `${issues.length} gợi ý`;
-        if (applyBtn) applyBtn.hidden = false;
-        issues.slice(0, 12).forEach((issue) => {
-          const btn = document.createElement("button");
-          btn.type = "button";
-          btn.className = "grammar-chip";
-          btn.title = issue.message || "";
-          btn.textContent = `${issue.original} → ${issue.suggestion}`;
-          btn.addEventListener("click", () => {
-            const inp = $("tr-input");
-            if (!inp) return;
-            inp.value = inp.value.replace(issue.original, issue.suggestion);
-            post({ cmd: "check_english_grammar", text: inp.value });
-            scheduleAutoTranslate();
-          });
-          chips.appendChild(btn);
-        });
-      }
+      function handleGrammarResult(_report) {}
 
       function handleTranslateResult(data) {
-        const btn = $("btn-tr-run");
-        btn.disabled = false;
-        btn.textContent = "Dịch";
-        const box = $("tr-result-box");
-        if (!data.ok) {
-          if (box) box.hidden = false;
-          $("tr-result-provider").textContent = "Lỗi";
-          $("tr-result-latency").textContent = "";
-          $("tr-result-text").textContent = data.message || "Không thể dịch";
-          showToast(data.message || "Không thể dịch", { error: true });
-          return;
-        }
-        lastTranslatedText = data.translated_text || "";
-        if (box) box.hidden = false;
-        $("tr-result-provider").textContent = (data.provider_label || "Dịch nhanh") + (data.from_cache ? " · cache" : "");
-        $("tr-result-latency").textContent = typeof data.latency_ms === "number" ? `${data.latency_ms} ms` : "";
-        $("tr-result-text").textContent = lastTranslatedText;
-        renderTranslateHistory();
+        if (!data || data.ok) { renderTranslateHistory(); return; }
+        showToast(data.message || "Không thể dịch", { error: true });
       }
 
       function renderTranslateProviders() {
@@ -3922,6 +4012,12 @@
         ["sw-banking-strip", "banking_strip_accents"],
         ["sw-auto-learn", "auto_learn_enabled"],
         ["sw-smart-enter", "smart_enter_enabled"],
+        ["sw-smart-brackets", "smart_brackets_enabled"],
+        ["sw-auto-space-punct", "auto_space_punctuation"],
+        ["sw-tray-click-toggle", "tray_click_toggle"],
+        ["sw-process-remote-keys", "process_remote_keys"],
+        ["sw-capture-auto-copy", "capture_auto_copy"],
+        ["sw-clipboard-history", "clipboard_history_enabled"],
         ["sw-accel-bs", "accel_backspace_enabled"],
         ["sw-short-finals", "short_finals"],
         ["sw-short-onsets", "short_onsets"],
@@ -3960,6 +4056,13 @@
         post({ cmd: "search_update_config", patch: { hotkey: e.target.value } });
       });
       if ($("btn-launch-search")) $("btn-launch-search").addEventListener("click", () => post({ cmd: "open_search" }));
+      if ($("btn-launch-capture")) $("btn-launch-capture").addEventListener("click", () => post({ cmd: "open_capture" }));
+      if ($("btn-launch-clipboard")) $("btn-launch-clipboard").addEventListener("click", () => post({ cmd: "open_clipboard" }));
+      if ($("sel-capture-region-hk")) $("sel-capture-region-hk").addEventListener("change", (e) => patchConfig({ capture_region_hotkey: e.target.value }));
+      if ($("sel-capture-full-hk")) $("sel-capture-full-hk").addEventListener("change", (e) => patchConfig({ capture_fullscreen_hotkey: e.target.value }));
+      if ($("sel-capture-rec-hk")) $("sel-capture-rec-hk").addEventListener("change", (e) => patchConfig({ capture_record_hotkey: e.target.value }));
+      if ($("sel-clipboard-hk")) $("sel-clipboard-hk").addEventListener("change", (e) => patchConfig({ clipboard_hotkey: e.target.value }));
+      if ($("sel-clipboard-stack-hk")) $("sel-clipboard-stack-hk").addEventListener("change", (e) => patchConfig({ clipboard_stack_hotkey: e.target.value }));
 
       function requestPreview(raw) {
         if (previewTimer) window.clearTimeout(previewTimer);
@@ -4165,60 +4268,12 @@
         if (tr.source_lang === "auto") return;
         patchTranslate({ source_lang: tr.target_lang, target_lang: tr.source_lang });
       });
-      const triggerTranslate = () => {
-        const text = $("tr-input").value.trim();
-        if (!text) return;
-        const tr = state.translate || DEFAULT_STATE.translate;
-        $("btn-tr-run").disabled = true;
-        $("btn-tr-run").textContent = "Đang dịch…";
-        post({ cmd: "translate_text", text, source_lang: tr.source_lang || "auto", target_lang: tr.target_lang || "vi", show_overlay: false });
-      };
-      let autoTranslateTimer = 0;
-      function scheduleAutoTranslate() {
-        const inp = $("tr-input"), countEl = $("tr-src-count");
-        if (countEl && inp) countEl.textContent = String(inp.value.length);
-        window.clearTimeout(autoTranslateTimer);
-        if (!inp || !inp.value.trim()) {
-          if ($("tr-result-text")) $("tr-result-text").textContent = "Bản dịch…";
-          if ($("tr-grammar-bar")) $("tr-grammar-bar").hidden = true;
-          return;
-        }
-        autoTranslateTimer = window.setTimeout(triggerTranslate, 650);
-      }
-      $("btn-tr-run").addEventListener("click", triggerTranslate);
-      $("tr-input").addEventListener("input", scheduleAutoTranslate);
-      $("tr-input").addEventListener("keydown", (e) => {
-        if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); window.clearTimeout(autoTranslateTimer); triggerTranslate(); }
-      });
-      if ($("btn-tr-grammar")) $("btn-tr-grammar").addEventListener("click", () => {
-        const text = $("tr-input").value.trim();
-        if (text) post({ cmd: "check_english_grammar", text });
-      });
-      if ($("btn-tr-grammar-apply")) $("btn-tr-grammar-apply").addEventListener("click", () => {
-        if (lastGrammarReport && lastGrammarReport.corrected_text) {
-          $("tr-input").value = lastGrammarReport.corrected_text;
-          post({ cmd: "check_english_grammar", text: lastGrammarReport.corrected_text });
-          scheduleAutoTranslate();
-          showToast("Đã áp dụng");
-        }
-      });
       if ($("sel-tr-hk-sel")) $("sel-tr-hk-sel").addEventListener("change", (e) => patchTranslate({ hotkey_selection: e.target.value }));
       if ($("sel-tr-hk-ocr")) $("sel-tr-hk-ocr").addEventListener("change", (e) => patchTranslate({ hotkey_ocr: e.target.value }));
       if ($("sel-tr-hk-panel")) $("sel-tr-hk-panel").addEventListener("change", (e) => patchTranslate({ hotkey_quick_panel: e.target.value }));
       if ($("btn-tr-popout")) $("btn-tr-popout").addEventListener("click", () => post({ cmd: "open_translate" }));
-      $("btn-tr-ocr").addEventListener("click", () => post({ cmd: "capture_ocr_translate" }));
-      $("btn-tr-clip").addEventListener("click", () => post({ cmd: "translate_clipboard" }));
-      $("btn-tr-speak").addEventListener("click", () => {
-        const text = lastTranslatedText || $("tr-input").value.trim();
-        if (!text) return;
-        const lang = lastTranslatedText ? ((state.translate && state.translate.target_lang) || "vi") : ((state.translate && state.translate.source_lang) || "en");
-        post({ cmd: "speak_text", text, lang });
-      });
-      $("btn-tr-copy").addEventListener("click", () => {
-        if (!lastTranslatedText) return;
-        if (navigator.clipboard) navigator.clipboard.writeText(lastTranslatedText).catch(() => {});
-        showToast("Đã chép");
-      });
+      if ($("btn-tr-ocr")) $("btn-tr-ocr").addEventListener("click", () => post({ cmd: "capture_ocr_translate" }));
+      if ($("btn-tr-clip")) $("btn-tr-clip").addEventListener("click", () => post({ cmd: "translate_clipboard" }));
       $("sw-tr-auto-clip").addEventListener("click", () => patchTranslate({ auto_clipboard: !(state.translate && state.translate.auto_clipboard) }));
       $("sw-tr-show-orig").addEventListener("click", () => patchTranslate({ show_original_in_overlay: !(state.translate && state.translate.show_original_in_overlay) }));
       $("sw-tr-auto-tts").addEventListener("click", () => patchTranslate({ tts_auto_speak: !(state.translate && state.translate.tts_auto_speak) }));

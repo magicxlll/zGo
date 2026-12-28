@@ -1,0 +1,748 @@
+<!doctype html>
+<html lang="vi" data-theme="system" data-style="paper">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>zGo — Siêu Clipboard</title>
+  <style>
+    /* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5 */
+    /* zGo Super Clipboard — 820x560, Warm Paper & Matte Ink + Liquid Glass, 100% offline */
+
+    :root {
+      --bg-canvas: #F7F6F3;
+      --bg-surface: #FFFFFF;
+      --bg-subtle: #EFEDE8;
+      --ink-primary: #161614;
+      --ink-muted: #5F5E58;
+      --border-hairline: #E4E2DA;
+      --border-strong: #CECBC0;
+      --accent: #1B6B5A;
+      --accent-hover: #155648;
+      --accent-soft: #E5F2EE;
+      --accent-ink: #FFFFFF;
+      --danger: #B8322E;
+      --danger-soft: #FBECEB;
+      --warning: #8F5B00;
+      --warning-soft: #FBF3DC;
+      --focus-ring: #1B6B5A;
+      --font-ui: 'Segoe UI Variable Text', 'SF Pro Text', 'Helvetica Neue', system-ui, sans-serif;
+      --font-mono: 'Cascadia Mono', 'SF Mono', 'JetBrains Mono', ui-monospace, monospace;
+      --radius-xs: 4px;
+      --radius-sm: 6px;
+      --radius-md: 8px;
+      --radius-pill: 999px;
+      --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+      --glass-surface: var(--bg-surface);
+      --glass-border: var(--border-hairline);
+      --glass-blur: none;
+      color-scheme: light;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --bg-canvas: #121210;
+        --bg-surface: #1A1A17;
+        --bg-subtle: #23231F;
+        --ink-primary: #F2F1EC;
+        --ink-muted: #A3A198;
+        --border-hairline: #2E2E29;
+        --border-strong: #42423B;
+        --accent: #45B59B;
+        --accent-hover: #58C6AC;
+        --accent-soft: #17302A;
+        --accent-ink: #0D1412;
+        --danger: #E86A66;
+        --danger-soft: #351B1A;
+        --warning: #E5B454;
+        --warning-soft: #332711;
+        --focus-ring: #58C6AC;
+        color-scheme: dark;
+      }
+    }
+
+    :root[data-theme="dark"] {
+      --bg-canvas: #121210;
+      --bg-surface: #1A1A17;
+      --bg-subtle: #23231F;
+      --ink-primary: #F2F1EC;
+      --ink-muted: #A3A198;
+      --border-hairline: #2E2E29;
+      --border-strong: #42423B;
+      --accent: #45B59B;
+      --accent-hover: #58C6AC;
+      --accent-soft: #17302A;
+      --accent-ink: #0D1412;
+      --danger: #E86A66;
+      --danger-soft: #351B1A;
+      --warning: #E5B454;
+      --warning-soft: #332711;
+      --focus-ring: #58C6AC;
+      color-scheme: dark;
+    }
+
+    :root[data-style="liquid"] {
+      --glass-surface: rgba(255, 255, 255, 0.56);
+      --glass-border: rgba(255, 255, 255, 0.72);
+      --glass-blur: blur(26px) saturate(200%);
+    }
+
+    :root[data-style="liquid"][data-theme="dark"] {
+      --glass-surface: rgba(26, 36, 33, 0.56);
+      --glass-border: rgba(255, 255, 255, 0.16);
+      --glass-blur: blur(26px) saturate(200%);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root[data-style="liquid"]:not([data-theme="light"]) {
+        --glass-surface: rgba(26, 36, 33, 0.56);
+        --glass-border: rgba(255, 255, 255, 0.16);
+        --glass-blur: blur(26px) saturate(200%);
+      }
+    }
+
+    @media (prefers-reduced-transparency: reduce) {
+      :root[data-style="liquid"] {
+        --glass-surface: var(--bg-surface);
+        --glass-border: var(--border-hairline);
+        --glass-blur: none;
+      }
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      overflow-x: clip;
+      background: var(--bg-canvas);
+      color: var(--ink-primary);
+      font-family: var(--font-ui);
+      font-size: 13px;
+      line-height: 1.38;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    button, input, select, textarea { font-family: inherit; font-size: inherit; color: inherit; }
+    :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+    .shell {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      border-top: 2px solid var(--accent);
+      background: var(--bg-canvas);
+    }
+
+    .toolbar {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border-hairline);
+      background: var(--glass-surface);
+      -webkit-backdrop-filter: var(--glass-blur);
+      backdrop-filter: var(--glass-blur);
+      flex: 0 0 auto;
+    }
+
+    .search-input {
+      flex: 1 1 auto;
+      height: 32px;
+      padding: 0 10px;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      background: var(--bg-surface);
+      min-width: 140px;
+    }
+
+    .sel {
+      height: 32px;
+      padding: 0 8px;
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-sm);
+      background: var(--bg-surface);
+      font-size: 12px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      height: 30px;
+      padding: 0 10px;
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-sm);
+      background: var(--bg-surface);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .btn:hover:not(:disabled) { background: var(--bg-subtle); border-color: var(--border-strong); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-sm { height: 25px; padding: 0 8px; font-size: 11px; }
+    .btn-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+    .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
+    .btn-active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+    .btn-danger { color: var(--danger); border-color: var(--danger-soft); background: var(--danger-soft); }
+
+    .split {
+      flex: 1 1 auto;
+      display: grid;
+      grid-template-columns: 54% 46%;
+      min-height: 0;
+    }
+
+    .list-pane {
+      display: flex;
+      flex-direction: column;
+      border-right: 1px solid var(--border-hairline);
+      min-height: 0;
+      position: relative;
+    }
+
+    .list-scroll {
+      flex: 1 1 auto;
+      overflow-y: auto;
+      padding: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .clip-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      padding: 8px 10px;
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-sm);
+      background: var(--bg-surface);
+      cursor: pointer;
+      transition: background-color 90ms var(--ease-out), border-color 90ms var(--ease-out);
+    }
+
+    .clip-row:hover { background: var(--bg-subtle); }
+    .clip-row.is-active { border-color: var(--accent); background: var(--accent-soft); }
+    .clip-row.is-multi { box-shadow: inset 3px 0 0 var(--accent); }
+
+    .idx-badge {
+      width: 20px;
+      height: 20px;
+      flex: 0 0 20px;
+      border-radius: var(--radius-xs);
+      background: var(--bg-subtle);
+      color: var(--ink-muted);
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .clip-body { flex: 1 1 auto; min-width: 0; }
+    .clip-preview {
+      font-size: 12.5px;
+      color: var(--ink-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-family: var(--font-ui);
+    }
+    .clip-preview.is-code, .clip-preview.is-secret { font-family: var(--font-mono); font-size: 11.5px; }
+
+    .clip-meta {
+      margin-top: 3px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 10.5px;
+      color: var(--ink-muted);
+      flex-wrap: wrap;
+    }
+
+    .pill {
+      padding: 1px 5px;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-subtle);
+      font-size: 10px;
+      font-family: var(--font-mono);
+    }
+    .pill.is-pin { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+    .pill.is-secret { border-color: var(--warning); color: var(--warning); background: var(--warning-soft); }
+
+    .merge-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 10px;
+      border-top: 1px solid var(--accent);
+      background: var(--accent-soft);
+      font-size: 12px;
+      flex: 0 0 auto;
+    }
+
+    .inspector {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 12px;
+      overflow-y: auto;
+      min-height: 0;
+    }
+
+    .preview-box {
+      flex: 1 1 auto;
+      min-height: 120px;
+      max-height: 220px;
+      overflow: auto;
+      padding: 10px;
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      background: var(--bg-surface);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .preview-img {
+      max-width: 100%;
+      max-height: 196px;
+      border-radius: 6px;
+      display: block;
+      margin: 0 auto;
+    }
+
+    .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+    .field-input {
+      width: 100%;
+      height: 30px;
+      padding: 0 8px;
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-xs);
+      background: var(--bg-surface);
+      font-size: 12px;
+    }
+
+    .footer-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 12px;
+      border-top: 1px solid var(--border-hairline);
+      font-size: 11px;
+      color: var(--ink-muted);
+      background: var(--bg-canvas);
+      flex: 0 0 auto;
+    }
+
+    .empty-msg {
+      margin: auto;
+      padding: 24px;
+      text-align: center;
+      color: var(--ink-muted);
+      font-size: 12.5px;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="toolbar">
+      <input type="search" class="search-input" id="search-input" placeholder="Tìm mờ, gõ #thẻ để lọc…" aria-label="Tìm lịch sử Clipboard">
+      <button type="button" class="btn btn-sm" id="btn-regex" title="Tìm bằng biểu thức chính quy">.*</button>
+      <select class="sel" id="sel-kind" aria-label="Loại nội dung">
+        <option value="all">Tất cả</option>
+        <option value="text">Văn bản</option>
+        <option value="link">Liên kết</option>
+        <option value="code">Code</option>
+        <option value="image">Hình ảnh</option>
+        <option value="pinned">Đã ghim</option>
+      </select>
+      <select class="sel" id="sel-app" aria-label="Ứng dụng nguồn">
+        <option value="">Mọi ứng dụng</option>
+      </select>
+      <button type="button" class="btn btn-sm" id="btn-stack-toggle" title="Bật/tắt chế độ Hàng đợi dán (Stack/Queue)">Hàng đợi (0)</button>
+      <button type="button" class="btn btn-sm" id="btn-stack-pop" title="Dán mục kế tiếp" hidden>Dán tiếp</button>
+    </header>
+
+    <div class="split">
+      <section class="list-pane">
+        <div class="list-scroll" id="clip-list"></div>
+        <div class="merge-bar" id="merge-bar" hidden>
+          <span id="merge-count">Đã chọn 0 mục</span>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <select class="sel" id="merge-sep" style="height:25px;">
+              <option value="&#10;">Xuống dòng</option>
+              <option value=" ">Khoảng trắng</option>
+              <option value=", ">Dấu phẩy</option>
+            </select>
+            <button type="button" class="btn btn-sm btn-primary" id="btn-merge-paste">Dán gộp</button>
+            <button type="button" class="btn btn-sm" id="btn-merge-clear">Bỏ</button>
+          </div>
+        </div>
+      </section>
+
+      <aside class="inspector" id="inspector">
+        <div class="empty-msg" id="insp-empty">Chọn một mục bên trái hoặc nhấn Enter để dán nhanh.</div>
+
+        <div id="insp-content" hidden style="display:flex;flex-direction:column;gap:9px;height:100%;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
+            <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
+              <span class="pill" id="insp-kind">—</span>
+              <span class="pill" id="insp-app">—</span>
+              <span class="pill" id="insp-count">0 ký tự</span>
+            </div>
+            <button type="button" class="btn btn-sm" id="btn-reveal" hidden>Hiện bí mật</button>
+          </div>
+
+          <div class="preview-box" id="insp-preview"></div>
+
+          <div class="chips" id="transform-bar">
+            <button type="button" class="btn btn-sm" data-tf="trim">Xóa thừa</button>
+            <button type="button" class="btn btn-sm" data-tf="single_line">1 dòng</button>
+            <button type="button" class="btn btn-sm" data-tf="sort_lines">Sắp xếp</button>
+            <button type="button" class="btn btn-sm" data-tf="dedup_lines">Lọc trùng</button>
+            <button type="button" class="btn btn-sm" data-tf="upper">HOA</button>
+            <button type="button" class="btn btn-sm" data-tf="lower">thường</button>
+            <button type="button" class="btn btn-sm" data-tf="title">Tiêu đề</button>
+            <button type="button" class="btn btn-sm" data-tf="strip_accents">Bỏ dấu</button>
+            <button type="button" class="btn btn-sm" data-tf="json_pretty">JSON</button>
+            <button type="button" class="btn btn-sm" data-tf="url_decode">Giải URL</button>
+            <button type="button" class="btn btn-sm" data-tf="extract_urls">Lọc URL</button>
+          </div>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+            <input type="text" class="field-input" id="insp-note" placeholder="Ghi chú riêng…">
+            <input type="text" class="field-input" id="insp-tags" placeholder="Thẻ cách bởi dấu phẩy…">
+          </div>
+
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:auto;">
+            <button type="button" class="btn btn-primary" id="btn-paste">Dán (Enter)</button>
+            <button type="button" class="btn" id="btn-paste-plain">Dán thuần</button>
+            <button type="button" class="btn" id="btn-open-cap" hidden>Ghi chú ảnh</button>
+            <button type="button" class="btn" id="btn-ocr-clip" hidden>OCR ảnh</button>
+            <button type="button" class="btn" id="btn-translate-clip">Dịch</button>
+            <button type="button" class="btn" id="btn-pin">Ghim</button>
+            <button type="button" class="btn btn-danger" id="btn-delete">Xóa</button>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <footer class="footer-bar">
+      <span id="status-line">Enter: dán · Shift+Enter: dán thuần · Ctrl+1..9: dán nhanh · Ctrl+Click: chọn gộp</span>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <span id="total-count">0 mục</span>
+        <button type="button" class="btn btn-sm" id="btn-clear-unpinned">Dọn chưa ghim</button>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    (() => {
+      "use strict";
+
+      const hasWinBridge = () => typeof window.ipc !== "undefined" && window.ipc && typeof window.ipc.postMessage === "function";
+      const hasWKWebView = () => typeof window.webkit !== "undefined" && window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.zgo;
+      function post(payload) {
+        if (hasWinBridge()) { window.ipc.postMessage(JSON.stringify(payload)); return; }
+        if (hasWKWebView()) { window.webkit.messageHandlers.zgo.postMessage(payload); return; }
+      }
+      window.__zgoPost = post;
+
+      const $ = (id) => document.getElementById(id);
+      let items = [];
+      let activeIdx = -1;
+      let multiIds = [];
+      let revealedIds = new Set();
+      let useRegex = false;
+      let stackMode = false;
+      let stackIds = [];
+      let maskSecrets = true;
+      let queryTimer = 0;
+
+      const KIND_LABELS = { text: "Văn bản", link: "Liên kết", code: "Code", image: "Ảnh" };
+
+      function runQuery() {
+        post({
+          cmd: "clipboard_query",
+          query: $("search-input").value,
+          use_regex: useRegex,
+          kind: $("sel-kind").value,
+          source_app: $("sel-app").value,
+          tag: ""
+        });
+      }
+
+      function scheduleQuery() {
+        window.clearTimeout(queryTimer);
+        queryTimer = window.setTimeout(runQuery, 45);
+      }
+
+      function activeItem() {
+        return activeIdx >= 0 && activeIdx < items.length ? items[activeIdx] : null;
+      }
+
+      function fmtRelTime(ms) {
+        if (!ms) return "";
+        const diff = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+        if (diff < 60) return "vừa xong";
+        if (diff < 3600) return `${Math.floor(diff / 60)}p trước`;
+        if (diff < 86400) return `${Math.floor(diff / 3600)}g trước`;
+        return `${Math.floor(diff / 86400)}ng trước`;
+      }
+
+      function renderMergeBar() {
+        const bar = $("merge-bar");
+        bar.hidden = multiIds.length < 2;
+        $("merge-count").textContent = `Đã chọn ${multiIds.length} mục`;
+      }
+
+      function renderList() {
+        const list = $("clip-list");
+        list.textContent = "";
+        if (items.length === 0) {
+          const empty = document.createElement("div");
+          empty.className = "empty-msg";
+          empty.textContent = "Chưa có mục phù hợp trong lịch sử Clipboard.";
+          list.appendChild(empty);
+          return;
+        }
+        items.forEach((it, idx) => {
+          const row = document.createElement("div");
+          const isMulti = multiIds.includes(it.id);
+          row.className = "clip-row" + (idx === activeIdx ? " is-active" : "") + (isMulti ? " is-multi" : "");
+          row.addEventListener("click", (e) => {
+            if (e.ctrlKey || e.metaKey) {
+              if (multiIds.includes(it.id)) multiIds = multiIds.filter((x) => x !== it.id);
+              else multiIds.push(it.id);
+              renderMergeBar();
+            } else {
+              multiIds = [];
+              renderMergeBar();
+            }
+            activeIdx = idx;
+            renderList();
+            renderInspector();
+          });
+          row.addEventListener("dblclick", () => {
+            post({ cmd: "clipboard_paste", id: it.id, plain_text: false });
+          });
+
+          const badge = document.createElement("span");
+          badge.className = "idx-badge";
+          badge.textContent = idx < 9 ? String(idx + 1) : "·";
+          row.appendChild(badge);
+
+          const body = document.createElement("div");
+          body.className = "clip-body";
+
+          const prev = document.createElement("div");
+          const hiddenSecret = maskSecrets && it.is_sensitive && !revealedIds.has(it.id);
+          prev.className = "clip-preview" + (it.kind === "code" ? " is-code" : "") + (hiddenSecret ? " is-secret" : "");
+          prev.textContent = hiddenSecret ? it.masked_preview : (it.preview || "(Trống)");
+          body.appendChild(prev);
+
+          const meta = document.createElement("div");
+          meta.className = "clip-meta";
+          const kp = document.createElement("span"); kp.className = "pill"; kp.textContent = KIND_LABELS[it.kind] || it.kind; meta.appendChild(kp);
+          if (it.pinned) { const pp = document.createElement("span"); pp.className = "pill is-pin"; pp.textContent = "Ghim"; meta.appendChild(pp); }
+          if (it.is_sensitive) { const sp = document.createElement("span"); sp.className = "pill is-secret"; sp.textContent = "Bí mật"; meta.appendChild(sp); }
+          if (it.in_stack) { const st = document.createElement("span"); st.className = "pill is-pin"; st.textContent = `#${it.stack_index}`; meta.appendChild(st); }
+          if (it.source_app) { const ap = document.createElement("span"); ap.textContent = it.source_app; meta.appendChild(ap); }
+          const tm = document.createElement("span"); tm.textContent = fmtRelTime(it.timestamp_ms); meta.appendChild(tm);
+          body.appendChild(meta);
+
+          row.appendChild(body);
+          list.appendChild(row);
+        });
+      }
+
+      function renderInspector() {
+        const it = activeItem();
+        $("insp-empty").hidden = Boolean(it);
+        $("insp-content").hidden = !it;
+        if (!it) return;
+
+        $("insp-kind").textContent = KIND_LABELS[it.kind] || it.kind;
+        $("insp-app").textContent = it.source_app || "Hệ thống";
+        $("insp-count").textContent = it.kind === "image" ? `${it.image_width}×${it.image_height}` : `${it.char_count} ký tự`;
+
+        const hiddenSecret = maskSecrets && it.is_sensitive && !revealedIds.has(it.id);
+        $("btn-reveal").hidden = !(maskSecrets && it.is_sensitive);
+        $("btn-reveal").textContent = revealedIds.has(it.id) ? "Ẩn bí mật" : "Hiện bí mật";
+
+        const box = $("insp-preview");
+        box.textContent = "";
+        if (it.kind === "image" && it.image_path) {
+          const img = document.createElement("img");
+          img.className = "preview-img";
+          img.src = `file://${it.image_path.replace(/\\/g, "/")}`;
+          img.alt = it.preview;
+          box.appendChild(img);
+        } else {
+          box.textContent = hiddenSecret ? it.masked_preview : (it.text || it.preview || "");
+        }
+
+        const isImg = it.kind === "image";
+        $("transform-bar").hidden = isImg || hiddenSecret;
+        $("btn-open-cap").hidden = !isImg;
+        $("btn-ocr-clip").hidden = !isImg;
+        $("btn-pin").textContent = it.pinned ? "Bỏ ghim" : "Ghim";
+        $("insp-note").value = it.note || "";
+        $("insp-tags").value = (it.tags || []).join(", ");
+      }
+
+      $("search-input").addEventListener("input", scheduleQuery);
+      $("sel-kind").addEventListener("change", runQuery);
+      $("sel-app").addEventListener("change", runQuery);
+      $("btn-regex").addEventListener("click", () => {
+        useRegex = !useRegex;
+        $("btn-regex").classList.toggle("btn-active", useRegex);
+        runQuery();
+      });
+
+      $("btn-stack-toggle").addEventListener("click", () => {
+        stackMode = !stackMode;
+        post({ cmd: "clipboard_mutate", op: { op: "stack_mode", enabled: stackMode } });
+        window.setTimeout(runQuery, 60);
+      });
+
+      $("btn-stack-pop").addEventListener("click", () => post({ cmd: "clipboard_pop_stack" }));
+      $("btn-merge-paste").addEventListener("click", () => {
+        if (multiIds.length >= 2) {
+          post({ cmd: "clipboard_paste_merged", ids: multiIds, separator: $("merge-sep").value });
+        }
+      });
+      $("btn-merge-clear").addEventListener("click", () => { multiIds = []; renderMergeBar(); renderList(); });
+
+      $("btn-reveal").addEventListener("click", () => {
+        const it = activeItem();
+        if (!it) return;
+        if (revealedIds.has(it.id)) revealedIds.delete(it.id); else revealedIds.add(it.id);
+        renderList(); renderInspector();
+      });
+
+      document.querySelectorAll("[data-tf]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const it = activeItem();
+          if (!it) return;
+          post({ cmd: "clipboard_mutate", op: { op: "transform", id: it.id, kind: btn.dataset.tf } });
+          window.setTimeout(runQuery, 60);
+        });
+      });
+
+      $("insp-note").addEventListener("change", () => {
+        const it = activeItem();
+        if (!it) return;
+        post({ cmd: "clipboard_mutate", op: { op: "set_note", id: it.id, note: $("insp-note").value } });
+      });
+
+      $("insp-tags").addEventListener("change", () => {
+        const it = activeItem();
+        if (!it) return;
+        const tags = $("insp-tags").value.split(",").map((s) => s.trim()).filter(Boolean);
+        post({ cmd: "clipboard_mutate", op: { op: "set_tags", id: it.id, tags } });
+        window.setTimeout(runQuery, 60);
+      });
+
+      $("btn-paste").addEventListener("click", () => { const it = activeItem(); if (it) post({ cmd: "clipboard_paste", id: it.id, plain_text: false }); });
+      $("btn-paste-plain").addEventListener("click", () => { const it = activeItem(); if (it) post({ cmd: "clipboard_paste", id: it.id, plain_text: true }); });
+      $("btn-open-cap").addEventListener("click", () => { const it = activeItem(); if (it) post({ cmd: "clipboard_open_in_capture", id: it.id }); });
+      $("btn-ocr-clip").addEventListener("click", () => { const it = activeItem(); if (it) post({ cmd: "clipboard_ocr_image", id: it.id }); });
+      $("btn-translate-clip").addEventListener("click", () => {
+        const it = activeItem();
+        if (it && it.text) post({ cmd: "open_translate_with_text", text: it.text });
+      });
+      $("btn-pin").addEventListener("click", () => {
+        const it = activeItem();
+        if (!it) return;
+        post({ cmd: "clipboard_mutate", op: { op: "toggle_pin", id: it.id } });
+        window.setTimeout(runQuery, 60);
+      });
+      $("btn-delete").addEventListener("click", () => {
+        const it = activeItem();
+        if (!it) return;
+        post({ cmd: "clipboard_mutate", op: { op: "delete", id: it.id } });
+        window.setTimeout(runQuery, 60);
+      });
+      $("btn-clear-unpinned").addEventListener("click", () => {
+        post({ cmd: "clipboard_mutate", op: { op: "clear_unpinned" } });
+        window.setTimeout(runQuery, 60);
+      });
+
+      document.addEventListener("keydown", (e) => {
+        const mod = e.ctrlKey || e.metaKey;
+        const inEdit = document.activeElement && (document.activeElement.tagName === "INPUT" || document.activeElement.tagName === "TEXTAREA") && document.activeElement.id !== "search-input";
+        if (e.key === "ArrowDown" && !inEdit && items.length > 0) {
+          e.preventDefault();
+          activeIdx = Math.min(items.length - 1, activeIdx + 1);
+          renderList(); renderInspector();
+        } else if (e.key === "ArrowUp" && !inEdit && items.length > 0) {
+          e.preventDefault();
+          activeIdx = Math.max(0, activeIdx - 1);
+          renderList(); renderInspector();
+        } else if (e.key === "Enter" && !inEdit) {
+          const it = activeItem();
+          if (it) { e.preventDefault(); post({ cmd: "clipboard_paste", id: it.id, plain_text: e.shiftKey }); }
+        } else if (mod && /^[1-9]$/.test(e.key)) {
+          const target = items[Number(e.key) - 1];
+          if (target) { e.preventDefault(); post({ cmd: "clipboard_paste", id: target.id, plain_text: e.shiftKey }); }
+        }
+      });
+
+      window.__zgoReceive = (msg) => {
+        if (!msg || !msg.type) return;
+        if (msg.type === "snapshot" && msg.data) {
+          document.documentElement.dataset.theme = msg.data.theme === "light" || msg.data.theme === "dark" ? msg.data.theme : "system";
+          document.documentElement.dataset.style = msg.data.ui_style === "liquid" ? "liquid" : "paper";
+        } else if (msg.type === "clipboard_results" && msg.data) {
+          const d = msg.data;
+          items = d.items || [];
+          stackMode = Boolean(d.paste_stack_mode);
+          stackIds = d.stack_ids || [];
+          maskSecrets = d.mask_secrets !== false;
+          $("btn-stack-toggle").textContent = `Hàng đợi (${stackIds.length})`;
+          $("btn-stack-toggle").classList.toggle("btn-active", stackMode);
+          $("btn-stack-pop").hidden = stackIds.length === 0;
+          $("total-count").textContent = `${d.matched_count || 0}/${d.total_count || 0} mục`;
+          if (d.regex_error) $("status-line").textContent = `Regex lỗi: ${d.regex_error}`;
+          else $("status-line").textContent = "Enter: dán · Shift+Enter: dán thuần · Ctrl+1..9: dán nhanh · Ctrl+Click: chọn gộp";
+
+          const selApp = $("sel-app");
+          const curApp = selApp.value;
+          selApp.textContent = "";
+          const optAll = document.createElement("option"); optAll.value = ""; optAll.textContent = "Mọi ứng dụng"; selApp.appendChild(optAll);
+          (d.source_apps || []).forEach((a) => {
+            const o = document.createElement("option"); o.value = a; o.textContent = a; selApp.appendChild(o);
+          });
+          selApp.value = curApp;
+
+          if (items.length === 0) activeIdx = -1;
+          else if (activeIdx < 0 || activeIdx >= items.length) activeIdx = 0;
+          renderList();
+          renderInspector();
+        }
+      };
+
+      $("search-input").focus();
+      post({ cmd: "ready" });
+      runQuery();
+    })();
+  </script>
+</body>
+</html>

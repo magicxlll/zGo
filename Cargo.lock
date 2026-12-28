@@ -6948,8 +6948,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "zgo-clipboard"
+version = "0.0.19"
+dependencies = [
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2",
+ "zgo-core",
+]
+
+[[package]]
 name = "zgo-core"
-version = "0.0.18"
+version = "0.0.19"
 dependencies = [
  "harper-core",
  "ngosen-bamboo",
@@ -6961,10 +6972,11 @@ dependencies = [
 
 [[package]]
 name = "zgo-ffi"
-version = "0.0.18"
+version = "0.0.19"
 dependencies = [
  "serde",
  "serde_json",
+ "zgo-clipboard",
  "zgo-core",
  "zgo-search",
  "zgo-translate",
@@ -6972,7 +6984,7 @@ dependencies = [
 
 [[package]]
 name = "zgo-search"
-version = "0.0.18"
+version = "0.0.19"
 dependencies = [
  "flate2",
  "serde",
@@ -6981,7 +6993,7 @@ dependencies = [
 
 [[package]]
 name = "zgo-translate"
-version = "0.0.18"
+version = "0.0.19"
 dependencies = [
  "serde",
  "serde_json",
@@ -6991,7 +7003,7 @@ dependencies = [
 
 [[package]]
 name = "zgo-ui"
-version = "0.0.18"
+version = "0.0.19"
 dependencies = [
  "serde",
  "serde_json",
@@ -6999,13 +7011,16 @@ dependencies = [
 
 [[package]]
 name = "zgo-windows"
-version = "0.0.18"
+version = "0.0.19"
 dependencies = [
+ "base64 0.22.1",
+ "flate2",
  "serde",
  "serde_json",
  "tao",
  "windows 0.58.0",
  "wry",
+ "zgo-clipboard",
  "zgo-core",
  "zgo-search",
  "zgo-translate",

@@ -49,8 +49,11 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
     private let advancedSlot = ManagedWebWindow()
     private let translateSlot = ManagedWebWindow()
     private let searchSlot = ManagedWebWindow()
+    private let captureSlot = ManagedWebWindow()
+    private let clipboardSlot = ManagedWebWindow()
     private let permissionsSlot = ManagedWebWindow()
     private var pendingTranslatePrefill: String?
+    private var pendingCapturePayload: [String: Any]?
     private var permissionsPollTimer: Timer?
 
     init(bridge: RustBridge) {
@@ -76,10 +79,31 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
         self.bridge.onOpenSearch = { [weak self] in
             self?.showSearch()
         }
+        self.bridge.onOpenCapture = { [weak self] in
+            self?.showCapture()
+        }
+        self.bridge.onOpenClipboard = { [weak self] in
+            self?.bridge.rememberLastExternalApp(NSWorkspace.shared.frontmostApplication)
+            self?.showClipboard()
+        }
+        self.bridge.onCaptureReady = { [weak self] payload in
+            self?.showCapture(initialPayload: payload)
+        }
+        self.bridge.onRecordingState = { [weak self] payload in
+            guard let self = self else { return }
+            self.pushObject(["type": "recording_state", "data": payload], to: self.captureSlot)
+        }
+        self.bridge.onClipboardResults = { [weak self] respJSON in
+            guard let self = self else { return }
+            self.pushJSON("{\"type\":\"clipboard_results\",\"data\":\(respJSON)}", to: self.clipboardSlot)
+        }
+        self.bridge.onOpenTranslateWithText = { [weak self] text in
+            self?.showTranslate(prefillText: text)
+        }
     }
 
     var isAnyOpen: Bool {
-        compactSlot.isOpen || advancedSlot.isOpen || translateSlot.isOpen || searchSlot.isOpen || permissionsSlot.isOpen
+        compactSlot.isOpen || advancedSlot.isOpen || translateSlot.isOpen || searchSlot.isOpen || captureSlot.isOpen || clipboardSlot.isOpen || permissionsSlot.isOpen
     }
 
     private func positionWindow(_ win: NSWindow, centeredOn reference: NSWindow?) {
@@ -138,6 +162,10 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
         }
 
         if let existing = compactSlot.window {
+            let size = NSSize(width: 380, height: 444)
+            existing.contentMinSize = size
+            existing.contentMaxSize = size
+            existing.setContentSize(size)
             positionWindow(existing, centeredOn: ref)
             applyThemeAppearance(bridge.config.theme)
             pushSnapshot(to: compactSlot)
@@ -230,6 +258,51 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
         )
     }
 
+    func showCapture(initialPayload: [String: Any]? = nil) {
+        if let existing = captureSlot.window {
+            applyThemeAppearance(bridge.config.theme)
+            existing.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            pushSnapshot(to: captureSlot)
+            if let data = initialPayload {
+                pushObject(["type": "capture_result", "data": data], to: captureSlot)
+            }
+            return
+        }
+        pendingCapturePayload = initialPayload
+        openWindow(
+            slot: captureSlot,
+            title: "zGo — Chụp & Quay màn hình",
+            resourceName: "capture",
+            size: NSSize(width: 960, height: 640),
+            minSize: NSSize(width: 720, height: 480),
+            resizable: true
+        )
+    }
+
+    func showClipboard() {
+        bridge.rememberLastExternalApp(NSWorkspace.shared.frontmostApplication)
+        if let existing = clipboardSlot.window {
+            applyThemeAppearance(bridge.config.theme)
+            existing.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            pushSnapshot(to: clipboardSlot)
+            bridge.clipboardService.query(json: "{}") { [weak self] resp in
+                guard let self = self else { return }
+                self.pushJSON("{\"type\":\"clipboard_results\",\"data\":\(resp)}", to: self.clipboardSlot)
+            }
+            return
+        }
+        openWindow(
+            slot: clipboardSlot,
+            title: "zGo — Siêu Clipboard",
+            resourceName: "clipboard",
+            size: NSSize(width: 820, height: 560),
+            minSize: NSSize(width: 620, height: 440),
+            resizable: true
+        )
+    }
+
     func showPermissions() {
         if let existing = permissionsSlot.window {
             applyThemeAppearance(bridge.config.theme)
@@ -303,6 +376,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
         advancedSlot.window?.appearance = appearance
         translateSlot.window?.appearance = appearance
         searchSlot.window?.appearance = appearance
+        captureSlot.window?.appearance = appearance
+        clipboardSlot.window?.appearance = appearance
         permissionsSlot.window?.appearance = appearance
         applySurfaceStyle(bridge.config.ui_style, theme: theme)
         bridge.applyOverlayTheme(theme)
@@ -310,7 +385,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
 
     private func applySurfaceStyle(_ style: String, theme: String) {
         let isLiquid = (style == "liquid")
-        let allSlots = [compactSlot, advancedSlot, translateSlot, searchSlot, permissionsSlot]
+        let allSlots = [compactSlot, advancedSlot, translateSlot, searchSlot, captureSlot, clipboardSlot, permissionsSlot]
         for slot in allSlots {
             guard let win = slot.window, let wv = slot.webView, let fx = slot.effectView else { continue }
             if isLiquid {
@@ -432,6 +507,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
         if advancedSlot.window === window { return advancedSlot }
         if translateSlot.window === window { return translateSlot }
         if searchSlot.window === window { return searchSlot }
+        if captureSlot.window === window { return captureSlot }
+        if clipboardSlot.window === window { return clipboardSlot }
         if permissionsSlot.window === window { return permissionsSlot }
         return nil
     }
@@ -442,6 +519,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
         if advancedSlot.webView === webView { return advancedSlot }
         if translateSlot.webView === webView { return translateSlot }
         if searchSlot.webView === webView { return searchSlot }
+        if captureSlot.webView === webView { return captureSlot }
+        if clipboardSlot.webView === webView { return clipboardSlot }
         if permissionsSlot.webView === webView { return permissionsSlot }
         return nil
     }
@@ -504,6 +583,14 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
         }
         if loadedSlot === searchSlot {
             pushJSON("{\"type\":\"search_status\",\"data\":\(bridge.currentSearchStatusJSON())}", to: searchSlot)
+        } else if loadedSlot === captureSlot, let cap = pendingCapturePayload {
+            pendingCapturePayload = nil
+            pushObject(["type": "capture_result", "data": cap], to: captureSlot)
+        } else if loadedSlot === clipboardSlot {
+            bridge.clipboardService.query(json: "{}") { [weak self] resp in
+                guard let self = self else { return }
+                self.pushJSON("{\"type\":\"clipboard_results\",\"data\":\(resp)}", to: self.clipboardSlot)
+            }
         } else if loadedSlot === permissionsSlot {
             pushPermissionsStatus()
         } else if loadedSlot === translateSlot, let prefill = pendingTranslatePrefill {
@@ -570,6 +657,103 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
 
         case "open_search":
             showSearch()
+
+        case "open_capture":
+            showCapture()
+
+        case "capture_region":
+            captureSlot.window?.orderOut(nil)
+            bridge.captureService.captureRegion(autoCopy: bridge.config.capture_auto_copy)
+
+        case "capture_fullscreen":
+            captureSlot.window?.orderOut(nil)
+            bridge.captureService.captureFullscreen(autoCopy: bridge.config.capture_auto_copy)
+
+        case "capture_start_recording":
+            let region = (payload["region"] as? Bool) ?? false
+            let mic = (payload["mic"] as? Bool) ?? false
+            bridge.captureService.startRecording(region: region, mic: mic)
+
+        case "capture_stop_recording":
+            bridge.captureService.stopRecording()
+
+        case "copy_image_png":
+            if let b64 = payload["data_base64"] as? String {
+                bridge.captureService.copyPngBase64(b64)
+            }
+
+        case "save_capture_file":
+            let b64 = (payload["data_base64"] as? String) ?? ""
+            let fname = (payload["filename"] as? String) ?? "zgo-capture"
+            let fmt = (payload["format"] as? String) ?? "png"
+            let (ok, pathOrErr) = bridge.captureService.saveCaptureFile(base64: b64, filename: fname, format: fmt)
+            pushObject([
+                "type": "capture_saved",
+                "data": ok ? ["ok": true, "path": pathOrErr] : ["ok": false, "message": pathOrErr],
+            ], to: senderSlot ?? captureSlot)
+
+        case "ocr_image_png":
+            if let b64 = payload["data_base64"] as? String,
+               let data = Data(base64Encoded: b64.trimmingCharacters(in: .whitespacesAndNewlines))
+            {
+                bridge.captureService.ocrPngData(data)
+            }
+
+        case "open_capture_folder":
+            NSWorkspace.shared.open(CaptureService.capturesDirectoryURL)
+
+        case "open_clipboard":
+            showClipboard()
+
+        case "clipboard_query":
+            let qObj: [String: Any] = [
+                "query": (payload["query"] as? String) ?? "",
+                "use_regex": (payload["use_regex"] as? Bool) ?? false,
+                "kind": (payload["kind"] as? String) ?? "all",
+                "source_app": (payload["source_app"] as? String) ?? "",
+                "tag": (payload["tag"] as? String) ?? "",
+                "limit": 150,
+            ]
+            let qJSON = jsonText(qObj) ?? "{}"
+            bridge.clipboardService.query(json: qJSON) { [weak self] resp in
+                guard let self = self else { return }
+                self.pushJSON("{\"type\":\"clipboard_results\",\"data\":\(resp)}", to: senderSlot ?? self.clipboardSlot)
+            }
+
+        case "clipboard_paste":
+            let id = (payload["id"] as? String) ?? ""
+            clipboardSlot.window?.orderOut(nil)
+            bridge.pasteClipboardItem(id: id)
+
+        case "clipboard_paste_merged":
+            let ids = (payload["ids"] as? [String]) ?? []
+            let sep = (payload["separator"] as? String) ?? "\n"
+            clipboardSlot.window?.orderOut(nil)
+            bridge.pasteClipboardMerged(ids: ids, separator: sep)
+
+        case "clipboard_pop_stack":
+            clipboardSlot.window?.orderOut(nil)
+            bridge.popClipboardStackAndPaste()
+
+        case "clipboard_mutate":
+            if let op = payload["op"] as? [String: Any] {
+                bridge.clipboardService.mutate(op: op)
+            }
+
+        case "clipboard_open_in_capture":
+            let id = (payload["id"] as? String) ?? ""
+            bridge.clipboardService.imageData(forId: id) { [weak self] data in
+                guard let self = self, let data = data else { return }
+                let url = "data:image/png;base64,\(data.base64EncodedString())"
+                self.showCapture(initialPayload: ["data_url": url, "width": 0, "height": 0, "auto_copied": false])
+            }
+
+        case "clipboard_ocr_image":
+            let id = (payload["id"] as? String) ?? ""
+            bridge.clipboardService.imageData(forId: id) { [weak self] data in
+                guard let self = self, let data = data else { return }
+                self.bridge.captureService.ocrPngData(data)
+            }
 
         case "permissions_status":
             pushPermissionsStatus()

@@ -71,6 +71,8 @@ const IDM_TRANSLATE_OCR: usize = 1027;
 const IDM_TOGGLE_AUTO_CLIPBOARD: usize = 1028;
 const IDM_OPEN_TRANSLATE: usize = 1029;
 const IDM_OPEN_SEARCH: usize = 1030;
+const IDM_OPEN_CAPTURE: usize = 1031;
+const IDM_OPEN_CLIPBOARD: usize = 1032;
 const IDM_OPEN_COMPACT: usize = 1021;
 const IDM_OPEN_ADVANCED: usize = 1022;
 const IDM_REINSTALL_HOOK: usize = 1023;
@@ -276,6 +278,16 @@ fn show_context_menu(hwnd: HWND, shared: &Arc<SharedApp>) {
         "Tìm kiếm tệp & nội dung (Alt+Shift+Space)...",
         MF_STRING,
     );
+    append(
+        IDM_OPEN_CAPTURE,
+        "Chụp & Quay màn hình (Alt+Shift+C)...",
+        MF_STRING,
+    );
+    append(
+        IDM_OPEN_CLIPBOARD,
+        "Siêu Clipboard (Ctrl+Shift+V)...",
+        MF_STRING,
+    );
     sep();
     append(
         IDM_CONVERT_CLIPBOARD,
@@ -318,30 +330,99 @@ fn show_context_menu(hwnd: HWND, shared: &Arc<SharedApp>) {
     }
 }
 
+fn toggle_vietnamese_state(shared: &Arc<SharedApp>) {
+    let next = !shared.vn_enabled.load(Ordering::Acquire);
+    shared.vn_enabled.store(next, Ordering::Release);
+    shared.clear_active_ghost();
+    ghost_overlay::hide();
+    if let Ok(mut session) = shared.session.lock() {
+        session.set_enabled(next);
+        session.reset();
+    }
+    let mut cfg_to_save = None;
+    if let Ok(mut state) = shared.engine.lock() {
+        state.config.enabled = next;
+        let app_name = state.active_app.name.clone();
+        if state.config.smart_switch && !app_name.is_empty() && !state.active_app.excluded {
+            state.config.app_lang_memory.insert(app_name, next);
+            cfg_to_save = Some(state.config.clone());
+        }
+    }
+    if let Some(cfg) = cfg_to_save {
+        shared.save_config_async(cfg);
+    }
+    shared.notify_state_changed();
+}
+
+fn spawn_clipboard_history_capture(shared: Arc<SharedApp>) {
+    let _ = std::thread::Builder::new()
+        .name("zgo-cb-cap".to_string())
+        .spawn(move || {
+            let now_ms = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0);
+            if now_ms < shared.clipboard_ignore_until_ms.load(Ordering::Acquire) {
+                return;
+            }
+            if shared.active_excluded.load(Ordering::Acquire)
+                || shared.is_field_protected.load(Ordering::Acquire)
+            {
+                return;
+            }
+            let private_mode = shared
+                .engine
+                .lock()
+                .map(|st| st.config.private_mode)
+                .unwrap_or(false);
+            if private_mode || clipboard::is_marked_private() {
+                return;
+            }
+            let source_app = shared
+                .engine
+                .lock()
+                .map(|st| st.active_app.name.clone())
+                .unwrap_or_default();
+
+            let mut recorded = false;
+            if let Ok(text) = clipboard::read_unicode() {
+                if !text.trim().is_empty()
+                    && let Ok(mut store) = shared.clipboard_store.lock()
+                    && store.record_text(&text, &source_app, now_ms).is_some()
+                {
+                    let _ = store.save();
+                    recorded = true;
+                }
+            } else if let Ok(Some((png, w, h))) = clipboard::read_image_png()
+                && let Ok(mut store) = shared.clipboard_store.lock()
+                && store
+                    .record_image_png(&png, w, h, &source_app, now_ms)
+                    .is_some()
+            {
+                let _ = store.save();
+                recorded = true;
+            }
+
+            if recorded
+                && shared.settings_open.load(Ordering::Acquire)
+                && shared.window_mode.load(Ordering::Acquire) == WindowMode::Clipboard as u8
+                && let Ok(store) = shared.clipboard_store.lock()
+            {
+                let resp = store.query(&zgo_clipboard::ClipboardQuery::default());
+                let payload = serde_json::json!({
+                    "type": "clipboard_results",
+                    "data": resp,
+                })
+                .to_string();
+                shared.send_webview_event(WebviewEvent::PushJson(payload));
+            }
+        });
+}
+
 fn handle_menu_command(hwnd: HWND, shared: &Arc<SharedApp>, id: usize) {
     match id {
         IDM_TOGGLE_ENABLED => {
-            let next = !shared.vn_enabled.load(Ordering::Acquire);
-            shared.vn_enabled.store(next, Ordering::Release);
-            shared.clear_active_ghost();
-            ghost_overlay::hide();
-            if let Ok(mut session) = shared.session.lock() {
-                session.set_enabled(next);
-                session.reset();
-            }
-            let mut cfg_to_save = None;
-            if let Ok(mut state) = shared.engine.lock() {
-                state.config.enabled = next;
-                let app_name = state.active_app.name.clone();
-                if state.config.smart_switch && !app_name.is_empty() && !state.active_app.excluded {
-                    state.config.app_lang_memory.insert(app_name, next);
-                    cfg_to_save = Some(state.config.clone());
-                }
-            }
-            if let Some(cfg) = cfg_to_save {
-                shared.save_config_async(cfg);
-            }
-            shared.notify_state_changed();
+            toggle_vietnamese_state(shared);
         }
         IDM_METHOD_TELEX
         | IDM_METHOD_VNI
@@ -381,14 +462,15 @@ fn handle_menu_command(hwnd: HWND, shared: &Arc<SharedApp>, id: usize) {
             translate_service::enqueue(TranslateJob::OcrRegion);
         }
         IDM_TOGGLE_AUTO_CLIPBOARD => {
-            let next = if let Ok(mut cfg) = shared.translate_config.lock() {
+            let auto_tr = if let Ok(mut cfg) = shared.translate_config.lock() {
                 cfg.auto_clipboard = !cfg.auto_clipboard;
                 let _ = cfg.save();
                 cfg.auto_clipboard
             } else {
                 false
             };
-            sync_clipboard_listener(hwnd, next);
+            let need_listener = auto_tr || shared.clipboard_history_enabled.load(Ordering::Acquire);
+            sync_clipboard_listener(hwnd, need_listener);
             shared.notify_state_changed();
         }
         IDM_OPEN_COMPACT => {
@@ -402,6 +484,12 @@ fn handle_menu_command(hwnd: HWND, shared: &Arc<SharedApp>, id: usize) {
         }
         IDM_OPEN_SEARCH => {
             shared.send_webview_event(WebviewEvent::OpenSearch);
+        }
+        IDM_OPEN_CAPTURE => {
+            shared.send_webview_event(WebviewEvent::OpenCapture);
+        }
+        IDM_OPEN_CLIPBOARD => {
+            shared.send_webview_event(WebviewEvent::OpenClipboard);
         }
         IDM_REINSTALL_HOOK => {
             shared.post_hook_thread(WM_THREAD_REINSTALL_HOOK);
@@ -538,9 +626,36 @@ extern "system" fn tray_wnd_proc(
                 None
             }
             WM_APP_TRAY_CALLBACK => {
+                static SUPPRESS_NEXT_LBUTTONUP: AtomicBool = AtomicBool::new(false);
+                static LAST_CLICK_TOGGLED_MS: AtomicU64 = AtomicU64::new(0);
                 let event = (l_param.0 & 0xFFFF) as u32;
+                let click_toggle = shared.tray_click_toggle.load(Ordering::Acquire);
+                let now = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map(|d| d.as_millis() as u64)
+                    .unwrap_or(0);
                 match event {
-                    WM_LBUTTONUP | WM_LBUTTONDBLCLK => {
+                    WM_LBUTTONUP => {
+                        if click_toggle {
+                            if SUPPRESS_NEXT_LBUTTONUP.swap(false, Ordering::AcqRel) {
+                                // Ignore trailing button-up belonging to a double-click gesture.
+                            } else {
+                                toggle_vietnamese_state(shared);
+                                LAST_CLICK_TOGGLED_MS.store(now, Ordering::Release);
+                            }
+                        } else {
+                            shared.send_webview_event(WebviewEvent::Open(WindowMode::Compact));
+                        }
+                    }
+                    WM_LBUTTONDBLCLK => {
+                        if click_toggle {
+                            let prev = LAST_CLICK_TOGGLED_MS.swap(0, Ordering::AcqRel);
+                            if prev > 0 && now.saturating_sub(prev) <= 600 {
+                                // Revert the single-click toggle so double-clicking preserves mode.
+                                toggle_vietnamese_state(shared);
+                            }
+                            SUPPRESS_NEXT_LBUTTONUP.store(true, Ordering::Release);
+                        }
                         shared.send_webview_event(WebviewEvent::Open(WindowMode::Compact));
                     }
                     WM_RBUTTONUP | WM_CONTEXTMENU => {
@@ -604,17 +719,57 @@ extern "system" fn tray_wnd_proc(
                 shared.send_webview_event(WebviewEvent::OpenSearch);
                 Some(windows::Win32::Foundation::LRESULT(0))
             }
+            crate::state::WM_APP_OPEN_CAPTURE => {
+                shared.send_webview_event(WebviewEvent::OpenCapture);
+                Some(windows::Win32::Foundation::LRESULT(0))
+            }
+            crate::state::WM_APP_OPEN_CLIPBOARD => {
+                shared.send_webview_event(WebviewEvent::OpenClipboard);
+                Some(windows::Win32::Foundation::LRESULT(0))
+            }
+            crate::state::WM_APP_CAPTURE_REGION => {
+                crate::capture::spawn_capture_region(Arc::clone(shared));
+                Some(windows::Win32::Foundation::LRESULT(0))
+            }
+            crate::state::WM_APP_CAPTURE_FULLSCREEN => {
+                crate::capture::spawn_capture_fullscreen(Arc::clone(shared));
+                Some(windows::Win32::Foundation::LRESULT(0))
+            }
+            crate::state::WM_APP_CAPTURE_RECORD_TOGGLE => {
+                if crate::capture::is_recording() {
+                    crate::capture::stop_recording(Arc::clone(shared));
+                } else {
+                    shared.send_webview_event(WebviewEvent::OpenCapture);
+                    crate::capture::start_recording(Arc::clone(shared), false, false);
+                }
+                Some(windows::Win32::Foundation::LRESULT(0))
+            }
+            crate::state::WM_APP_PASTE_STACK_NEXT => {
+                crate::webview::spawn_pop_stack_and_paste(Arc::clone(shared));
+                Some(windows::Win32::Foundation::LRESULT(0))
+            }
             WM_APP_SYNC_CLIPBOARD_LISTENER => {
-                let enable = shared
+                let auto_tr = shared
                     .translate_config
                     .lock()
                     .map(|c| c.auto_clipboard)
                     .unwrap_or(false);
+                let enable = auto_tr || shared.clipboard_history_enabled.load(Ordering::Acquire);
                 sync_clipboard_listener(hwnd, enable);
                 Some(windows::Win32::Foundation::LRESULT(0))
             }
             WM_CLIPBOARDUPDATE => {
-                translate_service::enqueue(TranslateJob::Clipboard { auto_monitor: true });
+                if shared.clipboard_history_enabled.load(Ordering::Acquire) {
+                    spawn_clipboard_history_capture(Arc::clone(shared));
+                }
+                let auto_tr = shared
+                    .translate_config
+                    .lock()
+                    .map(|c| c.auto_clipboard)
+                    .unwrap_or(false);
+                if auto_tr {
+                    translate_service::enqueue(TranslateJob::Clipboard { auto_monitor: true });
+                }
                 Some(windows::Win32::Foundation::LRESULT(0))
             }
             WM_COMMAND => {
@@ -752,7 +907,7 @@ pub fn create_tray_host(shared: Arc<SharedApp>) -> Option<TrayHost> {
         .lock()
         .map(|c| c.auto_clipboard)
         .unwrap_or(false);
-    if auto_clip {
+    if auto_clip || shared.clipboard_history_enabled.load(Ordering::Acquire) {
         sync_clipboard_listener(hwnd, true);
     }
 

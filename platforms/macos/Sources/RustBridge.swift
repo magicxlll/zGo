@@ -40,7 +40,7 @@ private func normalizeCharsetName(_ raw: String) -> String {
     }
 }
 
-private func nowMs() -> UInt64 {
+func nowMs() -> UInt64 {
     UInt64(max(0, Date().timeIntervalSince1970 * 1000))
 }
 
@@ -71,6 +71,9 @@ final class RustBridge {
     private let sharedConfig: Protected<(json: String, macros: String)>
     private let updater: ZgoUpdater
     let translateService = TranslateService()
+    let captureService = CaptureService()
+    let clipboardService = ClipboardService()
+    private var lastExternalApp: NSRunningApplication?
 
     private(set) var config: ZgoConfig {
         didSet { publishConfig() }
@@ -91,6 +94,12 @@ final class RustBridge {
     var onOpenCompact: (() -> Void)?
     var onOpenTranslate: (() -> Void)?
     var onOpenSearch: (() -> Void)?
+    var onOpenCapture: (() -> Void)?
+    var onOpenClipboard: (() -> Void)?
+    var onCaptureReady: (([String: Any]) -> Void)?
+    var onRecordingState: (([String: Any]) -> Void)?
+    var onClipboardResults: ((String) -> Void)?
+    var onOpenTranslateWithText: ((String) -> Void)?
 
     private var appVersion: String {
         (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "0.0.1"
@@ -125,6 +134,39 @@ final class RustBridge {
         self.translateService.onTranslateResult = { [weak self] payload in
             self?.onTranslateResult?(payload)
         }
+        self.captureService.onWriteClipboardImage = { [weak self] pngData in
+            guard let self = self else { return }
+            self.translateService.ignoreClipboardUntil = Date().addingTimeInterval(1.5)
+            self.clipboardService.suppressMonitor(seconds: 1.5)
+            let pb = NSPasteboard.general
+            pb.clearContents()
+            pb.setData(pngData, forType: .png)
+            if self.config.clipboard_history_enabled && !self.config.private_mode {
+                self.clipboardService.recordImage(pngData, sourceApp: "zGo")
+            }
+        }
+        self.captureService.onCaptureReady = { [weak self] payload in
+            self?.onCaptureReady?(payload)
+        }
+        self.captureService.onRecordingState = { [weak self] payload in
+            self?.onRecordingState?(payload)
+        }
+        self.captureService.onOcrText = { [weak self] text in
+            self?.onOpenTranslateWithText?(text)
+        }
+        self.clipboardService.isEnabled = { [weak self] in
+            self?.config.clipboard_history_enabled ?? true
+        }
+        self.clipboardService.isPrivateOrExcluded = { [weak self] in
+            guard let self = self else { return true }
+            return self.config.private_mode || self.focusedAppExcluded
+        }
+        self.clipboardService.activeAppName = { [weak self] in
+            self?.focusedAppName ?? ""
+        }
+        self.clipboardService.onResultsUpdated = { [weak self] resp in
+            self?.onClipboardResults?(resp)
+        }
     }
 
     private func connectTyping() {
@@ -147,6 +189,23 @@ final class RustBridge {
                 self.onOpenTranslate?()
             case .openSearch:
                 self.onOpenSearch?()
+            case .openCapture:
+                self.onOpenCapture?()
+            case .captureRegion:
+                self.captureService.captureRegion(autoCopy: self.config.capture_auto_copy)
+            case .captureFullscreen:
+                self.captureService.captureFullscreen(autoCopy: self.config.capture_auto_copy)
+            case .captureRecordToggle:
+                if self.captureService.isRecording {
+                    self.captureService.stopRecording()
+                } else {
+                    self.onOpenCapture?()
+                    self.captureService.startRecording(region: false, mic: false)
+                }
+            case .openClipboard:
+                self.onOpenClipboard?()
+            case .pasteStackNext:
+                self.popClipboardStackAndPaste()
             }
         }
         keyboard.onLineCompleted = { [weak self] line in
@@ -721,6 +780,17 @@ final class RustBridge {
             "ghost_in_terminal": config.ghost_in_terminal,
             "private_mode": config.private_mode,
             "banking_strip_accents": config.banking_strip_accents,
+            "process_remote_keys": config.process_remote_keys,
+            "tray_click_toggle": config.tray_click_toggle,
+            "smart_brackets_enabled": config.smart_brackets_enabled,
+            "auto_space_punctuation": config.auto_space_punctuation,
+            "capture_auto_copy": config.capture_auto_copy,
+            "capture_region_hotkey": config.capture_region_hotkey,
+            "capture_fullscreen_hotkey": config.capture_fullscreen_hotkey,
+            "capture_record_hotkey": config.capture_record_hotkey,
+            "clipboard_history_enabled": config.clipboard_history_enabled,
+            "clipboard_hotkey": config.clipboard_hotkey,
+            "clipboard_stack_hotkey": config.clipboard_stack_hotkey,
             "auto_learn_enabled": config.auto_learn_enabled,
             "smart_enter_enabled": config.smart_enter_enabled,
             "accel_backspace_enabled": config.accel_backspace_enabled,
@@ -782,6 +852,47 @@ final class RustBridge {
     }
 
     /// Hands the settings the other threads need over to them.
+    func popClipboardStackAndPaste() {
+        clipboardService.mutate(op: ["op": "stack_pop"]) { [weak self] respJSON in
+            guard let self = self,
+                  let obj = jsonObject(respJSON),
+                  let entry = obj["entry"] as? [String: Any],
+                  let text = entry["text"] as? String,
+                  !text.isEmpty
+            else { return }
+            self.clipboardService.pasteTextToPreviousApp(text, previousApp: self.lastExternalApp)
+        }
+    }
+
+    func pasteClipboardItem(id: String) {
+        clipboardService.mutate(op: ["op": "get", "id": id]) { [weak self] respJSON in
+            guard let self = self,
+                  let obj = jsonObject(respJSON),
+                  let entry = obj["entry"] as? [String: Any],
+                  let text = entry["text"] as? String,
+                  !text.isEmpty
+            else { return }
+            self.clipboardService.pasteTextToPreviousApp(text, previousApp: self.lastExternalApp)
+        }
+    }
+
+    func pasteClipboardMerged(ids: [String], separator: String) {
+        clipboardService.mutate(op: ["op": "merge", "ids": ids, "separator": separator]) { [weak self] respJSON in
+            guard let self = self,
+                  let obj = jsonObject(respJSON),
+                  let text = obj["text"] as? String,
+                  !text.isEmpty
+            else { return }
+            self.clipboardService.pasteTextToPreviousApp(text, previousApp: self.lastExternalApp)
+        }
+    }
+
+    func rememberLastExternalApp(_ app: NSRunningApplication?) {
+        if let app = app, app.processIdentifier != ProcessInfo.processInfo.processIdentifier {
+            lastExternalApp = app
+        }
+    }
+
     private func publishConfig() {
         let macros = (try? JSONEncoder().encode(config.macros)).flatMap { String(data: $0, encoding: .utf8) }
         sharedConfig.withLock { $0 = (json: config.json, macros: macros ?? "[]") }
@@ -793,6 +904,11 @@ final class RustBridge {
                 rescueHotkey: config.rescue_hotkey,
                 convertHotkey: config.convert_hotkey,
                 smartCaseHotkey: config.smart_case_hotkey,
+                captureRegionHotkey: config.capture_region_hotkey,
+                captureFullscreenHotkey: config.capture_fullscreen_hotkey,
+                captureRecordHotkey: config.capture_record_hotkey,
+                clipboardHotkey: config.clipboard_hotkey,
+                clipboardStackHotkey: config.clipboard_stack_hotkey,
                 translateHotkeys: translateService.hotkeys,
                 accelBackspace: config.accel_backspace_enabled,
                 terminalPaceMs: config.terminal_pace_ms,

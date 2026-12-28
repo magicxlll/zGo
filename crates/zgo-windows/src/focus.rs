@@ -211,6 +211,9 @@ fn handle_foreground_change(hwnd: HWND) {
         probe_focused_field(shared, hwnd, OWN_APP_ID);
         return;
     }
+    shared
+        .last_external_hwnd
+        .store(hwnd.0 as isize, Ordering::Release);
     let app_id = exe_name.clone();
 
     let mut config_to_save = None;

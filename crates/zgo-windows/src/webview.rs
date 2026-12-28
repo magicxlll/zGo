@@ -31,8 +31,10 @@ use windows::{
             Shell::ShellExecuteW,
             WindowsAndMessaging::{
                 BringWindowToTop, GetClientRect, GetWindowRect, MB_ICONWARNING, MB_OK, MessageBoxW,
-                SIZE_RESTORED, SW_RESTORE, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER,
-                SendMessageW, SetForegroundWindow, SetWindowPos, ShowWindow, WM_SIZE,
+                SIZE_RESTORED, SW_RESTORE, SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+                SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetWindowPos,
+                ShowWindow, WM_SIZE, WS_CAPTION, WS_CLIPSIBLINGS, WS_MAXIMIZEBOX, WS_MINIMIZEBOX,
+                WS_SYSMENU, WS_THICKFRAME,
             },
         },
     },
@@ -117,6 +119,8 @@ struct SettingsHost {
     _web_context: WebContext,
     webview: WebView,
     mode: WindowMode,
+    target_logical_size: (f64, f64),
+    needs_size_verify: bool,
     shown: bool,
     page_loaded: bool,
     ipc_ready: bool,
@@ -124,13 +128,67 @@ struct SettingsHost {
     fallback_dir: Option<PathBuf>,
 }
 
-fn html_for_mode(mode: WindowMode) -> &'static str {
+fn mode_spec(mode: WindowMode) -> (&'static str, f64, f64, f64, f64, bool, &'static str) {
     match mode {
-        WindowMode::Compact => zgo_ui::COMPACT_HTML,
-        WindowMode::Advanced => zgo_ui::SETTINGS_HTML,
-        WindowMode::Translate => zgo_ui::TRANSLATE_HTML,
-        WindowMode::Search => zgo_ui::SEARCH_HTML,
+        WindowMode::Compact => (
+            "zGo",
+            380.0,
+            444.0,
+            380.0,
+            444.0,
+            false,
+            zgo_ui::COMPACT_HTML,
+        ),
+        WindowMode::Advanced => (
+            "zGo — Thiết lập chuyên sâu",
+            860.0,
+            600.0,
+            520.0,
+            480.0,
+            true,
+            zgo_ui::SETTINGS_HTML,
+        ),
+        WindowMode::Translate => (
+            "zGo — Dịch văn bản",
+            820.0,
+            520.0,
+            560.0,
+            400.0,
+            true,
+            zgo_ui::TRANSLATE_HTML,
+        ),
+        WindowMode::Search => (
+            "zGo — Tìm kiếm tức thì",
+            780.0,
+            540.0,
+            580.0,
+            400.0,
+            true,
+            zgo_ui::SEARCH_HTML,
+        ),
+        WindowMode::Capture => (
+            "zGo — Chụp & Quay màn hình",
+            960.0,
+            640.0,
+            720.0,
+            480.0,
+            true,
+            zgo_ui::CAPTURE_HTML,
+        ),
+        WindowMode::Clipboard => (
+            "zGo — Siêu Clipboard",
+            820.0,
+            560.0,
+            620.0,
+            440.0,
+            true,
+            zgo_ui::CLIPBOARD_HTML,
+        ),
     }
+}
+
+fn html_for_mode(mode: WindowMode) -> &'static str {
+    mode_spec(mode).6
 }
 
 /// Forces `wry`'s parent subclass `WM_SIZE` handler to sync the WebView2 controller bounds to
@@ -360,26 +418,46 @@ fn reposition_and_resize_centered(
     hwnd: HWND,
     logical_w: f64,
     logical_h: f64,
+    resizable: bool,
     anchor_center: Option<(i32, i32)>,
 ) {
     let scale = window.scale_factor();
     let target_cw = (logical_w * scale).round() as i32;
     let target_ch = (logical_h * scale).round() as i32;
 
-    let mut wr = RECT::default();
-    let mut cr = RECT::default();
-    let (frame_w, frame_h) = if unsafe { GetWindowRect(hwnd, &mut wr) }.is_ok()
-        && unsafe { GetClientRect(hwnd, &mut cr) }.is_ok()
-    {
-        (
-            ((wr.right - wr.left) - (cr.right - cr.left)).max(0),
-            ((wr.bottom - wr.top) - (cr.bottom - cr.top)).max(0),
-        )
+    // Compute exact outer frame size for the *target* window style at the monitor DPI so
+    // switching between resizable (WS_THICKFRAME) and fixed (Compact) never keeps stale bounds.
+    let dpi = unsafe { windows::Win32::UI::HiDpi::GetDpiForWindow(hwnd) };
+    let effective_dpi = if dpi > 0 {
+        dpi
     } else {
-        (0, 0)
+        (scale * 96.0).round().max(96.0) as u32
     };
-    let width = target_cw + frame_w;
-    let height = target_ch + frame_h;
+    let mut style = WS_CAPTION | WS_CLIPSIBLINGS | WS_SYSMENU;
+    if resizable {
+        style |= WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX;
+    }
+    let mut adj = RECT {
+        left: 0,
+        top: 0,
+        right: target_cw,
+        bottom: target_ch,
+    };
+    let (width, height) = if unsafe {
+        windows::Win32::UI::HiDpi::AdjustWindowRectExForDpi(
+            &mut adj,
+            style,
+            false,
+            windows::Win32::UI::WindowsAndMessaging::WS_EX_WINDOWEDGE,
+            effective_dpi,
+        )
+    }
+    .is_ok()
+    {
+        (adj.right - adj.left, adj.bottom - adj.top)
+    } else {
+        (target_cw + 16, target_ch + 39)
+    };
 
     let ref_pt = anchor_center
         .map(|(x, y)| POINT { x, y })
@@ -398,57 +476,81 @@ fn reposition_and_resize_centered(
     let x = (cx - width / 2).clamp(wa.left, (wa.right - width).max(wa.left));
     let y = (cy - height / 2).clamp(wa.top, (wa.bottom - height).max(wa.top));
     unsafe {
-        let _ = SetWindowPos(hwnd, None, x, y, width, height, SWP_NOZORDER);
+        let _ = SetWindowPos(
+            hwnd,
+            None,
+            x,
+            y,
+            width,
+            height,
+            SWP_NOZORDER | SWP_FRAMECHANGED,
+        );
     }
 }
 
-fn apply_window_mode(
-    shared: &Arc<SharedApp>,
-    window: &Window,
-    webview: &WebView,
-    hwnd: HWND,
-    mode: WindowMode,
-) {
-    let anchor = window_center(hwnd);
-    shared.window_mode.store(mode as u8, Ordering::Release);
-    match mode {
-        WindowMode::Compact => {
-            window.set_title("zGo");
-            window.set_resizable(false);
-            window.set_min_inner_size(Some(LogicalSize::new(380.0, 444.0)));
-            reposition_and_resize_centered(window, hwnd, 380.0, 444.0, anchor);
-            let _ = webview.load_html(zgo_ui::COMPACT_HTML);
-        }
-        WindowMode::Advanced => {
-            window.set_title("zGo — Thiết lập chuyên sâu");
-            window.set_resizable(true);
-            window.set_min_inner_size(Some(LogicalSize::new(520.0, 480.0)));
-            reposition_and_resize_centered(window, hwnd, 860.0, 600.0, anchor);
-            let _ = webview.load_html(zgo_ui::SETTINGS_HTML);
-        }
-        WindowMode::Translate => {
-            window.set_title("zGo — Dịch văn bản");
-            window.set_resizable(true);
-            window.set_min_inner_size(Some(LogicalSize::new(560.0, 400.0)));
-            reposition_and_resize_centered(window, hwnd, 820.0, 520.0, anchor);
-            let _ = webview.load_html(zgo_ui::TRANSLATE_HTML);
-        }
-        WindowMode::Search => {
-            window.set_title("zGo — Tìm kiếm tức thì");
-            window.set_resizable(true);
-            window.set_min_inner_size(Some(LogicalSize::new(580.0, 400.0)));
-            reposition_and_resize_centered(window, hwnd, 780.0, 540.0, anchor);
-            let _ = webview.load_html(zgo_ui::SEARCH_HTML);
+fn verify_host_client_size(host: &mut SettingsHost) {
+    if !host.needs_size_verify {
+        return;
+    }
+    host.needs_size_verify = false;
+    let (tw, th) = host.target_logical_size;
+    let scale = host.window.scale_factor();
+    let expected_w = (tw * scale).round() as i32;
+    let expected_h = (th * scale).round() as i32;
+    let mut cr = RECT::default();
+    if unsafe { GetClientRect(host.hwnd, &mut cr) }.is_ok() {
+        let cw = cr.right - cr.left;
+        let ch = cr.bottom - cr.top;
+        if (cw - expected_w).abs() > 2 || (ch - expected_h).abs() > 2 {
+            let resizable = mode_spec(host.mode).5;
+            let anchor = window_center(host.hwnd);
+            reposition_and_resize_centered(&host.window, host.hwnd, tw, th, resizable, anchor);
+            sync_webview_bounds(host.hwnd);
         }
     }
+}
+
+fn apply_window_mode(shared: &Arc<SharedApp>, host: &mut SettingsHost, mode: WindowMode) {
+    let anchor = window_center(host.hwnd);
+    if host.window.is_maximized() {
+        host.window.set_maximized(false);
+        unsafe {
+            let _ = ShowWindow(host.hwnd, SW_RESTORE);
+        }
+    }
+    let (title, w, h, min_w, min_h, resizable, html) = mode_spec(mode);
+    shared.window_mode.store(mode as u8, Ordering::Release);
+    host.mode = mode;
+    host.target_logical_size = (w, h);
+    host.needs_size_verify = true;
+    host.window.set_title(title);
+
+    // CRITICAL ordering for tao 0.35 on Windows: update min/max constraints in non-clobbering
+    // order before issuing SetWindowPos(..., SWP_FRAMECHANGED), because `set_resizable` runs
+    // asynchronously and `set_min_inner_size` re-clamps to the current size.
+    if resizable {
+        host.window.set_max_inner_size(None::<LogicalSize<f64>>);
+        host.window.set_resizable(true);
+        host.window
+            .set_min_inner_size(Some(LogicalSize::new(min_w, min_h)));
+        host.window.set_inner_size(LogicalSize::new(w, h));
+    } else {
+        host.window.set_min_inner_size(Some(LogicalSize::new(w, h)));
+        host.window.set_max_inner_size(Some(LogicalSize::new(w, h)));
+        host.window.set_inner_size(LogicalSize::new(w, h));
+        host.window.set_resizable(false);
+    }
+    reposition_and_resize_centered(&host.window, host.hwnd, w, h, resizable, anchor);
+    let _ = host.webview.load_html(html);
+
     let theme = shared
         .engine
         .lock()
         .map(|s| s.config.theme)
         .unwrap_or(ThemeMode::System);
-    apply_dwm_titlebar_theme(hwnd, theme);
-    sync_webview_bounds(hwnd);
-    window.set_focus();
+    apply_dwm_titlebar_theme(host.hwnd, theme);
+    sync_webview_bounds(host.hwnd);
+    host.window.set_focus();
 }
 
 enum IpcOutcome {
@@ -511,6 +613,283 @@ fn handle_ipc_command(
         }
         "open_search" => {
             return IpcOutcome::SwitchMode(WindowMode::Search);
+        }
+        "open_capture" => {
+            return IpcOutcome::SwitchMode(WindowMode::Capture);
+        }
+        "open_clipboard" => {
+            return IpcOutcome::SwitchMode(WindowMode::Clipboard);
+        }
+        "capture_region" => {
+            crate::capture::spawn_capture_region(Arc::clone(shared));
+            return IpcOutcome::CloseWindow;
+        }
+        "capture_fullscreen" => {
+            crate::capture::spawn_capture_fullscreen(Arc::clone(shared));
+            return IpcOutcome::CloseWindow;
+        }
+        "capture_start_recording" => {
+            let region = value
+                .get("region")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let mic = value.get("mic").and_then(|v| v.as_bool()).unwrap_or(false);
+            crate::capture::start_recording(Arc::clone(shared), region, mic);
+        }
+        "capture_stop_recording" => {
+            crate::capture::stop_recording(Arc::clone(shared));
+        }
+        "copy_image_png" => {
+            let b64 = value
+                .get("data_base64")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            if !b64.is_empty() {
+                let s = Arc::clone(shared);
+                let owned = b64.to_string();
+                let _ = thread::Builder::new()
+                    .name("zgo-copy-png".to_string())
+                    .spawn(move || {
+                        if let Err(err) = crate::capture::copy_png_base64_to_clipboard(&s, &owned) {
+                            diag::log(&format!("copy_image_png failed: {err}"));
+                        }
+                    });
+            }
+        }
+        "save_capture_file" => {
+            let b64 = value
+                .get("data_base64")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let filename = value
+                .get("filename")
+                .and_then(|v| v.as_str())
+                .unwrap_or("zgo-capture");
+            let format = value
+                .get("format")
+                .and_then(|v| v.as_str())
+                .unwrap_or("png");
+            let payload = match crate::capture::save_capture_file(b64, filename, format) {
+                Ok(path) => serde_json::json!({
+                    "type": "capture_saved",
+                    "data": { "ok": true, "path": path },
+                }),
+                Err(err) => serde_json::json!({
+                    "type": "capture_saved",
+                    "data": { "ok": false, "message": err },
+                }),
+            };
+            push_json(webview, &payload.to_string());
+        }
+        "ocr_image_png" => {
+            let b64 = value
+                .get("data_base64")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            if !b64.is_empty() {
+                let s = Arc::clone(shared);
+                let _ = thread::Builder::new()
+                    .name("zgo-ocr-png".to_string())
+                    .spawn(move || {
+                        use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
+                        if let Ok(bytes) = BASE64.decode(b64.trim()) {
+                            let src_lang = s
+                                .translate_config
+                                .lock()
+                                .map(|c| c.source_lang.clone())
+                                .unwrap_or_else(|_| "auto".to_string());
+                            if let Ok(text) = crate::capture::ocr_image_bytes(&bytes, &src_lang) {
+                                s.send_webview_event(WebviewEvent::OpenTranslateWithText(text));
+                            }
+                        }
+                    });
+            }
+        }
+        "open_capture_folder" => {
+            let dir = crate::capture::captures_dir();
+            let wide = to_wide_null(&dir.to_string_lossy());
+            unsafe {
+                let _ = ShellExecuteW(
+                    None,
+                    w!("open"),
+                    PCWSTR(wide.as_ptr()),
+                    None,
+                    None,
+                    SW_SHOWNORMAL,
+                );
+            }
+        }
+        "clipboard_query" => {
+            let req = zgo_clipboard::ClipboardQuery {
+                query: value
+                    .get("query")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string(),
+                use_regex: value
+                    .get("use_regex")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false),
+                kind: value
+                    .get("kind")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("all")
+                    .to_string(),
+                source_app: value
+                    .get("source_app")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string(),
+                tag: value
+                    .get("tag")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string(),
+                limit: 150,
+            };
+            if let Ok(store) = shared.clipboard_store.lock() {
+                let resp = store.query(&req);
+                let json = serde_json::json!({
+                    "type": "clipboard_results",
+                    "data": resp,
+                })
+                .to_string();
+                push_json(webview, &json);
+            }
+        }
+        "clipboard_paste" => {
+            let id = value.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            let text_opt = shared
+                .clipboard_store
+                .lock()
+                .ok()
+                .and_then(|s| s.get(id).map(|e| e.text.clone()));
+            if let Some(text) = text_opt
+                && !text.is_empty()
+            {
+                paste_text_to_last_window(Arc::clone(shared), text);
+                return IpcOutcome::CloseWindow;
+            }
+        }
+        "clipboard_paste_merged" => {
+            let ids: Vec<String> = value
+                .get("ids")
+                .and_then(|v| serde_json::from_value(v.clone()).ok())
+                .unwrap_or_default();
+            let sep = value
+                .get("separator")
+                .and_then(|v| v.as_str())
+                .unwrap_or("\n");
+            let merged = shared
+                .clipboard_store
+                .lock()
+                .ok()
+                .map(|s| s.merge_clips(&ids, sep))
+                .unwrap_or_default();
+            if !merged.is_empty() {
+                paste_text_to_last_window(Arc::clone(shared), merged);
+                return IpcOutcome::CloseWindow;
+            }
+        }
+        "clipboard_pop_stack" => {
+            spawn_pop_stack_and_paste(Arc::clone(shared));
+            return IpcOutcome::CloseWindow;
+        }
+        "clipboard_mutate" => {
+            if let Some(op_val) = value.get("op")
+                && let Ok(mut store) = shared.clipboard_store.lock()
+            {
+                let op = op_val.get("op").and_then(|v| v.as_str()).unwrap_or("");
+                let id = op_val.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                match op {
+                    "toggle_pin" => {
+                        let _ = store.toggle_pin(id);
+                    }
+                    "set_note" => {
+                        let note = op_val.get("note").and_then(|v| v.as_str()).unwrap_or("");
+                        let _ = store.set_note(id, note);
+                    }
+                    "set_tags" => {
+                        let tags: Vec<String> = op_val
+                            .get("tags")
+                            .and_then(|v| serde_json::from_value(v.clone()).ok())
+                            .unwrap_or_default();
+                        let _ = store.set_tags(id, tags);
+                    }
+                    "delete" => {
+                        let _ = store.delete_item(id);
+                    }
+                    "clear_unpinned" => {
+                        let _ = store.clear_unpinned();
+                    }
+                    "transform" => {
+                        if let Some(kv) = op_val.get("kind")
+                            && let Ok(tf) = serde_json::from_value::<
+                                zgo_clipboard::ClipboardTransform,
+                            >(kv.clone())
+                        {
+                            let _ = store.apply_transform_to_item(id, tf);
+                        }
+                    }
+                    "stack_mode" => {
+                        if let Some(b) = op_val.get("enabled").and_then(|v| v.as_bool()) {
+                            store.config.paste_stack_mode = b;
+                        }
+                        if let Some(b) = op_val.get("fifo").and_then(|v| v.as_bool()) {
+                            store.config.stack_fifo = b;
+                        }
+                    }
+                    "stack_clear" => store.clear_paste_stack(),
+                    _ => {}
+                }
+                let _ = store.save();
+            }
+        }
+        "clipboard_open_in_capture" => {
+            let id = value.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            let path_opt = shared
+                .clipboard_store
+                .lock()
+                .ok()
+                .and_then(|s| s.get(id).and_then(|e| e.image_path.clone()));
+            if let Some(p) = path_opt
+                && let Ok(bytes) = fs::read(&p)
+            {
+                use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
+                let data_url = format!("data:image/png;base64,{}", BASE64.encode(&bytes));
+                shared.send_webview_event(WebviewEvent::CaptureImageReady {
+                    data_url,
+                    width: 0,
+                    height: 0,
+                    auto_copied: false,
+                });
+            }
+        }
+        "clipboard_ocr_image" => {
+            let id = value.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            let path_opt = shared
+                .clipboard_store
+                .lock()
+                .ok()
+                .and_then(|s| s.get(id).and_then(|e| e.image_path.clone()));
+            if let Some(p) = path_opt {
+                let s = Arc::clone(shared);
+                let _ = thread::Builder::new()
+                    .name("zgo-cb-ocr".to_string())
+                    .spawn(move || {
+                        if let Ok(bytes) = fs::read(&p) {
+                            let src_lang = s
+                                .translate_config
+                                .lock()
+                                .map(|c| c.source_lang.clone())
+                                .unwrap_or_else(|_| "auto".to_string());
+                            if let Ok(text) = crate::capture::ocr_image_bytes(&bytes, &src_lang) {
+                                s.send_webview_event(WebviewEvent::OpenTranslateWithText(text));
+                            }
+                        }
+                    });
+            }
         }
         "copy_text" => {
             let text = value.get("text").and_then(|v| v.as_str()).unwrap_or("");
@@ -1050,36 +1429,9 @@ fn create_settings_host(
     };
 
     let icon = Icon::from_resource(IDI_APP, None).ok();
-    let (title, size, min_size, resizable, initial_html) = match initial_mode {
-        WindowMode::Compact => (
-            "zGo",
-            LogicalSize::new(380.0, 444.0),
-            LogicalSize::new(380.0, 444.0),
-            false,
-            zgo_ui::COMPACT_HTML,
-        ),
-        WindowMode::Advanced => (
-            "zGo — Thiết lập chuyên sâu",
-            LogicalSize::new(860.0, 600.0),
-            LogicalSize::new(520.0, 480.0),
-            true,
-            zgo_ui::SETTINGS_HTML,
-        ),
-        WindowMode::Translate => (
-            "zGo — Dịch văn bản",
-            LogicalSize::new(820.0, 520.0),
-            LogicalSize::new(560.0, 400.0),
-            true,
-            zgo_ui::TRANSLATE_HTML,
-        ),
-        WindowMode::Search => (
-            "zGo — Tìm kiếm tức thì",
-            LogicalSize::new(780.0, 540.0),
-            LogicalSize::new(580.0, 400.0),
-            true,
-            zgo_ui::SEARCH_HTML,
-        ),
-    };
+    let (title, w, h, min_w, min_h, resizable, initial_html) = mode_spec(initial_mode);
+    let size = LogicalSize::new(w, h);
+    let min_size = LogicalSize::new(min_w, min_h);
 
     let window = match WindowBuilder::new()
         .with_title(title)
@@ -1174,6 +1526,8 @@ fn create_settings_host(
         _web_context: web_context,
         webview,
         mode: initial_mode,
+        target_logical_size: (w, h),
+        needs_size_verify: true,
         shown: false,
         page_loaded: false,
         ipc_ready: false,
@@ -1212,9 +1566,10 @@ pub fn run_main_loop(
                 WebviewEvent::Open(mode) => {
                     if let Some(ref mut h) = host {
                         if h.mode != mode {
-                            apply_window_mode(&shared_loop, &h.window, &h.webview, h.hwnd, mode);
-                            h.mode = mode;
-                            center_on_primary_monitor(h.hwnd);
+                            h.page_loaded = false;
+                            h.ipc_ready = false;
+                            h.reload_attempted = false;
+                            apply_window_mode(&shared_loop, h, mode);
                         }
                         reveal_host(h, &shared_loop, true);
                     } else {
@@ -1247,15 +1602,7 @@ pub fn run_main_loop(
                 WebviewEvent::OpenTranslate => {
                     if let Some(ref mut h) = host {
                         if h.mode != WindowMode::Translate {
-                            apply_window_mode(
-                                &shared_loop,
-                                &h.window,
-                                &h.webview,
-                                h.hwnd,
-                                WindowMode::Translate,
-                            );
-                            h.mode = WindowMode::Translate;
-                            center_on_primary_monitor(h.hwnd);
+                            apply_window_mode(&shared_loop, h, WindowMode::Translate);
                         }
                         reveal_host(h, &shared_loop, true);
                     } else {
@@ -1280,15 +1627,7 @@ pub fn run_main_loop(
                     .to_string();
                     if let Some(ref mut h) = host {
                         if h.mode != WindowMode::Translate {
-                            apply_window_mode(
-                                &shared_loop,
-                                &h.window,
-                                &h.webview,
-                                h.hwnd,
-                                WindowMode::Translate,
-                            );
-                            h.mode = WindowMode::Translate;
-                            center_on_primary_monitor(h.hwnd);
+                            apply_window_mode(&shared_loop, h, WindowMode::Translate);
                         }
                         reveal_host(h, &shared_loop, true);
                         let script = format!(
@@ -1316,15 +1655,7 @@ pub fn run_main_loop(
                 WebviewEvent::OpenSearch => {
                     if let Some(ref mut h) = host {
                         if h.mode != WindowMode::Search {
-                            apply_window_mode(
-                                &shared_loop,
-                                &h.window,
-                                &h.webview,
-                                h.hwnd,
-                                WindowMode::Search,
-                            );
-                            h.mode = WindowMode::Search;
-                            center_on_primary_monitor(h.hwnd);
+                            apply_window_mode(&shared_loop, h, WindowMode::Search);
                         }
                         reveal_host(h, &shared_loop, true);
                     } else {
@@ -1341,9 +1672,74 @@ pub fn run_main_loop(
                         }
                     }
                 }
+                WebviewEvent::OpenCapture => {
+                    if let Some(ref mut h) = host {
+                        if h.mode != WindowMode::Capture {
+                            apply_window_mode(&shared_loop, h, WindowMode::Capture);
+                        }
+                        reveal_host(h, &shared_loop, true);
+                    } else if let Ok(Some(h)) = catch_unwind(AssertUnwindSafe(|| {
+                        create_settings_host(&shared_loop, target, &proxy_loop, WindowMode::Capture)
+                    })) {
+                        host = Some(h);
+                    }
+                }
+                WebviewEvent::OpenClipboard => {
+                    if let Some(ref mut h) = host {
+                        if h.mode != WindowMode::Clipboard {
+                            apply_window_mode(&shared_loop, h, WindowMode::Clipboard);
+                        }
+                        reveal_host(h, &shared_loop, true);
+                    } else if let Ok(Some(h)) = catch_unwind(AssertUnwindSafe(|| {
+                        create_settings_host(
+                            &shared_loop,
+                            target,
+                            &proxy_loop,
+                            WindowMode::Clipboard,
+                        )
+                    })) {
+                        host = Some(h);
+                    }
+                }
+                WebviewEvent::CaptureImageReady {
+                    data_url,
+                    width,
+                    height,
+                    auto_copied,
+                } => {
+                    let payload = serde_json::json!({
+                        "type": "capture_result",
+                        "data": {
+                            "data_url": data_url,
+                            "width": width,
+                            "height": height,
+                            "auto_copied": auto_copied,
+                        },
+                    })
+                    .to_string();
+                    if let Some(ref mut h) = host {
+                        if h.mode != WindowMode::Capture {
+                            apply_window_mode(&shared_loop, h, WindowMode::Capture);
+                        }
+                        reveal_host(h, &shared_loop, true);
+                        let script = format!(
+                            "setTimeout(function(){{ window.__zgoReceive && window.__zgoReceive({payload}); }}, 180);"
+                        );
+                        let _ = h.webview.evaluate_script(&script);
+                    } else if let Ok(Some(h)) = catch_unwind(AssertUnwindSafe(|| {
+                        create_settings_host(&shared_loop, target, &proxy_loop, WindowMode::Capture)
+                    })) {
+                        let script = format!(
+                            "setTimeout(function(){{ window.__zgoReceive && window.__zgoReceive({payload}); }}, 320);"
+                        );
+                        let _ = h.webview.evaluate_script(&script);
+                        host = Some(h);
+                    }
+                }
                 WebviewEvent::PageLoaded => {
                     if let Some(ref mut h) = host {
                         h.page_loaded = true;
+                        verify_host_client_size(h);
                         if !h.shown {
                             diag::log("webview page load finished; revealing window");
                             reveal_host(h, &shared_loop, false);
@@ -1398,6 +1794,9 @@ pub fn run_main_loop(
                         }
                         match handle_ipc_command(&shared_loop, &h.webview, h.hwnd, &raw) {
                             IpcOutcome::Continue => {
+                                if is_ready {
+                                    verify_host_client_size(h);
+                                }
                                 if is_ready && !h.shown {
                                     diag::log("webview IPC ready received; revealing window");
                                     reveal_host(h, &shared_loop, false);
@@ -1407,8 +1806,7 @@ pub fn run_main_loop(
                                 h.page_loaded = false;
                                 h.ipc_ready = false;
                                 h.reload_attempted = false;
-                                apply_window_mode(&shared_loop, &h.window, &h.webview, h.hwnd, mode);
-                                h.mode = mode;
+                                apply_window_mode(&shared_loop, h, mode);
                                 push_json(&h.webview, &shared_loop.build_snapshot_json());
                             }
                             IpcOutcome::CloseWindow => {
@@ -1436,6 +1834,70 @@ pub fn run_main_loop(
     shared.settings_open.store(false, Ordering::Release);
     drop(proxy);
     diag::log("main loop exited cleanly");
+}
+
+/// Pops the next item from the Super Clipboard paste stack and pastes it into the last app.
+pub fn spawn_pop_stack_and_paste(shared: Arc<SharedApp>) {
+    let popped = shared.clipboard_store.lock().ok().and_then(|mut s| {
+        let entry = s.pop_paste_stack();
+        let _ = s.save();
+        entry
+    });
+    if let Some(entry) = popped
+        && !entry.text.is_empty()
+    {
+        paste_text_to_last_window(shared, entry.text);
+    }
+}
+
+/// Writes `text` to clipboard (suppressing monitors), focuses the last external HWND, and sends Ctrl+V.
+pub fn paste_text_to_last_window(shared: Arc<SharedApp>, text: String) {
+    let _ = thread::Builder::new()
+        .name("zgo-cb-paste".to_string())
+        .spawn(move || {
+            let now_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0);
+            shared
+                .clipboard_ignore_until_ms
+                .store(now_ms + 900, Ordering::Release);
+            if clipboard::write_unicode(&text).is_err() {
+                return;
+            }
+            let target_raw = shared.last_external_hwnd.load(Ordering::Acquire);
+            if target_raw != 0 {
+                let target = HWND(target_raw as *mut core::ffi::c_void);
+                unsafe {
+                    let _ = SetForegroundWindow(target);
+                }
+            }
+            thread::sleep(Duration::from_millis(60));
+            use windows::Win32::UI::Input::KeyboardAndMouse::{
+                INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP,
+                SendInput, VIRTUAL_KEY, VK_LCONTROL,
+            };
+            let mk = |vk: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS| INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 {
+                    ki: KEYBDINPUT {
+                        wVk: vk,
+                        dwFlags: flags,
+                        dwExtraInfo: crate::state::ZGO_INJECTED_TAG,
+                        ..Default::default()
+                    },
+                },
+            };
+            let inputs = [
+                mk(VK_LCONTROL, KEYBD_EVENT_FLAGS(0)),
+                mk(VIRTUAL_KEY(0x56), KEYBD_EVENT_FLAGS(0)), // 'V'
+                mk(VIRTUAL_KEY(0x56), KEYEVENTF_KEYUP),
+                mk(VK_LCONTROL, KEYEVENTF_KEYUP),
+            ];
+            unsafe {
+                let _ = SendInput(&inputs, size_of::<INPUT>() as i32);
+            }
+        });
 }
 
 /// Runs `req` on the search thread. Only the newest queued query is answered.

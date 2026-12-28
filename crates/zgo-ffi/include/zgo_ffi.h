@@ -2,6 +2,7 @@
 #define ZGO_FFI_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -19,6 +20,9 @@ typedef struct ZgoTranslator ZgoTranslator;
 
 /** Opaque handle owning a zGo instant file & document-content search engine. */
 typedef struct ZgoSearch ZgoSearch;
+
+/** Opaque handle owning a zGo Super Clipboard history store. */
+typedef struct ZgoClipboard ZgoClipboard;
 
 /**
  * Key kinds accepted by `zgo_session_process_key_json`:
@@ -129,6 +133,7 @@ char* zgo_session_take_completed_line(ZgoSession* session);
  *   - `{"kind":"pass_through"}`
  *   - `{"kind":"consume"}`
  *   - `{"kind":"replace","backspaces":N,"text":"..."}`
+ *   - `{"kind":"replace_cursor","backspaces":N,"text":"...","move_left":L,"move_right":R,"forward_deletes":D}`
  * Returns NULL on NULL session, invalid key kind/codepoint, or panic.
  * Free with `zgo_string_free`.
  */
@@ -437,6 +442,46 @@ void zgo_translator_note_failure(ZgoTranslator* translator, const char* provider
  * Free with `zgo_string_free`.
  */
 char* zgo_cycle_smart_case(const char* text, const char* prev_mode);
+
+/* ---- Super Clipboard (persistent history, fuzzy/regex search, merge, paste stack) ---- */
+
+/** Creates or loads a `ZgoClipboard` handle backed by `dir_utf8` (NULL/"" uses default dir). */
+ZgoClipboard* zgo_clipboard_new(const char* dir_utf8);
+
+/** Frees a `ZgoClipboard` previously returned by `zgo_clipboard_new`. Safe on NULL. */
+void zgo_clipboard_free(ZgoClipboard* cb);
+
+/** Records a plain-text clip; returns JSON `ClipEntry` or NULL when ignored/empty. */
+char* zgo_clipboard_record_text_json(
+    ZgoClipboard* cb,
+    const char* text,
+    const char* source_app,
+    uint64_t now_ms
+);
+
+/** Records a PNG image clip; returns JSON `ClipEntry` or NULL when ignored/invalid. */
+char* zgo_clipboard_record_image_json(
+    ZgoClipboard* cb,
+    const uint8_t* png_ptr,
+    size_t png_len,
+    uint32_t width,
+    uint32_t height,
+    const char* source_app,
+    uint64_t now_ms
+);
+
+/** Runs a JSON `ClipboardQuery` and returns JSON `ClipboardQueryResponse`. */
+char* zgo_clipboard_query_json(const ZgoClipboard* cb, const char* query_json);
+
+/**
+ * Applies a JSON mutation op (`toggle_pin`, `set_note`, `set_tags`, `set_caption`, `delete`,
+ * `clear_unpinned`, `transform`, `merge`, `stack_mode`, `stack_enqueue`, `stack_pop`,
+ * `stack_clear`, `update_config`). Returns a JSON result object or NULL on invalid input.
+ */
+char* zgo_clipboard_mutate_json(ZgoClipboard* cb, const char* op_json);
+
+/** Atomically saves clipboard history to disk. Returns false on NULL or I/O error. */
+bool zgo_clipboard_save(const ZgoClipboard* cb);
 
 #ifdef __cplusplus
 }

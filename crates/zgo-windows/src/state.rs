@@ -55,6 +55,12 @@ pub const WM_APP_OPEN_TRANSLATE: u32 = WM_APP + 12;
 pub const WM_APP_OPEN_SEARCH: u32 = WM_APP + 13;
 pub const WM_APP_ELEVATED_NOTICE: u32 = WM_APP + 14;
 pub const WM_APP_CYCLE_SMART_CASE: u32 = WM_APP + 15;
+pub const WM_APP_CAPTURE_REGION: u32 = WM_APP + 16;
+pub const WM_APP_CAPTURE_FULLSCREEN: u32 = WM_APP + 17;
+pub const WM_APP_CAPTURE_RECORD_TOGGLE: u32 = WM_APP + 18;
+pub const WM_APP_OPEN_CAPTURE: u32 = WM_APP + 19;
+pub const WM_APP_OPEN_CLIPBOARD: u32 = WM_APP + 20;
+pub const WM_APP_PASTE_STACK_NEXT: u32 = WM_APP + 21;
 
 /// Distinct non-zero reply returned by `WM_APP_PING` so newer builds can identify
 /// and take over from older or wedged instances that return `0` via `DefWindowProcW`.
@@ -70,6 +76,8 @@ pub enum WindowMode {
     Advanced = 1,
     Translate = 2,
     Search = 3,
+    Capture = 4,
+    Clipboard = 5,
 }
 
 #[derive(Debug, Clone)]
@@ -80,6 +88,14 @@ pub enum SendJob {
         use_shift_left: bool,
         pace_ms: u32,
         use_clipboard: bool,
+    },
+    ReplaceCursor {
+        backspaces: usize,
+        text: String,
+        move_left: usize,
+        move_right: usize,
+        forward_deletes: usize,
+        pace_ms: u32,
     },
     PassVk {
         vk: u16,
@@ -129,6 +145,14 @@ pub enum WebviewEvent {
     OpenTranslate,
     OpenTranslateWithText(String),
     OpenSearch,
+    OpenCapture,
+    OpenClipboard,
+    CaptureImageReady {
+        data_url: String,
+        width: u32,
+        height: u32,
+        auto_copied: bool,
+    },
     PageLoaded,
     RevealFallback,
     PushJson(String),
@@ -157,6 +181,10 @@ pub struct SharedApp {
     pub secrets: Mutex<SecretVault>,
     /// Local instant file & document-content search engine.
     pub search_engine: Arc<Mutex<SearchEngine>>,
+    /// Persistent Super Clipboard history store.
+    pub clipboard_store: Mutex<zgo_clipboard::ClipboardStore>,
+    /// Last non-zGo foreground HWND (used to restore focus before Super Clipboard paste).
+    pub last_external_hwnd: AtomicIsize,
     /// Suppresses auto-clipboard triggers while zGo itself writes clipboard.
     pub clipboard_ignore_until_ms: Arc<AtomicU64>,
 
@@ -195,6 +223,15 @@ pub struct SharedApp {
     pub rescue_hotkey_packed: AtomicU32,
     pub convert_hotkey_packed: AtomicU32,
     pub smart_case_hotkey_packed: AtomicU32,
+    pub process_remote_keys: AtomicBool,
+    pub tray_click_toggle: AtomicBool,
+    pub capture_auto_copy: AtomicBool,
+    pub clipboard_history_enabled: AtomicBool,
+    pub capture_region_hotkey_packed: AtomicU32,
+    pub capture_fullscreen_hotkey_packed: AtomicU32,
+    pub capture_record_hotkey_packed: AtomicU32,
+    pub clipboard_hotkey_packed: AtomicU32,
+    pub clipboard_stack_hotkey_packed: AtomicU32,
     pub maybe_has_selection: AtomicBool,
     pub is_field_protected: AtomicBool,
     pub search_indexing: AtomicBool,
@@ -236,6 +273,14 @@ impl SharedApp {
         let rescue_hk = encode_hotkey_preset(&config.rescue_hotkey);
         let convert_hk = encode_hotkey_preset(&config.convert_hotkey);
         let smart_case_hk = encode_hotkey_preset(&config.smart_case_hotkey);
+        let cap_reg_hk = encode_hotkey_preset(&config.capture_region_hotkey);
+        let cap_full_hk = encode_hotkey_preset(&config.capture_fullscreen_hotkey);
+        let cap_rec_hk = encode_hotkey_preset(&config.capture_record_hotkey);
+        let cb_hk = encode_hotkey_preset(&config.clipboard_hotkey);
+        let cb_stack_hk = encode_hotkey_preset(&config.clipboard_stack_hotkey);
+        let clipboard_store = zgo_clipboard::ClipboardStore::load_from_dir(
+            zgo_clipboard::ClipboardStore::default_dir(),
+        );
         let ota_initial = OtaSnapshot {
             current_version: env!("CARGO_PKG_VERSION").to_string(),
             ..OtaSnapshot::default()
@@ -255,6 +300,8 @@ impl SharedApp {
             translate_engine: Mutex::new(TranslateEngine::new()),
             secrets: Mutex::new(secrets),
             search_engine,
+            clipboard_store: Mutex::new(clipboard_store),
+            last_external_hwnd: AtomicIsize::new(0),
             clipboard_ignore_until_ms,
             sender_tx,
             config_save_tx,
@@ -284,6 +331,15 @@ impl SharedApp {
             rescue_hotkey_packed: AtomicU32::new(rescue_hk),
             convert_hotkey_packed: AtomicU32::new(convert_hk),
             smart_case_hotkey_packed: AtomicU32::new(smart_case_hk),
+            process_remote_keys: AtomicBool::new(config.process_remote_keys),
+            tray_click_toggle: AtomicBool::new(config.tray_click_toggle),
+            capture_auto_copy: AtomicBool::new(config.capture_auto_copy),
+            clipboard_history_enabled: AtomicBool::new(config.clipboard_history_enabled),
+            capture_region_hotkey_packed: AtomicU32::new(cap_reg_hk),
+            capture_fullscreen_hotkey_packed: AtomicU32::new(cap_full_hk),
+            capture_record_hotkey_packed: AtomicU32::new(cap_rec_hk),
+            clipboard_hotkey_packed: AtomicU32::new(cb_hk),
+            clipboard_stack_hotkey_packed: AtomicU32::new(cb_stack_hk),
             maybe_has_selection: AtomicBool::new(false),
             is_field_protected: AtomicBool::new(false),
             search_indexing: AtomicBool::new(false),
@@ -340,6 +396,34 @@ impl SharedApp {
         );
         self.smart_case_hotkey_packed.store(
             encode_hotkey_preset(&config.smart_case_hotkey),
+            Ordering::Release,
+        );
+        self.process_remote_keys
+            .store(config.process_remote_keys, Ordering::Release);
+        self.tray_click_toggle
+            .store(config.tray_click_toggle, Ordering::Release);
+        self.capture_auto_copy
+            .store(config.capture_auto_copy, Ordering::Release);
+        self.clipboard_history_enabled
+            .store(config.clipboard_history_enabled, Ordering::Release);
+        self.capture_region_hotkey_packed.store(
+            encode_hotkey_preset(&config.capture_region_hotkey),
+            Ordering::Release,
+        );
+        self.capture_fullscreen_hotkey_packed.store(
+            encode_hotkey_preset(&config.capture_fullscreen_hotkey),
+            Ordering::Release,
+        );
+        self.capture_record_hotkey_packed.store(
+            encode_hotkey_preset(&config.capture_record_hotkey),
+            Ordering::Release,
+        );
+        self.clipboard_hotkey_packed.store(
+            encode_hotkey_preset(&config.clipboard_hotkey),
+            Ordering::Release,
+        );
+        self.clipboard_stack_hotkey_packed.store(
+            encode_hotkey_preset(&config.clipboard_stack_hotkey),
             Ordering::Release,
         );
         self.terminal_pace_ms
@@ -662,6 +746,17 @@ impl SharedApp {
             ghost_in_terminal: config.ghost_in_terminal,
             private_mode: config.private_mode,
             banking_strip_accents: config.banking_strip_accents,
+            process_remote_keys: config.process_remote_keys,
+            tray_click_toggle: config.tray_click_toggle,
+            smart_brackets_enabled: config.smart_brackets_enabled,
+            auto_space_punctuation: config.auto_space_punctuation,
+            capture_auto_copy: config.capture_auto_copy,
+            capture_region_hotkey: config.capture_region_hotkey,
+            capture_fullscreen_hotkey: config.capture_fullscreen_hotkey,
+            capture_record_hotkey: config.capture_record_hotkey,
+            clipboard_history_enabled: config.clipboard_history_enabled,
+            clipboard_hotkey: config.clipboard_hotkey,
+            clipboard_stack_hotkey: config.clipboard_stack_hotkey,
             auto_learn_enabled: config.auto_learn_enabled,
             smart_enter_enabled: config.smart_enter_enabled,
             accel_backspace_enabled: config.accel_backspace_enabled,
@@ -825,6 +920,18 @@ pub fn encode_hotkey_preset(slug: &str) -> u32 {
         "shift_a" => (0b010u32 << 16) | (b'A' as u32),
         "ctrl_shift_a" => (0b011u32 << 16) | (b'A' as u32),
         "alt_shift_a" => (0b110u32 << 16) | (b'A' as u32),
+        "alt_shift_c" => (0b110u32 << 16) | (b'C' as u32),
+        "ctrl_shift_s" => (0b011u32 << 16) | (b'S' as u32),
+        "alt_shift_f" => (0b110u32 << 16) | (b'F' as u32),
+        "ctrl_alt_f" => (0b101u32 << 16) | (b'F' as u32),
+        "alt_shift_r" => (0b110u32 << 16) | (b'R' as u32),
+        "ctrl_alt_r" => (0b101u32 << 16) | (b'R' as u32),
+        "ctrl_shift_v" => (0b011u32 << 16) | (b'V' as u32),
+        "alt_shift_v" => (0b110u32 << 16) | (b'V' as u32),
+        "ctrl_backtick" => (0b001u32 << 16) | 0xC0, // VK_OEM_3
+        "alt_v" => (0b100u32 << 16) | (b'V' as u32),
+        "ctrl_shift_b" => (0b011u32 << 16) | (b'B' as u32),
+        "alt_shift_b" => (0b110u32 << 16) | (b'B' as u32),
         other => encode_translate_hotkey(other),
     }
 }

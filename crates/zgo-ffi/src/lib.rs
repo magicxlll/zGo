@@ -10,6 +10,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::ptr;
 
+use zgo_clipboard::{ClipboardQuery, ClipboardStore, ClipboardTransform};
 use zgo_core::{
     AppConfig, AppProfile, CaseMode, GhostSuggestion, GrammarEngineMode, HabitStore, SessionAction,
     SessionKey, SmartCaseMode, TypingSession, charset_names, check_english_text_with_mode,
@@ -40,6 +41,11 @@ pub struct ZgoTranslator {
 /// Opaque instant file & document-content search engine handle owned across the C ABI boundary.
 pub struct ZgoSearch {
     inner: SearchEngine,
+}
+
+/// Opaque Super Clipboard history store handle owned across the C ABI boundary.
+pub struct ZgoClipboard {
+    inner: ClipboardStore,
 }
 
 struct MapKeyLookup(HashMap<String, String>);
@@ -1330,6 +1336,303 @@ pub unsafe extern "C" fn zgo_search_record_open(search: *mut ZgoSearch, path: *c
     }));
 }
 
+/// Creates or loads a `ZgoClipboard` handle backed by `dir_utf8` (NULL/"" uses default dir).
+///
+/// # Safety
+/// `dir_utf8` must be null or a valid NUL-terminated UTF-8 C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zgo_clipboard_new(dir_utf8: *const c_char) -> *mut ZgoClipboard {
+    catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: Caller guarantees valid NUL-terminated UTF-8 C string if non-null.
+        let Ok(dir_opt) = (unsafe { cstr_to_opt_str(dir_utf8) }) else {
+            return ptr::null_mut();
+        };
+        let dir = match dir_opt {
+            Some(s) if !s.trim().is_empty() => std::path::PathBuf::from(s),
+            _ => ClipboardStore::default_dir(),
+        };
+        Box::into_raw(Box::new(ZgoClipboard {
+            inner: ClipboardStore::load_from_dir(dir),
+        }))
+    }))
+    .unwrap_or(ptr::null_mut())
+}
+
+/// Frees a `ZgoClipboard` handle returned by [`zgo_clipboard_new`]. Safe on `NULL`.
+///
+/// # Safety
+/// `cb` must be null or a uniquely owned pointer from `zgo_clipboard_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zgo_clipboard_free(cb: *mut ZgoClipboard) {
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        if cb.is_null() {
+            return;
+        }
+        // SAFETY: Caller guarantees unique ownership from `zgo_clipboard_new`.
+        unsafe {
+            drop(Box::from_raw(cb));
+        }
+    }));
+}
+
+/// Records a plain-text clip and returns JSON `ClipEntry` or `NULL`.
+///
+/// # Safety
+/// `cb` must be null or uniquely accessed; non-null strings must be valid NUL-terminated UTF-8.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zgo_clipboard_record_text_json(
+    cb: *mut ZgoClipboard,
+    text: *const c_char,
+    source_app: *const c_char,
+    now_ms: u64,
+) -> *mut c_char {
+    catch_unwind(AssertUnwindSafe(|| {
+        if cb.is_null() || text.is_null() {
+            return ptr::null_mut();
+        }
+        // SAFETY: Checked non-null; caller guarantees valid NUL-terminated UTF-8 C strings.
+        let Ok(Some(text_s)) = (unsafe { cstr_to_opt_str(text) }) else {
+            return ptr::null_mut();
+        };
+        // SAFETY: Caller guarantees null or valid NUL-terminated UTF-8 C string.
+        let app_s = unsafe { cstr_to_opt_str(source_app) }
+            .ok()
+            .flatten()
+            .unwrap_or("");
+        // SAFETY: Checked non-null; caller guarantees unique access.
+        let store = unsafe { &mut (*cb).inner };
+        match store.record_text(text_s, app_s, now_ms) {
+            Some(entry) => json_to_c_string(&entry),
+            None => ptr::null_mut(),
+        }
+    }))
+    .unwrap_or(ptr::null_mut())
+}
+
+/// Records a PNG image clip and returns JSON `ClipEntry` or `NULL`.
+///
+/// # Safety
+/// `cb` must be null or uniquely accessed. `png_ptr` must be valid for `png_len` bytes when non-null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zgo_clipboard_record_image_json(
+    cb: *mut ZgoClipboard,
+    png_ptr: *const u8,
+    png_len: usize,
+    width: u32,
+    height: u32,
+    source_app: *const c_char,
+    now_ms: u64,
+) -> *mut c_char {
+    catch_unwind(AssertUnwindSafe(|| {
+        if cb.is_null() || png_ptr.is_null() || png_len == 0 {
+            return ptr::null_mut();
+        }
+        // SAFETY: Checked non-null and non-zero; caller guarantees readable byte slice.
+        let bytes = unsafe { std::slice::from_raw_parts(png_ptr, png_len) };
+        // SAFETY: Caller guarantees null or valid NUL-terminated UTF-8 C string.
+        let app_s = unsafe { cstr_to_opt_str(source_app) }
+            .ok()
+            .flatten()
+            .unwrap_or("");
+        // SAFETY: Checked non-null; caller guarantees unique access.
+        let store = unsafe { &mut (*cb).inner };
+        match store.record_image_png(bytes, width, height, app_s, now_ms) {
+            Some(entry) => json_to_c_string(&entry),
+            None => ptr::null_mut(),
+        }
+    }))
+    .unwrap_or(ptr::null_mut())
+}
+
+/// Runs a JSON `ClipboardQuery` and returns JSON `ClipboardQueryResponse`.
+///
+/// # Safety
+/// `cb` must be null or validly shared; `query_json` must be null or valid NUL-terminated UTF-8.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zgo_clipboard_query_json(
+    cb: *const ZgoClipboard,
+    query_json: *const c_char,
+) -> *mut c_char {
+    catch_unwind(AssertUnwindSafe(|| {
+        if cb.is_null() {
+            return ptr::null_mut();
+        }
+        // SAFETY: Caller guarantees null or valid NUL-terminated UTF-8 C string.
+        let req = match unsafe { cstr_to_opt_str(query_json) } {
+            Ok(Some(s)) if !s.trim().is_empty() => {
+                serde_json::from_str::<ClipboardQuery>(s).unwrap_or_default()
+            }
+            _ => ClipboardQuery::default(),
+        };
+        // SAFETY: Checked non-null; caller guarantees valid shared access.
+        let store = unsafe { &(*cb).inner };
+        json_to_c_string(&store.query(&req))
+    }))
+    .unwrap_or(ptr::null_mut())
+}
+
+/// Applies a JSON mutation operation on `ZgoClipboard`.
+///
+/// # Safety
+/// `cb` must be null or uniquely accessed; `op_json` must be null or valid NUL-terminated UTF-8.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zgo_clipboard_mutate_json(
+    cb: *mut ZgoClipboard,
+    op_json: *const c_char,
+) -> *mut c_char {
+    catch_unwind(AssertUnwindSafe(|| {
+        if cb.is_null() || op_json.is_null() {
+            return ptr::null_mut();
+        }
+        // SAFETY: Checked non-null; caller guarantees valid NUL-terminated UTF-8 C string.
+        let Ok(Some(s)) = (unsafe { cstr_to_opt_str(op_json) }) else {
+            return ptr::null_mut();
+        };
+        let Ok(val) = serde_json::from_str::<serde_json::Value>(s) else {
+            return ptr::null_mut();
+        };
+        let op = val.get("op").and_then(|v| v.as_str()).unwrap_or("");
+        // SAFETY: Checked non-null; caller guarantees unique access.
+        let store = unsafe { &mut (*cb).inner };
+        let res = match op {
+            "toggle_pin" => {
+                let id = val.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                match store.toggle_pin(id) {
+                    Some(pinned) => serde_json::json!({ "ok": true, "pinned": pinned }),
+                    None => serde_json::json!({ "ok": false }),
+                }
+            }
+            "set_note" => {
+                let id = val.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                let note = val.get("note").and_then(|v| v.as_str()).unwrap_or("");
+                serde_json::json!({ "ok": store.set_note(id, note) })
+            }
+            "set_tags" => {
+                let id = val.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                let tags: Vec<String> = val
+                    .get("tags")
+                    .and_then(|v| serde_json::from_value(v.clone()).ok())
+                    .unwrap_or_default();
+                serde_json::json!({ "ok": store.set_tags(id, tags) })
+            }
+            "set_caption" => {
+                let id = val.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                let text = val.get("text").and_then(|v| v.as_str()).unwrap_or("");
+                serde_json::json!({ "ok": store.set_image_caption(id, text) })
+            }
+            "delete" => {
+                let id = val.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                serde_json::json!({ "ok": store.delete_item(id) })
+            }
+            "clear_unpinned" => {
+                let removed = store.clear_unpinned();
+                serde_json::json!({ "ok": true, "removed": removed })
+            }
+            "transform" => {
+                let id = val.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                let kind_val = val.get("kind").cloned().unwrap_or(serde_json::Value::Null);
+                let Ok(tf) = serde_json::from_value::<ClipboardTransform>(kind_val) else {
+                    return json_to_c_string(&serde_json::json!({ "ok": false }));
+                };
+                match store.apply_transform_to_item(id, tf) {
+                    Some(text) => serde_json::json!({ "ok": true, "text": text }),
+                    None => serde_json::json!({ "ok": false }),
+                }
+            }
+            "merge" => {
+                let ids: Vec<String> = val
+                    .get("ids")
+                    .and_then(|v| serde_json::from_value(v.clone()).ok())
+                    .unwrap_or_default();
+                let sep = val
+                    .get("separator")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("\n");
+                serde_json::json!({ "ok": true, "text": store.merge_clips(&ids, sep) })
+            }
+            "get" => {
+                let id = val.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                match store.get(id) {
+                    Some(entry) => serde_json::json!({ "ok": true, "entry": entry }),
+                    None => serde_json::json!({ "ok": false }),
+                }
+            }
+            "stack_mode" => {
+                if let Some(enabled) = val.get("enabled").and_then(|v| v.as_bool()) {
+                    store.config.paste_stack_mode = enabled;
+                }
+                if let Some(fifo) = val.get("fifo").and_then(|v| v.as_bool()) {
+                    store.config.stack_fifo = fifo;
+                }
+                serde_json::json!({
+                    "ok": true,
+                    "paste_stack_mode": store.config.paste_stack_mode,
+                    "stack_fifo": store.config.stack_fifo,
+                    "stack_ids": store.paste_stack_ids(),
+                })
+            }
+            "stack_enqueue" => {
+                let ids: Vec<String> = val
+                    .get("ids")
+                    .and_then(|v| serde_json::from_value(v.clone()).ok())
+                    .unwrap_or_default();
+                store.enqueue_paste_stack(&ids);
+                serde_json::json!({ "ok": true, "stack_ids": store.paste_stack_ids() })
+            }
+            "stack_pop" => match store.pop_paste_stack() {
+                Some(entry) => serde_json::json!({
+                    "ok": true,
+                    "entry": entry,
+                    "stack_ids": store.paste_stack_ids(),
+                }),
+                None => serde_json::json!({ "ok": false, "stack_ids": store.paste_stack_ids() }),
+            },
+            "stack_clear" => {
+                store.clear_paste_stack();
+                serde_json::json!({ "ok": true, "stack_ids": [] })
+            }
+            "update_config" => {
+                if let Some(b) = val.get("enabled").and_then(|v| v.as_bool()) {
+                    store.config.enabled = b;
+                }
+                if let Some(b) = val.get("mask_secrets").and_then(|v| v.as_bool()) {
+                    store.config.mask_secrets = b;
+                }
+                if let Some(b) = val.get("auto_capture_images").and_then(|v| v.as_bool()) {
+                    store.config.auto_capture_images = b;
+                }
+                if let Some(n) = val.get("max_items").and_then(|v| v.as_u64()) {
+                    store.config.max_items = n as usize;
+                }
+                if let Some(n) = val.get("retention_days").and_then(|v| v.as_u64()) {
+                    store.config.retention_days = n as u32;
+                }
+                store.config.sanitize();
+                serde_json::json!({ "ok": true })
+            }
+            _ => serde_json::json!({ "ok": false, "error": "unknown_op" }),
+        };
+        json_to_c_string(&res)
+    }))
+    .unwrap_or(ptr::null_mut())
+}
+
+/// Atomically saves clipboard history to disk. Returns `false` on `NULL` or I/O error.
+///
+/// # Safety
+/// `cb` must be null or a valid shared `ZgoClipboard` handle.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn zgo_clipboard_save(cb: *const ZgoClipboard) -> bool {
+    catch_unwind(AssertUnwindSafe(|| {
+        if cb.is_null() {
+            return false;
+        }
+        // SAFETY: Checked non-null; caller guarantees valid shared access.
+        unsafe { (*cb).inner.save().is_ok() }
+    }))
+    .unwrap_or(false)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1434,6 +1737,14 @@ mod tests {
                     SessionAction::PassThrough => out.push(c),
                     SessionAction::Consume => {}
                     SessionAction::Replace { backspaces, text } => {
+                        for _ in 0..backspaces {
+                            out.pop();
+                        }
+                        out.push_str(&text);
+                    }
+                    SessionAction::ReplaceCursor {
+                        backspaces, text, ..
+                    } => {
                         for _ in 0..backspaces {
                             out.pop();
                         }
@@ -1845,6 +2156,42 @@ mod tests {
             let path_c = CString::new(file.display().to_string()).unwrap();
             zgo_search_record_open(search, path_c.as_ptr());
             zgo_search_free(search);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn clipboard_ffi_round_trip() {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("zgo_cb_ffi_{}_{nonce}", std::process::id()));
+        let dir_c = CString::new(dir.display().to_string()).unwrap();
+        let text_c = CString::new("Xin chào Super Clipboard").unwrap();
+        let app_c = CString::new("Terminal.app").unwrap();
+        let q_c = CString::new(r#"{"query":"super"}"#).unwrap();
+        // SAFETY: Valid pointers created and freed within this test.
+        unsafe {
+            let cb = zgo_clipboard_new(dir_c.as_ptr());
+            assert!(!cb.is_null());
+            let rec = take_c_string(zgo_clipboard_record_text_json(
+                cb,
+                text_c.as_ptr(),
+                app_c.as_ptr(),
+                100,
+            ));
+            let rec_val: serde_json::Value = serde_json::from_str(&rec).unwrap();
+            let id = rec_val["id"].as_str().unwrap();
+            let resp = take_c_string(zgo_clipboard_query_json(cb, q_c.as_ptr()));
+            assert!(resp.contains("Xin chào Super Clipboard"));
+            let pin_op =
+                CString::new(serde_json::json!({ "op": "toggle_pin", "id": id }).to_string())
+                    .unwrap();
+            let pin_res = take_c_string(zgo_clipboard_mutate_json(cb, pin_op.as_ptr()));
+            assert!(pin_res.contains("\"pinned\":true"));
+            assert!(zgo_clipboard_save(cb));
+            zgo_clipboard_free(cb);
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

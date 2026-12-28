@@ -14,7 +14,7 @@ use windows::Win32::{
         Input::KeyboardAndMouse::{
             INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY,
             KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MAPVK_VK_TO_VSC, MapVirtualKeyW, SendInput,
-            VIRTUAL_KEY, VK_BACK, VK_LCONTROL, VK_LEFT, VK_SHIFT,
+            VIRTUAL_KEY, VK_BACK, VK_DELETE, VK_LCONTROL, VK_LEFT, VK_RIGHT, VK_SHIFT,
         },
         WindowsAndMessaging::{
             GUITHREADINFO, GetClassNameW, GetGUIThreadInfo, IsWindowUnicode, SMTO_ABORTIFHUNG,
@@ -304,6 +304,50 @@ pub fn run_sender_loop(shared: Arc<SharedApp>, rx: Receiver<SendJob>) {
                     delivered &= flush_inputs(&buf);
                 }
                 // Only keys the user is still holding go back down.
+                if !held_ctrl.is_empty() {
+                    let still_held: Vec<_> = hook::held_ctrl_keys().collect();
+                    buf.clear();
+                    push_ctrl_keys(&mut buf, &still_held, KEYBD_EVENT_FLAGS(0));
+                    delivered &= flush_inputs(&buf);
+                }
+            }
+            SendJob::ReplaceCursor {
+                backspaces,
+                text,
+                move_left,
+                move_right,
+                forward_deletes,
+                pace_ms,
+            } => {
+                let held_ctrl: Vec<_> = hook::held_ctrl_keys().collect();
+                if !held_ctrl.is_empty() {
+                    push_ctrl_keys(&mut buf, &held_ctrl, KEYEVENTF_KEYUP);
+                    delivered &= flush_inputs(&buf);
+                    buf.clear();
+                }
+                if backspaces > 0 {
+                    for _ in 0..backspaces {
+                        push_vk_tap(&mut buf, VK_BACK, false);
+                    }
+                    delivered &= flush_inputs(&buf);
+                    buf.clear();
+                    if pace_ms > 0 && !text.is_empty() {
+                        thread::sleep(Duration::from_millis(pace_ms.min(50) as u64));
+                    }
+                }
+                if !text.is_empty() {
+                    push_unicode_text(&mut buf, &text);
+                }
+                for _ in 0..forward_deletes {
+                    push_vk_tap(&mut buf, VK_DELETE, true);
+                }
+                for _ in 0..move_left {
+                    push_vk_tap(&mut buf, VK_LEFT, true);
+                }
+                for _ in 0..move_right {
+                    push_vk_tap(&mut buf, VK_RIGHT, true);
+                }
+                delivered &= flush_inputs(&buf);
                 if !held_ctrl.is_empty() {
                     let still_held: Vec<_> = hook::held_ctrl_keys().collect();
                     buf.clear();

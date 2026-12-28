@@ -9,7 +9,10 @@ use crate::config::{AppConfig, AppProfile, CaseMode, InputMethod};
 use crate::context::InputPolicy;
 use crate::convert::convert_clipboard_text;
 use crate::lexicon::{GhostSuggestion, is_known_english_word, is_sensitive_text};
-use crate::smart::{BackspaceAccelerator, BackspaceAction, SmartEnterResult, compute_smart_enter};
+use crate::smart::{
+    BackspaceAccelerator, BackspaceAction, SmartEnterResult, compute_smart_enter,
+    is_auto_space_punct, is_smart_bracket_closer, should_suppress_auto_space, smart_bracket_pair,
+};
 use crate::syllable::{has_vn_rime, is_valid_vn_syllable};
 
 const ENGLISH_WORDS: &str = include_str!("../../../assets/dictionaries/english-common.txt");
@@ -154,6 +157,18 @@ pub enum SessionAction {
     Consume,
     /// Swallow the original key event, delete `backspaces` characters, and insert `text`.
     Replace { backspaces: usize, text: String },
+    /// Swallow the original key event, delete `backspaces` characters, insert `text`,
+    /// delete `forward_deletes` characters ahead of the caret, then move the caret left/right.
+    ReplaceCursor {
+        backspaces: usize,
+        text: String,
+        #[serde(default)]
+        move_left: usize,
+        #[serde(default)]
+        move_right: usize,
+        #[serde(default)]
+        forward_deletes: usize,
+    },
 }
 
 impl SessionAction {
@@ -164,7 +179,9 @@ impl SessionAction {
     /// [`Self::backspaces_utf16_for`] when the prior text is available.
     pub fn backspaces_utf16(&self) -> usize {
         match self {
-            Self::Replace { backspaces, .. } => *backspaces,
+            Self::Replace { backspaces, .. } | Self::ReplaceCursor { backspaces, .. } => {
+                *backspaces
+            }
             Self::PassThrough | Self::Consume => 0,
         }
     }
@@ -172,12 +189,14 @@ impl SessionAction {
     /// Computes exact UTF-16 code unit deletion count against `previous_text`.
     pub fn backspaces_utf16_for(&self, previous_text: &str) -> usize {
         match self {
-            Self::Replace { backspaces, .. } => previous_text
-                .chars()
-                .rev()
-                .take(*backspaces)
-                .map(char::len_utf16)
-                .sum(),
+            Self::Replace { backspaces, .. } | Self::ReplaceCursor { backspaces, .. } => {
+                previous_text
+                    .chars()
+                    .rev()
+                    .take(*backspaces)
+                    .map(char::len_utf16)
+                    .sum()
+            }
             Self::PassThrough | Self::Consume => 0,
         }
     }
@@ -591,6 +610,14 @@ pub struct TypingSession {
     undone_by_space: Option<String>,
     /// True right after Backspace deleted the separator behind the last committed word.
     separator_deleted: bool,
+    /// Pending closing brackets/quotes awaiting overtype or Tab quick-exit (max 16).
+    bracket_stack: Vec<char>,
+    /// Tracks an immediately inserted empty bracket/quote pair so Backspace deletes both chars.
+    just_inserted_pair: Option<(char, char)>,
+    /// Tracks an automatically inserted space immediately after a punctuation character.
+    auto_space_punct: Option<char>,
+    /// Tracks a closing bracket/quote just jumped over by Tab or overtype to keep `current_line` synced.
+    last_jumped_closer: Option<char>,
 }
 
 impl TypingSession {
@@ -626,6 +653,10 @@ impl TypingSession {
             force_counts: BTreeMap::new(),
             undone_by_space: None,
             separator_deleted: false,
+            bracket_stack: Vec::new(),
+            just_inserted_pair: None,
+            auto_space_punct: None,
+            last_jumped_closer: None,
         }
     }
 
@@ -939,6 +970,10 @@ impl TypingSession {
         self.forced_word = None;
         self.undone_by_space = None;
         self.separator_deleted = false;
+        self.bracket_stack.clear();
+        self.just_inserted_pair = None;
+        self.auto_space_punct = None;
+        self.last_jumped_closer = None;
     }
 
     /// Returns the currently displayed active preedit text tracked by this session.
@@ -964,6 +999,20 @@ impl TypingSession {
         let separator_deleted = std::mem::take(&mut self.separator_deleted);
 
         if !self.config.enabled {
+            if key == SessionKey::Boundary || key == SessionKey::Escape || key == SessionKey::Enter
+            {
+                self.bracket_stack.clear();
+                self.just_inserted_pair = None;
+                self.auto_space_punct = None;
+                self.record_disabled_key(key);
+                self.update_current_line(key, &SessionAction::PassThrough);
+                return SessionAction::PassThrough;
+            }
+            if let Some(smart_action) = self.try_smart_edit_key(key, false) {
+                self.record_disabled_key(SessionKey::Boundary);
+                self.update_current_line(key, &smart_action);
+                return smart_action;
+            }
             self.record_disabled_key(key);
             self.update_current_line(key, &SessionAction::PassThrough);
             return SessionAction::PassThrough;
@@ -981,18 +1030,35 @@ impl TypingSession {
                 self.code_token_bypass = false;
                 self.toggled_raw = false;
                 self.current_line.clear();
+                self.bracket_stack.clear();
+                self.just_inserted_pair = None;
+                self.auto_space_punct = None;
                 return SessionAction::PassThrough;
             }
-            SessionKey::Space => self.process_space(),
-            SessionKey::Char(c) => separator_deleted
-                .then(|| self.reopen_with(c))
-                .flatten()
-                .unwrap_or_else(|| self.process_char(c)),
-            SessionKey::Backspace => undone_by_space
-                .and_then(|vn| self.bring_back(vn))
-                .unwrap_or_else(|| self.process_backspace()),
-            SessionKey::Enter => self.process_enter(),
-            SessionKey::Tab => self.process_tab(),
+            _ => {
+                if let Some(smart_action) = self.try_smart_edit_key(key, true) {
+                    smart_action
+                } else {
+                    match key {
+                        SessionKey::Space => self.process_space(),
+                        SessionKey::Char(c) => separator_deleted
+                            .then(|| self.reopen_with(c))
+                            .flatten()
+                            .unwrap_or_else(|| self.process_char(c)),
+                        SessionKey::Backspace => undone_by_space
+                            .and_then(|vn| self.bring_back(vn))
+                            .unwrap_or_else(|| self.process_backspace()),
+                        SessionKey::Enter => {
+                            self.bracket_stack.clear();
+                            self.just_inserted_pair = None;
+                            self.auto_space_punct = None;
+                            self.process_enter()
+                        }
+                        SessionKey::Tab => self.process_tab(),
+                        SessionKey::Boundary | SessionKey::Escape => SessionAction::PassThrough,
+                    }
+                }
+            }
         };
 
         let action = match action {
@@ -1065,7 +1131,277 @@ impl TypingSession {
                     trim_line_front(&mut self.current_line);
                 }
             }
+            SessionAction::ReplaceCursor {
+                backspaces,
+                text,
+                move_left,
+                move_right,
+                forward_deletes: _,
+            } => {
+                pop_chars(&mut self.current_line, *backspaces);
+                if *move_left > 0 {
+                    let total = text.chars().count();
+                    let keep = total.saturating_sub(*move_left);
+                    self.current_line.extend(text.chars().take(keep));
+                } else {
+                    self.current_line.push_str(text);
+                    if *move_right > 0
+                        && let Some(closer) = self.last_jumped_closer.take()
+                    {
+                        self.current_line.push(closer);
+                    }
+                }
+                trim_line_front(&mut self.current_line);
+            }
         }
+    }
+
+    /// Commits any active Vietnamese word buffer before a smart-bracket or auto-space edit.
+    /// Returns `(backspaces, replacement_text)` in screen encoding and clears active word buffers.
+    fn commit_active_word_for_smart(&mut self, vn_mode: bool) -> (usize, String) {
+        if !vn_mode || (self.raw_keys.is_empty() && self.displayed.is_empty()) {
+            self.typing.reset();
+            self.displayed.clear();
+            self.displayed_encoded.clear();
+            self.raw_keys.clear();
+            self.last_vn_override_applied = false;
+            return (0, String::new());
+        }
+        let prev_displayed = self.displayed.clone();
+        let prev_enc = std::mem::take(&mut self.displayed_encoded);
+        let prev_raw = self.raw_keys.clone();
+        self.typing.key(Key::Char(' '));
+        let commit = self.typing.take_commit();
+        self.typing.reset();
+        let (word, _) = split_trailing_char(&commit, ' ');
+        let effective = if !word.is_empty() {
+            self.finished_word(&prev_raw, &prev_displayed, word)
+        } else {
+            prev_displayed.clone()
+        };
+        let old_screen = if self.needs_encoding() && !prev_enc.is_empty() {
+            prev_enc
+        } else {
+            prev_displayed
+        };
+        let new_screen = self.encode_for_screen(&effective);
+        self.displayed.clear();
+        self.raw_keys.clear();
+        self.last_committed_raw = prev_raw;
+        self.last_committed_displayed = effective;
+        self.last_committed_suffix.clear();
+        self.en_word_closed = true;
+        self.last_vn_override_applied = false;
+        self.toggled_raw = false;
+        self.last_en_restored = None;
+        minimal_char_diff(&old_screen, &new_screen)
+    }
+
+    /// Handles Smart Brackets (Sublime-style auto-pair, overtype, Tab exit, empty-pair Backspace)
+    /// and Auto-Space Punctuation across both Vietnamese and English modes.
+    fn try_smart_edit_key(&mut self, key: SessionKey, vn_mode: bool) -> Option<SessionAction> {
+        let brackets_on = self.config.smart_brackets_enabled
+            && self.policy.compose
+            && self.profile != AppProfile::CodeTerminal;
+        let auto_space_on = self.config.auto_space_punctuation
+            && self.policy.compose
+            && !matches!(
+                self.profile,
+                AppProfile::CodeTerminal | AppProfile::CadClipboard
+            )
+            && !(vn_mode && self.config.input_method == crate::config::InputMethod::Viqr);
+
+        if !brackets_on && !auto_space_on {
+            self.bracket_stack.clear();
+            self.just_inserted_pair = None;
+            self.auto_space_punct = None;
+            return None;
+        }
+
+        // Handle follow-up keys right after an auto-inserted punctuation space.
+        if let Some(prev_p) = self.auto_space_punct {
+            match key {
+                SessionKey::Space => {
+                    self.auto_space_punct = None;
+                    return Some(SessionAction::Consume);
+                }
+                SessionKey::Char('.') if prev_p == '.' => {
+                    self.auto_space_punct = None;
+                    return Some(SessionAction::Replace {
+                        backspaces: 1,
+                        text: ".".to_string(),
+                    });
+                }
+                SessionKey::Char(c) if matches!(c, '!' | '?') => {
+                    self.auto_space_punct = None;
+                    return Some(SessionAction::Replace {
+                        backspaces: 1,
+                        text: c.to_string(),
+                    });
+                }
+                SessionKey::Char(c) if is_smart_bracket_closer(c) => {
+                    if brackets_on && self.bracket_stack.last() == Some(&c) {
+                        self.auto_space_punct = None;
+                        self.bracket_stack.pop();
+                        self.just_inserted_pair = None;
+                        self.last_jumped_closer = Some(c);
+                        return Some(SessionAction::ReplaceCursor {
+                            backspaces: 1,
+                            text: String::new(),
+                            move_left: 0,
+                            move_right: 1,
+                            forward_deletes: 0,
+                        });
+                    }
+                    self.auto_space_punct = None;
+                    return Some(SessionAction::Replace {
+                        backspaces: 1,
+                        text: c.to_string(),
+                    });
+                }
+                SessionKey::Backspace => {
+                    self.auto_space_punct = None;
+                    return None;
+                }
+                _ => {
+                    self.auto_space_punct = None;
+                }
+            }
+        }
+
+        // Smart Brackets: immediate Backspace inside an empty pair deletes both chars (`(|)` -> ``).
+        if key == SessionKey::Backspace
+            && brackets_on
+            && self.just_inserted_pair.is_some()
+            && self.raw_keys.is_empty()
+            && self.displayed.is_empty()
+        {
+            self.just_inserted_pair = None;
+            if self.bracket_stack.pop().is_some() {
+                return Some(SessionAction::ReplaceCursor {
+                    backspaces: 1,
+                    text: String::new(),
+                    move_left: 0,
+                    move_right: 0,
+                    forward_deletes: 1,
+                });
+            }
+        }
+
+        // Smart Brackets: Tab quick-exit past the innermost pending closer.
+        if key == SessionKey::Tab && brackets_on && !self.bracket_stack.is_empty() {
+            let (bs, text) = self.commit_active_word_for_smart(vn_mode);
+            let closer = self.bracket_stack.pop()?;
+            self.just_inserted_pair = None;
+            self.last_jumped_closer = Some(closer);
+            return Some(SessionAction::ReplaceCursor {
+                backspaces: bs,
+                text,
+                move_left: 0,
+                move_right: 1,
+                forward_deletes: 0,
+            });
+        }
+
+        let SessionKey::Char(c) = key else {
+            if key == SessionKey::Space {
+                self.just_inserted_pair = None;
+            }
+            return None;
+        };
+
+        // Any char other than immediate closer/backspace clears empty-pair backspace deletion.
+        let was_empty_pair = self.just_inserted_pair.take();
+
+        if brackets_on {
+            // Overtype closing bracket/quote if it matches the top of stack.
+            if is_smart_bracket_closer(c) && self.bracket_stack.last() == Some(&c) {
+                let (bs, text) = self.commit_active_word_for_smart(vn_mode);
+                self.bracket_stack.pop();
+                self.last_jumped_closer = Some(c);
+                return Some(SessionAction::ReplaceCursor {
+                    backspaces: bs,
+                    text,
+                    move_left: 0,
+                    move_right: 1,
+                    forward_deletes: 0,
+                });
+            }
+
+            // Auto-close opening bracket or quote.
+            if let Some(close) = smart_bracket_pair(c) {
+                // Respect Vietnamese `[` -> `ơ`, `]` -> `ư` when `brackets` mode is active.
+                if vn_mode && self.config.brackets && c == '[' {
+                    self.just_inserted_pair = was_empty_pair;
+                    return None;
+                }
+                // In VIQR mode, `'` is the acute tone key (dấu sắc), not a quote opener.
+                if vn_mode
+                    && self.config.input_method == crate::config::InputMethod::Viqr
+                    && c == '\''
+                {
+                    self.just_inserted_pair = was_empty_pair;
+                    return None;
+                }
+                // Suppress apostrophe auto-close inside English contractions (`don't`, `it's`).
+                if c == '\''
+                    && self
+                        .current_line
+                        .chars()
+                        .next_back()
+                        .is_some_and(char::is_alphanumeric)
+                {
+                    return None;
+                }
+                if self.bracket_stack.len() < 16 {
+                    let (bs, mut text) = self.commit_active_word_for_smart(vn_mode);
+                    text.push(c);
+                    text.push(close);
+                    self.bracket_stack.push(close);
+                    self.just_inserted_pair = Some((c, close));
+                    return Some(SessionAction::ReplaceCursor {
+                        backspaces: bs,
+                        text,
+                        move_left: 1,
+                        move_right: 0,
+                        forward_deletes: 0,
+                    });
+                }
+            }
+        }
+
+        // Auto-space after punctuation (`.`, `,`, `;`, `:`, `!`, `?`).
+        if auto_space_on && is_auto_space_punct(c) {
+            let mut effective_line = self.current_line.clone();
+            let suppress = should_suppress_auto_space(
+                c,
+                &effective_line,
+                self.profile == AppProfile::BrowserOmnibox,
+                self.code_token_bypass,
+            );
+            if !suppress {
+                let (bs, mut text) = self.commit_active_word_for_smart(vn_mode);
+                pop_chars(&mut effective_line, bs);
+                effective_line.push_str(&text);
+                // Re-check after committing the word (rare case where committed word differs).
+                if !should_suppress_auto_space(
+                    c,
+                    &effective_line,
+                    self.profile == AppProfile::BrowserOmnibox,
+                    false,
+                ) {
+                    text.push(c);
+                    text.push(' ');
+                    self.auto_space_punct = Some(c);
+                    return Some(SessionAction::Replace {
+                        backspaces: bs,
+                        text,
+                    });
+                }
+            }
+        }
+
+        None
     }
 
     /// Replays the last English/raw word (or active buffer) through Vietnamese rules and replaces
@@ -1191,7 +1527,8 @@ impl TypingSession {
     /// for live sandbox previews in UI settings.
     pub fn preview_sequence(config: &AppConfig, raw: &str) -> String {
         let mut session = Self::new(config);
-        let mut out = String::with_capacity(raw.len());
+        let mut buf: Vec<char> = Vec::with_capacity(raw.len());
+        let mut caret = 0usize;
         for c in raw.chars() {
             let key = match c {
                 '\x08' => SessionKey::Backspace,
@@ -1203,24 +1540,61 @@ impl TypingSession {
             match session.process_key(key) {
                 SessionAction::PassThrough => match key {
                     SessionKey::Backspace => {
-                        out.pop();
+                        if caret > 0 {
+                            caret -= 1;
+                            buf.remove(caret);
+                        }
                     }
-                    SessionKey::Enter => out.push('\n'),
-                    SessionKey::Tab => out.push('\t'),
-                    SessionKey::Space => out.push(' '),
-                    SessionKey::Char(ch) => out.push(ch),
+                    SessionKey::Enter => {
+                        buf.insert(caret, '\n');
+                        caret += 1;
+                    }
+                    SessionKey::Tab => {
+                        buf.insert(caret, '\t');
+                        caret += 1;
+                    }
+                    SessionKey::Space => {
+                        buf.insert(caret, ' ');
+                        caret += 1;
+                    }
+                    SessionKey::Char(ch) => {
+                        buf.insert(caret, ch);
+                        caret += 1;
+                    }
                     SessionKey::Escape | SessionKey::Boundary => {}
                 },
                 SessionAction::Consume => {}
                 SessionAction::Replace { backspaces, text } => {
-                    for _ in 0..backspaces {
-                        out.pop();
+                    let del_start = caret.saturating_sub(backspaces);
+                    buf.drain(del_start..caret);
+                    caret = del_start;
+                    for ch in text.chars() {
+                        buf.insert(caret, ch);
+                        caret += 1;
                     }
-                    out.push_str(&text);
+                }
+                SessionAction::ReplaceCursor {
+                    backspaces,
+                    text,
+                    move_left,
+                    move_right,
+                    forward_deletes,
+                } => {
+                    let del_start = caret.saturating_sub(backspaces);
+                    buf.drain(del_start..caret);
+                    caret = del_start;
+                    for ch in text.chars() {
+                        buf.insert(caret, ch);
+                        caret += 1;
+                    }
+                    let fd_end = (caret + forward_deletes).min(buf.len());
+                    buf.drain(caret..fd_end);
+                    caret = caret.saturating_sub(move_left);
+                    caret = (caret + move_right).min(buf.len());
                 }
             }
         }
-        out
+        buf.into_iter().collect()
     }
 
     fn record_disabled_key(&mut self, key: SessionKey) {

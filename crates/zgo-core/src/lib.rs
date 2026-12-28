@@ -14,11 +14,13 @@ pub mod updater;
 
 pub use compounds::warm_up_compounds;
 pub use config::{
-    AppConfig, AppProfile, COMPACT_HOTKEY_PRESETS, CONVERT_HOTKEY_PRESETS, CaseMode,
-    DEFAULT_BROWSER_APPS, DEFAULT_CAD_APPS, DEFAULT_CODE_TERMINAL_APPS, DEFAULT_EXCLUDED_APPS,
-    DEFAULT_OTA_REPO, DEFAULT_SHIFT_LEFT_APPS, GrammarEngineMode, InputMethod, MacroEntry,
-    RESCUE_HOTKEY_PRESETS, SEARCH_HOTKEY_PRESETS, SMART_CASE_HOTKEY_PRESETS, ThemeMode,
-    ToggleHotkey, UiStyle,
+    AppConfig, AppProfile, CAPTURE_FULLSCREEN_HOTKEY_PRESETS, CAPTURE_RECORD_HOTKEY_PRESETS,
+    CAPTURE_REGION_HOTKEY_PRESETS, CLIPBOARD_HOTKEY_PRESETS, CLIPBOARD_STACK_HOTKEY_PRESETS,
+    COMPACT_HOTKEY_PRESETS, CONVERT_HOTKEY_PRESETS, CaseMode, DEFAULT_BROWSER_APPS,
+    DEFAULT_CAD_APPS, DEFAULT_CODE_TERMINAL_APPS, DEFAULT_EXCLUDED_APPS, DEFAULT_OTA_REPO,
+    DEFAULT_SHIFT_LEFT_APPS, GrammarEngineMode, InputMethod, MacroEntry, RESCUE_HOTKEY_PRESETS,
+    SEARCH_HOTKEY_PRESETS, SMART_CASE_HOTKEY_PRESETS, ThemeMode, ToggleHotkey, UiStyle,
+    matches_app_pattern,
 };
 pub use context::{
     DEFAULT_BANKING_HOSTS, FieldHints, FieldKind, InputPolicy, classify_field, is_banking_location,
@@ -39,7 +41,10 @@ pub use lexicon::{
 };
 pub use ngosen_bamboo::typing;
 pub use session::{SessionAction, SessionKey, TypingSession, minimal_char_diff};
-pub use smart::{BackspaceAccelerator, BackspaceAction, SmartEnterResult, compute_smart_enter};
+pub use smart::{
+    BackspaceAccelerator, BackspaceAction, SmartEnterResult, compute_smart_enter,
+    is_auto_space_punct, is_smart_bracket_closer, should_suppress_auto_space, smart_bracket_pair,
+};
 pub use syllable::is_valid_vn_syllable;
 pub use updater::{
     OtaRelease, OtaStatus, ReleaseAsset, is_allowed_ota_url, is_newer_version,

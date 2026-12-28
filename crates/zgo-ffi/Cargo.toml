@@ -11,6 +11,7 @@ crate-type = ["staticlib", "rlib"]
 
 [dependencies]
 zgo-core.workspace = true
+zgo-clipboard.workspace = true
 zgo-search.workspace = true
 zgo-translate.workspace = true
 serde.workspace = true
