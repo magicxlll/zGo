@@ -58,6 +58,10 @@ fn default_accel_backspace_speed() -> u8 {
     3
 }
 
+fn default_ghost_opacity() -> u8 {
+    65
+}
+
 fn default_code_terminal_apps() -> Vec<String> {
     vec![
         "code".to_string(),
@@ -397,6 +401,8 @@ pub struct TranslateSnapshot {
     pub target_lang: String,
     #[serde(default = "default_translate_tone")]
     pub tone: String,
+    #[serde(default = "default_true")]
+    pub selection_translate_icon: bool,
     #[serde(default)]
     pub auto_clipboard: bool,
     #[serde(default = "default_true")]
@@ -438,6 +444,7 @@ impl Default for TranslateSnapshot {
             source_lang: default_translate_source(),
             target_lang: default_translate_target(),
             tone: default_translate_tone(),
+            selection_translate_icon: true,
             auto_clipboard: false,
             show_original_in_overlay: true,
             overlay_auto_hide_sec: default_overlay_auto_hide_sec(),
@@ -563,6 +570,10 @@ pub struct UiSnapshot {
     #[serde(default)]
     pub ghost_in_terminal: bool,
     #[serde(default)]
+    pub ghost_show_background: bool,
+    #[serde(default = "default_ghost_opacity")]
+    pub ghost_opacity: u8,
+    #[serde(default)]
     pub private_mode: bool,
     #[serde(default)]
     pub banking_strip_accents: bool,
@@ -655,6 +666,8 @@ impl Default for UiSnapshot {
             terminal_pace_ms: default_terminal_pace_ms(),
             ghost_enabled: true,
             ghost_in_terminal: false,
+            ghost_show_background: false,
+            ghost_opacity: default_ghost_opacity(),
             private_mode: false,
             banking_strip_accents: false,
             process_remote_keys: true,
@@ -1104,11 +1117,14 @@ mod tests {
             "smart_enter_enabled",
             "ghost_enabled",
             "ghost_in_terminal",
+            "ghost_show_background",
+            "ghost_opacity",
             "private_mode",
             "banking_strip_accents",
             "auto_learn_enabled",
             "ota_auto_check",
             "update_translate_config",
+            "sw-tr-sel-icon",
             "capture_ocr_translate",
             "set_translate_api_key",
             "clear_translate_history",

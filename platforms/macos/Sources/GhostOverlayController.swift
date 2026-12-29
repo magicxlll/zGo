@@ -46,6 +46,8 @@ final class GhostOverlayController {
     private let queue = DispatchQueue(label: "dev.zgo.ghost", qos: .userInitiated)
 
     private var currentTheme: String = "system"
+    private var showBackground: Bool = false
+    private var ghostOpacity: CGFloat = 0.65
 
     init() {
         setupPanel()
@@ -103,7 +105,14 @@ final class GhostOverlayController {
     }
 
     func applyTheme(_ theme: String) {
+        applyAppearance(theme: theme, showBackground: showBackground, opacity: Int(round(ghostOpacity * 100)))
+    }
+
+    func applyAppearance(theme: String, showBackground: Bool, opacity: Int) {
         currentTheme = theme
+        self.showBackground = showBackground
+        let clamped = max(15, min(100, opacity))
+        self.ghostOpacity = CGFloat(clamped) / 100.0
         let isDark: Bool
         switch theme {
         case "dark":
@@ -115,21 +124,34 @@ final class GhostOverlayController {
             isDark = (match == .darkAqua)
         }
 
-        if isDark {
-            containerView.layer?.backgroundColor = NSColor(srgbRed: 26 / 255.0, green: 26 / 255.0, blue: 23 / 255.0, alpha: 0.56).cgColor
-            containerView.layer?.borderColor = NSColor(srgbRed: 242 / 255.0, green: 241 / 255.0, blue: 236 / 255.0, alpha: 0.11).cgColor
-            suffixLabel.textColor = NSColor(srgbRed: 242 / 255.0, green: 241 / 255.0, blue: 236 / 255.0, alpha: 0.54)
-            pillContainer.layer?.backgroundColor = NSColor(srgbRed: 242 / 255.0, green: 241 / 255.0, blue: 236 / 255.0, alpha: 0.04).cgColor
-            pillContainer.layer?.borderColor = NSColor(srgbRed: 242 / 255.0, green: 241 / 255.0, blue: 236 / 255.0, alpha: 0.13).cgColor
-            pillLabel.textColor = NSColor(srgbRed: 242 / 255.0, green: 241 / 255.0, blue: 236 / 255.0, alpha: 0.34)
+        let baseInk = isDark
+            ? NSColor(srgbRed: 242 / 255.0, green: 241 / 255.0, blue: 236 / 255.0, alpha: 1.0)
+            : NSColor(srgbRed: 22 / 255.0, green: 22 / 255.0, blue: 20 / 255.0, alpha: 1.0)
+        let alpha = self.ghostOpacity
+
+        if showBackground {
+            if isDark {
+                containerView.layer?.backgroundColor = NSColor(srgbRed: 26 / 255.0, green: 26 / 255.0, blue: 23 / 255.0, alpha: 0.72 * alpha).cgColor
+                containerView.layer?.borderColor = baseInk.withAlphaComponent(0.14 * alpha).cgColor
+                pillContainer.layer?.backgroundColor = baseInk.withAlphaComponent(0.06 * alpha).cgColor
+            } else {
+                containerView.layer?.backgroundColor = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.76 * alpha).cgColor
+                containerView.layer?.borderColor = baseInk.withAlphaComponent(0.11 * alpha).cgColor
+                pillContainer.layer?.backgroundColor = baseInk.withAlphaComponent(0.04 * alpha).cgColor
+            }
+            containerView.layer?.borderWidth = 0.5
+            pillContainer.layer?.borderColor = baseInk.withAlphaComponent(0.16 * alpha).cgColor
+            pillContainer.layer?.borderWidth = 0.5
         } else {
-            containerView.layer?.backgroundColor = NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.62).cgColor
-            containerView.layer?.borderColor = NSColor(srgbRed: 22 / 255.0, green: 22 / 255.0, blue: 20 / 255.0, alpha: 0.09).cgColor
-            suffixLabel.textColor = NSColor(srgbRed: 22 / 255.0, green: 22 / 255.0, blue: 20 / 255.0, alpha: 0.46)
-            pillContainer.layer?.backgroundColor = NSColor(srgbRed: 22 / 255.0, green: 22 / 255.0, blue: 20 / 255.0, alpha: 0.03).cgColor
-            pillContainer.layer?.borderColor = NSColor(srgbRed: 22 / 255.0, green: 22 / 255.0, blue: 20 / 255.0, alpha: 0.11).cgColor
-            pillLabel.textColor = NSColor(srgbRed: 22 / 255.0, green: 22 / 255.0, blue: 20 / 255.0, alpha: 0.32)
+            containerView.layer?.backgroundColor = NSColor.clear.cgColor
+            containerView.layer?.borderColor = NSColor.clear.cgColor
+            containerView.layer?.borderWidth = 0
+            pillContainer.layer?.backgroundColor = NSColor.clear.cgColor
+            pillContainer.layer?.borderColor = baseInk.withAlphaComponent(0.18 * alpha).cgColor
+            pillContainer.layer?.borderWidth = 0.5
         }
+        suffixLabel.textColor = baseInk.withAlphaComponent(alpha)
+        pillLabel.textColor = baseInk.withAlphaComponent(0.42 * alpha)
     }
 
     // MARK: - Any thread

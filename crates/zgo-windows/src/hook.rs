@@ -482,8 +482,9 @@ fn handle_keyboard(n_code: i32, w_param: WPARAM, l_param: LPARAM) -> Option<LRES
         return None;
     }
 
-    // Any non-modifier keydown taints tap-release modifier chords.
+    // Any non-modifier keydown taints tap-release modifier chords and hides the selection icon.
     CHORD_TAINTED.store(true, Ordering::Relaxed);
+    crate::selection_icon::hide();
     let is_bs_key = vk == VK_BACK.0;
     let is_bs_repeat = if is_bs_key {
         PREV_BS_DOWN.swap(true, Ordering::Relaxed)

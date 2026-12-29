@@ -10,15 +10,16 @@ use std::{
 
 use windows::{
     Win32::{
-        Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
+        Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM},
         Graphics::Gdi::{
-            BeginPaint, CLIP_DEFAULT_PRECIS, ClientToScreen, CreateFontW, CreatePen,
-            CreateRoundRectRgn, CreateSolidBrush, DEFAULT_CHARSET, DEFAULT_PITCH, DRAW_TEXT_FORMAT,
-            DT_CENTER, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DeleteObject, DrawTextW,
-            EndPaint, FW_NORMAL, FillRect, GetMonitorInfoW, GetTextExtentPoint32W, HDC,
-            InvalidateRect, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
-            OUT_DEFAULT_PRECIS, PAINTSTRUCT, PS_SOLID, RoundRect, SelectObject, SetBkMode,
-            SetTextColor, SetWindowRgn, TRANSPARENT,
+            AC_SRC_ALPHA, AC_SRC_OVER, ANTIALIASED_QUALITY, BI_RGB, BITMAPINFO, BITMAPINFOHEADER,
+            BLENDFUNCTION, BeginPaint, CLIP_DEFAULT_PRECIS, ClientToScreen, CreateCompatibleDC,
+            CreateDIBSection, CreateFontW, DEFAULT_CHARSET, DEFAULT_PITCH, DIB_RGB_COLORS,
+            DRAW_TEXT_FORMAT, DT_CENTER, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DeleteDC,
+            DeleteObject, DrawTextW, EndPaint, FW_NORMAL, GdiFlush, GetDC, GetMonitorInfoW,
+            GetTextExtentPoint32W, HDC, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
+            OPAQUE, OUT_DEFAULT_PRECIS, PAINTSTRUCT, ReleaseDC, SelectObject, SetBkColor,
+            SetBkMode, SetTextColor,
         },
         System::{
             Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize},
@@ -29,12 +30,11 @@ use windows::{
             HiDpi::GetDpiForWindow,
             WindowsAndMessaging::{
                 CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GUITHREADINFO,
-                GetGUIThreadInfo, GetMessageW, HWND_TOPMOST, LWA_ALPHA, MSG, OBJID_CARET,
-                PM_NOREMOVE, PeekMessageW, PostMessageW, RegisterClassW, SW_HIDE,
-                SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetLayeredWindowAttributes,
-                SetWindowPos, ShowWindow, TranslateMessage, WM_APP, WM_DESTROY, WM_ERASEBKGND,
-                WM_PAINT, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-                WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+                GetGUIThreadInfo, GetMessageW, KillTimer, MSG, OBJID_CARET, PM_NOREMOVE,
+                PeekMessageW, PostMessageW, RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE, SetTimer,
+                ShowWindow, TranslateMessage, ULW_ALPHA, UpdateLayeredWindow, WM_APP, WM_DESTROY,
+                WM_ERASEBKGND, WM_PAINT, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+                WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
             },
         },
     },
@@ -51,7 +51,7 @@ const TIMER_GHOST_DEBOUNCE: usize = 1;
 const TIMER_GHOST_FADE: usize = 2;
 const GHOST_PAUSE_MS: u32 = 65;
 const GHOST_FADE_TICK_MS: u32 = 16;
-const GHOST_FADE_STEPS: [u8; 4] = [36, 78, 118, 154];
+const GHOST_FADE_FRACS: [u32; 4] = [30, 62, 86, 100];
 
 #[derive(Debug, Clone)]
 pub enum GhostMsg {
@@ -78,7 +78,13 @@ struct Pending {
 struct GhostRenderState {
     text: String,
     dark: bool,
+    show_bg: bool,
+    opacity_pct: u8,
     dpi: u32,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
     visible: bool,
     fade_step: u8,
     pending: Option<Pending>,
@@ -99,18 +105,19 @@ thread_local! {
         RefCell::new(GhostRenderState {
             text: String::new(),
             dark: false,
+            show_bg: false,
+            opacity_pct: 65,
             dpi: 96,
+            x: 0,
+            y: 0,
+            w: 100,
+            h: 26,
             visible: false,
             fade_step: 0,
             pending: None,
             rx: None,
         })
     };
-}
-
-#[inline]
-const fn rgb(r: u8, g: u8, b: u8) -> COLORREF {
-    COLORREF((r as u32) | ((g as u32) << 8) | ((b as u32) << 16))
 }
 
 #[inline]
@@ -261,7 +268,8 @@ fn query_caret_rect() -> Option<(RECT, u32)> {
 }
 
 fn create_ui_font(height_px: i32, weight: i32) -> windows::Win32::Graphics::Gdi::HFONT {
-    // Use Segoe UI Variable Text with ClearType quality (5) for crisp translucent text.
+    // Use grayscale ANTIALIASED_QUALITY (4) instead of ClearType so per-pixel alpha compositing
+    // via `UpdateLayeredWindow` never shows color fringing when drawn without a background.
     let face = to_wide_null("Segoe UI Variable Text");
     unsafe {
         CreateFontW(
@@ -276,8 +284,8 @@ fn create_ui_font(height_px: i32, weight: i32) -> windows::Win32::Graphics::Gdi:
             DEFAULT_CHARSET.0 as u32,
             OUT_DEFAULT_PRECIS.0 as u32,
             CLIP_DEFAULT_PRECIS.0 as u32,
-            5, // CLEARTYPE_QUALITY
-            (DEFAULT_PITCH.0) as u32,
+            ANTIALIASED_QUALITY.0 as u32,
+            DEFAULT_PITCH.0 as u32,
             PCWSTR(face.as_ptr()),
         )
     }
@@ -407,6 +415,278 @@ fn place_overlay(caret: RECT, w: i32, h: i32, dpi: u32) -> (i32, i32) {
     (nx, ny)
 }
 
+fn rounded_rect_sdf(px: f32, py: f32, left: f32, top: f32, right: f32, bottom: f32, r: f32) -> f32 {
+    let cx = (left + right) * 0.5;
+    let cy = (top + bottom) * 0.5;
+    let hx = ((right - left) * 0.5 - r).max(0.0);
+    let hy = ((bottom - top) * 0.5 - r).max(0.0);
+    let dx = (px - cx).abs() - hx;
+    let dy = (py - cy).abs() - hy;
+    let ox = dx.max(0.0);
+    let oy = dy.max(0.0);
+    (ox * ox + oy * oy).sqrt() + dx.max(dy).min(0.0) - r
+}
+
+#[inline]
+fn blend_over(dst: &mut [u32; 4], src_r: u32, src_g: u32, src_b: u32, src_a: u32) {
+    if src_a == 0 {
+        return;
+    }
+    let sa = src_a.min(255);
+    let da = dst[3];
+    let inv = 255 - sa;
+    let out_a = sa + (da * inv + 127) / 255;
+    if out_a == 0 {
+        *dst = [0, 0, 0, 0];
+        return;
+    }
+    let dr = (src_r * sa * 255 + dst[0] * da * inv + (out_a * 255) / 2) / (out_a * 255);
+    let dg = (src_g * sa * 255 + dst[1] * da * inv + (out_a * 255) / 2) / (out_a * 255);
+    let db = (src_b * sa * 255 + dst[2] * da * inv + (out_a * 255) / 2) / (out_a * 255);
+    *dst = [dr.min(255), dg.min(255), db.min(255), out_a.min(255)];
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_layered_overlay(
+    hwnd: HWND,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    text: &str,
+    dark: bool,
+    dpi: u32,
+    show_bg: bool,
+    opacity_pct: u8,
+    fade_step: usize,
+) {
+    if w <= 0 || h <= 0 || text.is_empty() {
+        return;
+    }
+    let fade_frac = GHOST_FADE_FRACS[fade_step.min(GHOST_FADE_FRACS.len() - 1)];
+    let opacity_scale = (opacity_pct as u32).clamp(15, 100) * fade_frac / 100;
+
+    let bmi = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: w,
+            biHeight: -h, // top-down DIB
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+
+    unsafe {
+        let hdc_screen = GetDC(hwnd);
+        if hdc_screen.0.is_null() {
+            return;
+        }
+        let hdc_dst = CreateCompatibleDC(hdc_screen);
+        let hdc_mask = CreateCompatibleDC(hdc_screen);
+        let mut dst_ptr: *mut core::ffi::c_void = std::ptr::null_mut();
+        let mut mask_ptr: *mut core::ffi::c_void = std::ptr::null_mut();
+        let hbm_dst = CreateDIBSection(hdc_dst, &bmi, DIB_RGB_COLORS, &mut dst_ptr, None, 0);
+        let hbm_mask = CreateDIBSection(hdc_mask, &bmi, DIB_RGB_COLORS, &mut mask_ptr, None, 0);
+
+        if let (Ok(hbm_dst), Ok(hbm_mask)) = (hbm_dst, hbm_mask)
+            && !dst_ptr.is_null()
+            && !mask_ptr.is_null()
+        {
+            let old_dst = SelectObject(hdc_dst, hbm_dst);
+            let old_mask = SelectObject(hdc_mask, hbm_mask);
+            let pixel_count = (w as usize) * (h as usize);
+
+            // Clear both DIBs to zero (transparent / black mask).
+            std::ptr::write_bytes(dst_ptr.cast::<u32>(), 0, pixel_count);
+            std::ptr::write_bytes(mask_ptr.cast::<u32>(), 0, pixel_count);
+
+            let m = compute_overlay_metrics(hdc_mask, text, dpi, w);
+            let pill_right = (w - m.pad_x) as f32;
+            let pill_left_i = (w - m.pad_x - m.pill_w).max(m.pad_x);
+            let pill_left = pill_left_i as f32;
+            let pill_top_i = (h - m.pill_h) / 2;
+            let pill_bottom_i = pill_top_i + m.pill_h;
+            let pill_top = pill_top_i as f32;
+            let pill_bottom = pill_bottom_i as f32;
+
+            let font_main = create_ui_font(scale_px(13, dpi), FW_NORMAL.0 as i32);
+            let font_pill = create_ui_font(scale_px(8, dpi), FW_NORMAL.0 as i32);
+            let old_font = SelectObject(hdc_mask, font_main);
+
+            let _ = SetBkMode(hdc_mask, OPAQUE);
+            let _ = SetBkColor(hdc_mask, COLORREF(0x0000_0000));
+            let _ = SetTextColor(hdc_mask, COLORREF(0x00FF_FFFF));
+
+            let mut text_rc = RECT {
+                left: m.pad_x,
+                top: 0,
+                right: (pill_left_i - m.gap).max(m.pad_x),
+                bottom: h,
+            };
+            draw_text_safe(
+                hdc_mask,
+                text,
+                &mut text_rc,
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+            );
+
+            SelectObject(hdc_mask, font_pill);
+            let mut pill_rc = RECT {
+                left: pill_left_i,
+                top: pill_top_i,
+                right: w - m.pad_x,
+                bottom: pill_bottom_i,
+            };
+            draw_text_safe(
+                hdc_mask,
+                "Tab",
+                &mut pill_rc,
+                DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+            );
+
+            SelectObject(hdc_mask, old_font);
+            let _ = DeleteObject(font_main);
+            let _ = DeleteObject(font_pill);
+
+            // Flush batched GDI commands before reading the grayscale mask pixels.
+            let _ = GdiFlush();
+
+            // SAFETY: Both DIBs are allocated with `pixel_count` 32-bit pixels and remain valid
+            // until `DeleteObject` below.
+            let mask_pixels = std::slice::from_raw_parts(mask_ptr.cast::<u32>(), pixel_count);
+            let dst_pixels = std::slice::from_raw_parts_mut(dst_ptr.cast::<u32>(), pixel_count);
+
+            let (card_r, card_g, card_b, card_a_base, brd_r, brd_g, brd_b, brd_a_base) = if dark {
+                (
+                    0x1Au32, 0x1Au32, 0x17u32, 194u32, 0xF2u32, 0xF1u32, 0xECu32, 42u32,
+                )
+            } else {
+                (
+                    0xFCu32, 0xFBu32, 0xF8u32, 208u32, 0x16u32, 0x16u32, 0x14u32, 34u32,
+                )
+            };
+            let (ink_r, ink_g, ink_b) = if dark {
+                (0xF2u32, 0xF1u32, 0xECu32)
+            } else {
+                (0x16u32, 0x16u32, 0x14u32)
+            };
+
+            let card_r_px = scale_px(6, dpi) as f32;
+            let pill_r_px = scale_px(3, dpi) as f32;
+            let wf = w as f32;
+            let hf = h as f32;
+
+            for py_i in 0..h {
+                let row_off = (py_i as usize) * (w as usize);
+                let py = py_i as f32 + 0.5;
+                for px_i in 0..w {
+                    let px = px_i as f32 + 0.5;
+                    let idx = row_off + (px_i as usize);
+                    let mut out = [0u32; 4];
+
+                    if show_bg {
+                        let d = rounded_rect_sdf(px, py, 0.0, 0.0, wf, hf, card_r_px);
+                        let outer_cov = (0.5 - d).clamp(0.0, 1.0);
+                        if outer_cov > 0.0 {
+                            let inner_cov = (0.5 - (d + 1.0)).clamp(0.0, 1.0);
+                            let border_cov = (outer_cov - inner_cov).max(0.0);
+                            let fill_a =
+                                ((card_a_base * opacity_scale / 100) as f32 * outer_cov) as u32;
+                            blend_over(&mut out, card_r, card_g, card_b, fill_a);
+                            let border_a =
+                                ((brd_a_base * opacity_scale / 100) as f32 * border_cov) as u32;
+                            blend_over(&mut out, brd_r, brd_g, brd_b, border_a);
+                        }
+                    }
+
+                    // Subtle `Tab` keycap outline (no solid fill when background is disabled).
+                    if px >= pill_left - 1.0
+                        && px <= pill_right + 1.0
+                        && py >= pill_top - 1.0
+                        && py <= pill_bottom + 1.0
+                    {
+                        let pd = rounded_rect_sdf(
+                            px,
+                            py,
+                            pill_left,
+                            pill_top,
+                            pill_right,
+                            pill_bottom,
+                            pill_r_px,
+                        );
+                        let p_outer = (0.5 - pd).clamp(0.0, 1.0);
+                        if p_outer > 0.0 {
+                            let p_inner = (0.5 - (pd + 0.85)).clamp(0.0, 1.0);
+                            let p_border = (p_outer - p_inner).max(0.0);
+                            if show_bg {
+                                let pf_a = ((20 * opacity_scale / 100) as f32 * p_outer) as u32;
+                                blend_over(&mut out, ink_r, ink_g, ink_b, pf_a);
+                            }
+                            let pb_a = ((46 * opacity_scale / 100) as f32 * p_border) as u32;
+                            blend_over(&mut out, ink_r, ink_g, ink_b, pb_a);
+                        }
+                    }
+
+                    // Anti-aliased glyph coverage from grayscale mask DIB.
+                    let mp = mask_pixels[idx];
+                    let mr = (mp >> 16) & 0xFF;
+                    let mg = (mp >> 8) & 0xFF;
+                    let mb = mp & 0xFF;
+                    let cov = mr.max(mg).max(mb);
+                    if cov > 0 {
+                        let base_a = if px_i >= pill_left_i { 112u32 } else { 238u32 };
+                        let glyph_a = (cov * base_a * opacity_scale) / (100 * 255);
+                        blend_over(&mut out, ink_r, ink_g, ink_b, glyph_a);
+                    }
+
+                    // Premultiply RGB by alpha for `AC_SRC_ALPHA`.
+                    let da = out[3].min(255);
+                    if da == 0 {
+                        dst_pixels[idx] = 0;
+                    } else {
+                        let pr = (out[0] * da + 127) / 255;
+                        let pg = (out[1] * da + 127) / 255;
+                        let pb = (out[2] * da + 127) / 255;
+                        dst_pixels[idx] = (da << 24) | (pr << 16) | (pg << 8) | pb;
+                    }
+                }
+            }
+
+            let pt_dst = POINT { x, y };
+            let sz = SIZE { cx: w, cy: h };
+            let pt_src = POINT { x: 0, y: 0 };
+            let blend = BLENDFUNCTION {
+                BlendOp: AC_SRC_OVER as u8,
+                BlendFlags: 0,
+                SourceConstantAlpha: 255,
+                AlphaFormat: AC_SRC_ALPHA as u8,
+            };
+            let _ = UpdateLayeredWindow(
+                hwnd,
+                None,
+                Some(&pt_dst),
+                Some(&sz),
+                hdc_dst,
+                Some(&pt_src),
+                COLORREF(0),
+                Some(&blend),
+                ULW_ALPHA,
+            );
+
+            SelectObject(hdc_dst, old_dst);
+            SelectObject(hdc_mask, old_mask);
+            let _ = DeleteObject(hbm_dst);
+            let _ = DeleteObject(hbm_mask);
+        }
+        let _ = DeleteDC(hdc_dst);
+        let _ = DeleteDC(hdc_mask);
+        let _ = ReleaseDC(hwnd, hdc_screen);
+    }
+}
+
 fn hide_overlay_window(hwnd: HWND) {
     RENDER_STATE.with(|cell| {
         let mut st = cell.borrow_mut();
@@ -414,7 +694,7 @@ fn hide_overlay_window(hwnd: HWND) {
         st.fade_step = 0;
     });
     unsafe {
-        let _ = windows::Win32::UI::WindowsAndMessaging::KillTimer(hwnd, TIMER_GHOST_FADE);
+        let _ = KillTimer(hwnd, TIMER_GHOST_FADE);
         let _ = ShowWindow(hwnd, SW_HIDE);
     }
 }
@@ -426,6 +706,16 @@ fn show_overlay_window(hwnd: HWND, text: String, dark: bool) -> bool {
         return false;
     };
 
+    let (show_bg, opacity_pct) = SHARED
+        .get()
+        .map(|s| {
+            (
+                s.ghost_show_background.load(Ordering::Relaxed),
+                s.ghost_opacity.load(Ordering::Relaxed),
+            )
+        })
+        .unwrap_or((false, 65));
+
     let wa_max_w = monitor_work_area(POINT {
         x: caret.right,
         y: caret.top,
@@ -436,43 +726,43 @@ fn show_overlay_window(hwnd: HWND, text: String, dark: bool) -> bool {
     let (w, h) = measure_overlay_size(hwnd, &text, dpi, wa_max_w);
     let (x, y) = place_overlay(caret, w, h, dpi);
 
-    let was_visible = RENDER_STATE.with(|cell| {
+    let (was_visible, fade_step) = RENDER_STATE.with(|cell| {
         let mut st = cell.borrow_mut();
         let prev = st.visible;
-        st.text = text;
+        st.text = text.clone();
         st.dark = dark;
+        st.show_bg = show_bg;
+        st.opacity_pct = opacity_pct;
         st.dpi = dpi;
+        st.x = x;
+        st.y = y;
+        st.w = w;
+        st.h = h;
         st.visible = true;
         if !prev {
             st.fade_step = 0;
         }
-        prev
+        (prev, st.fade_step as usize)
     });
 
-    let radius = scale_px(6, dpi);
+    render_layered_overlay(
+        hwnd,
+        x,
+        y,
+        w,
+        h,
+        &text,
+        dark,
+        dpi,
+        show_bg,
+        opacity_pct,
+        fade_step,
+    );
     unsafe {
         if !was_visible {
-            let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), GHOST_FADE_STEPS[0], LWA_ALPHA);
-            let _ = windows::Win32::UI::WindowsAndMessaging::SetTimer(
-                hwnd,
-                TIMER_GHOST_FADE,
-                GHOST_FADE_TICK_MS,
-                None,
-            );
+            let _ = SetTimer(hwnd, TIMER_GHOST_FADE, GHOST_FADE_TICK_MS, None);
         }
-        let rgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, radius, radius);
-        let _ = SetWindowRgn(hwnd, rgn, false);
-        let _ = SetWindowPos(
-            hwnd,
-            HWND_TOPMOST,
-            x,
-            y,
-            w,
-            h,
-            SWP_NOACTIVATE | SWP_SHOWWINDOW,
-        );
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-        let _ = InvalidateRect(hwnd, None, true);
     }
     true
 }
@@ -514,126 +804,13 @@ fn show_prediction(hwnd: HWND, pending: Pending) {
 }
 
 fn paint_overlay(hwnd: HWND) {
+    // Layered bitmap is owned by DWM via `UpdateLayeredWindow`; acknowledge WM_PAINT cleanly.
     let mut ps = PAINTSTRUCT::default();
     let hdc = unsafe { BeginPaint(hwnd, &mut ps) };
-    if hdc.0.is_null() {
-        return;
-    }
-
-    let (text, dark, dpi, visible) = RENDER_STATE.with(|cell| {
-        let st = cell.borrow();
-        (st.text.clone(), st.dark, st.dpi, st.visible)
-    });
-
-    if !visible || text.is_empty() {
+    if !hdc.0.is_null() {
         unsafe {
             let _ = EndPaint(hwnd, &ps);
         }
-        return;
-    }
-
-    let mut rc = RECT::default();
-    unsafe {
-        let _ = windows::Win32::UI::WindowsAndMessaging::GetClientRect(hwnd, &mut rc);
-    }
-
-    let (bg_col, border_col, text_col, pill_bg_col, pill_border_col, pill_text_col) = if dark {
-        (
-            rgb(0x1A, 0x1A, 0x17),
-            rgb(0x2E, 0x2E, 0x29),
-            rgb(0xA3, 0xA1, 0x98),
-            rgb(0x1F, 0x1F, 0x1B),
-            rgb(0x36, 0x36, 0x30),
-            rgb(0x76, 0x74, 0x6C),
-        )
-    } else {
-        (
-            rgb(0xFC, 0xFB, 0xF8),
-            rgb(0xE4, 0xE2, 0xDA),
-            rgb(0x7B, 0x79, 0x71),
-            rgb(0xF5, 0xF4, 0xEF),
-            rgb(0xDD, 0xDB, 0xD2),
-            rgb(0x96, 0x94, 0x8C),
-        )
-    };
-
-    unsafe {
-        let bg_brush = CreateSolidBrush(bg_col);
-        let _ = FillRect(hdc, &rc, bg_brush);
-
-        let border_pen = CreatePen(PS_SOLID, 1, border_col);
-        let old_brush = SelectObject(hdc, bg_brush);
-        let old_pen = SelectObject(hdc, border_pen);
-        let radius = scale_px(6, dpi);
-        let _ = RoundRect(hdc, 0, 0, rc.right, rc.bottom, radius, radius);
-
-        let _ = SetBkMode(hdc, TRANSPARENT);
-
-        let m = compute_overlay_metrics(hdc, &text, dpi, rc.right.max(scale_px(560, dpi)));
-        let font_pill = create_ui_font(scale_px(8, dpi), FW_NORMAL.0 as i32);
-        let old_font = SelectObject(hdc, font_pill);
-
-        let pill_right = rc.right - m.pad_x;
-        let pill_left = (pill_right - m.pill_w).max(m.pad_x);
-        let pill_top = (rc.bottom - m.pill_h) / 2;
-        let pill_bottom = pill_top + m.pill_h;
-
-        let font_main = create_ui_font(scale_px(13, dpi), FW_NORMAL.0 as i32);
-        SelectObject(hdc, font_main);
-        let _ = SetTextColor(hdc, text_col);
-        let mut text_rc = RECT {
-            left: m.pad_x,
-            top: 0,
-            right: (pill_left - m.gap).max(m.pad_x),
-            bottom: rc.bottom,
-        };
-        draw_text_safe(
-            hdc,
-            &text,
-            &mut text_rc,
-            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
-        );
-
-        let pill_brush = CreateSolidBrush(pill_bg_col);
-        let pill_pen = CreatePen(PS_SOLID, 1, pill_border_col);
-        SelectObject(hdc, pill_brush);
-        SelectObject(hdc, pill_pen);
-        let pill_radius = scale_px(4, dpi);
-        let _ = RoundRect(
-            hdc,
-            pill_left,
-            pill_top,
-            pill_right,
-            pill_bottom,
-            pill_radius,
-            pill_radius,
-        );
-
-        SelectObject(hdc, font_pill);
-        let _ = SetTextColor(hdc, pill_text_col);
-        let mut pill_rc = RECT {
-            left: pill_left,
-            top: pill_top,
-            right: pill_right,
-            bottom: pill_bottom,
-        };
-        draw_text_safe(
-            hdc,
-            "Tab",
-            &mut pill_rc,
-            DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
-        );
-
-        SelectObject(hdc, old_font);
-        SelectObject(hdc, old_pen);
-        SelectObject(hdc, old_brush);
-        let _ = DeleteObject(font_main);
-        let _ = DeleteObject(font_pill);
-        let _ = DeleteObject(pill_pen);
-        let _ = DeleteObject(pill_brush);
-        let _ = DeleteObject(border_pen);
-        let _ = DeleteObject(bg_brush);
-        let _ = EndPaint(hwnd, &ps);
     }
 }
 
@@ -705,48 +882,65 @@ extern "system" fn ghost_wnd_proc(
             drain_messages_and_apply(hwnd);
             Some(LRESULT(0))
         }
-        windows::Win32::UI::WindowsAndMessaging::WM_TIMER => {
+        WM_TIMER => {
             if w_param.0 == TIMER_GHOST_DEBOUNCE {
                 unsafe {
-                    let _ = windows::Win32::UI::WindowsAndMessaging::KillTimer(
-                        hwnd,
-                        TIMER_GHOST_DEBOUNCE,
-                    );
+                    let _ = KillTimer(hwnd, TIMER_GHOST_DEBOUNCE);
                 }
                 let pending = RENDER_STATE.with(|cell| cell.borrow_mut().pending.take());
                 if let Some(pending) = pending {
                     show_prediction(hwnd, pending);
                 }
             } else if w_param.0 == TIMER_GHOST_FADE {
-                let next_alpha = RENDER_STATE.with(|cell| {
+                let fade_info = RENDER_STATE.with(|cell| {
                     let mut st = cell.borrow_mut();
                     if !st.visible {
                         return None;
                     }
                     let next = (st.fade_step as usize) + 1;
-                    if next < GHOST_FADE_STEPS.len() {
+                    if next < GHOST_FADE_FRACS.len() {
                         st.fade_step = next as u8;
-                        Some((GHOST_FADE_STEPS[next], next + 1 == GHOST_FADE_STEPS.len()))
+                        Some((
+                            st.x,
+                            st.y,
+                            st.w,
+                            st.h,
+                            st.text.clone(),
+                            st.dark,
+                            st.dpi,
+                            st.show_bg,
+                            st.opacity_pct,
+                            next,
+                            next + 1 == GHOST_FADE_FRACS.len(),
+                        ))
                     } else {
                         None
                     }
                 });
-                if let Some((alpha, done)) = next_alpha {
-                    unsafe {
-                        let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), alpha, LWA_ALPHA);
-                        if done {
-                            let _ = windows::Win32::UI::WindowsAndMessaging::KillTimer(
-                                hwnd,
-                                TIMER_GHOST_FADE,
-                            );
+                if let Some((x, y, w, h, text, dark, dpi, show_bg, opacity_pct, step, done)) =
+                    fade_info
+                {
+                    render_layered_overlay(
+                        hwnd,
+                        x,
+                        y,
+                        w,
+                        h,
+                        &text,
+                        dark,
+                        dpi,
+                        show_bg,
+                        opacity_pct,
+                        step,
+                    );
+                    if done {
+                        unsafe {
+                            let _ = KillTimer(hwnd, TIMER_GHOST_FADE);
                         }
                     }
                 } else {
                     unsafe {
-                        let _ = windows::Win32::UI::WindowsAndMessaging::KillTimer(
-                            hwnd,
-                            TIMER_GHOST_FADE,
-                        );
+                        let _ = KillTimer(hwnd, TIMER_GHOST_FADE);
                     }
                 }
             }
@@ -819,10 +1013,6 @@ pub fn run_ghost_loop(rx: Receiver<GhostMsg>) {
         Ok(h) => h,
         Err(_) => return,
     };
-
-    unsafe {
-        let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), GHOST_FADE_STEPS[0], LWA_ALPHA);
-    }
 
     RENDER_STATE.with(|cell| {
         cell.borrow_mut().rx = Some(rx);

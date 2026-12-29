@@ -493,3 +493,37 @@ Người dùng gõ thật 407 phím với `tools/key-trace` và báo ba lỗi:
   - `./scripts/build-macos.sh` + `codesign --verify --deep --strict dist/macos/zGo.app`: **PASS** (ký chứng chỉ cố định zGo)
   - `./scripts/build-windows.sh`: **PASS** (`zgo-x64.exe` **20 MB**, `zgo-arm64.exe` **17 MB**)
   - `python3 scripts/release_scan.py dist/macos/zGo.app dist/windows`: **PASS** (`exit=0`, `files=17`, `block=0`, `errors=0`, `warn=15`, `partial=2`)
+
+
+---
+
+## 30. Icon zGo dịch khi bôi đen, Ghost Inline không nền + độ trong suốt, Smart Case im lặng, bỏ dấu tự do `z`/`zz` & nghiên cứu OCR/Scanner (`v0.0.23`, `2026-12-29`)
+
+1. **Icon zGo nổi khi bôi đen để dịch nhanh (`selection_translate_icon`, mặc định `true`):**
+   - Bổ sung trường `selection_translate_icon` trong `crates/zgo-translate/src/config.rs`, `crates/zgo-ui/src/lib.rs`, `index.html` (`#sw-tr-sel-icon`), `state.rs`, `TranslateService.swift`.
+   - Windows (`crates/zgo-windows/src/selection_icon.rs`): cửa sổ `28×28` DPI-scaled trên STA thread riêng (`MA_NOACTIVATE`), vẽ logo hình học zGo, debounce 120 ms, kiểm tra UIA `TextPattern` + `GetBoundingRectangles` (fallback lọc control chrome), tự ẩn 5s (tạm dừng khi hover).
+   - macOS (`platforms/macos/Sources/SelectionIconController.swift`): `NSPanel` không kích hoạt `28×28`, kiểm tra AX selection/bounds (chặn ô mật khẩu và thanh tiêu đề), tự ẩn 5s (tạm dừng khi hover).
+   - Định vị thông minh chống đè chữ: giữ vùng bảo vệ (`sel_rect` hoặc `band_rect ±14 px`), ưu tiên **dưới** khi kéo xuống, **trên** khi kéo lên, tự lật khi chạm biên màn hình; bấm icon dịch ngay bằng text đọc sẵn (không đè Clipboard khi có UIA/AX).
+2. **Ghost Inline bỏ nền mặc định & thanh trượt độ trong suốt (`ghost_show_background: false`, `ghost_opacity: 65`):**
+   - Thêm công tắc `#sw-ghost-bg` và thanh trượt `#range-ghost-opacity` (`15..=100%`) tại **Thông minh → Trợ lý** (`index.html`), phản ánh trực tiếp trên sandbox `.u456`.
+   - Windows (`crates/zgo-windows/src/ghost_overlay.rs`): chuyển sang `UpdateLayeredWindow` premultiplied ARGB + DIBSection mask xám `ANTIALIASED_QUALITY` (gỡ `SetLayeredWindowAttributes` / `SetWindowRgn` — không còn nền hộp hay viền ClearType), tự vẽ khung bo góc SDF khi bật nền.
+   - macOS (`GhostOverlayController.swift`): đặt nền/viền trong suốt hoàn toàn khi tắt nền, điều chỉnh alpha động theo `ghost_opacity`.
+3. **Bỏ hiệu ứng quét highlight khi xoay Smart Case (`smart_case.rs`, `RustBridge.swift`):**
+   - Xóa bỏ hoàn toàn `send_reselect_left` (Windows) và `postReselectLeft` (macOS).
+   - Xoay HOA/thường/Hoa Đầu Từ diễn ra im lặng: dán lần đầu không bôi đen lại; lặp liên tiếp văn bản đơn dòng `<= 120` ký tự thay tại chỗ qua `minimal_char_diff` (hoặc thay nguyên tử `AXSelectedTextRange` rồi thu con trỏ về cuối trên macOS).
+4. **Bỏ dấu tự do cho từ vô nghĩa & nhấn `z` 2 lần khôi phục phím gốc (`crates/zgo-core/src/session.rs`):**
+   - Mở rộng `try_free_tone_compose` / `compose_raw_with_tone` không cấp phát heap (`[char; 7]`, kiểm tra byte O(1) `2..=7`, chặn `camelCase`, từ điển `english-common`/`keep-words`, `ng`+`i`/`e`/`ê`, `gh`/`ngh`+`a`/`o`/`u`, chỉ bật `w -> ư` trong `TelexW`), giữ nguyên bộ đệm `self.typing` để tiền tố tiếng Anh vẫn tự hoàn nguyên.
+   - Thêm `strip_tone_only` + trạng thái `tone_stripped_state` + `raw_locked`: `Atus` → `Atú`, nhấn `z` lần 1 → `Atu`, nhấn `z` lần 2 → `Atus` (và VNI `Atu1` → `Atú` → `0`: `Atu` → `0`: `Atu1`, `banszz ` → `bans `, `vieetjzz ` → `vieetj `).
+   - Thêm chốt thoát sớm không cấp phát trong `lookup_vn_override`.
+5. **Báo cáo nghiên cứu OCR / Lens Overlay / Xuất Office / Document Scanner (`docs/OCR_SCANNER_RESEARCH.md`):**
+   - So sánh toàn cảnh Apple Vision / WinRT OCR, `GreatV/oar-ocr` (PaddleOCR PP-OCRv5/v6 + RapidTable ONNX thuần Rust), `opendatalab/MinerU` 2.5 (Middle JSON, giấy phép Apache-2.0 có điều kiện), IBM `Docling` (MIT), `Marker`/`Surya`, `OverTranslate`, `Umi-OCR`, `NormCap`, `manga-image-translator`, và `ossappscollective/OSS-DocumentScanner` (MIT — chuyển thể perspective warp 8×8 DLT & 5 bộ lọc sang thuần Rust).
+- **Kiểm chứng (`v0.0.23`):**
+  - `cc -std=c99 -fsyntax-only -Wall -Wextra -Werror crates/zgo-ffi/include/zgo_ffi.h`: **PASS**
+  - `node` check scripts `index.html`: **PASS**
+  - `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`: **PASS (0 cảnh báo)**
+  - `cargo test --workspace`: **PASS** (`zgo-clipboard` 4, `zgo-core` 11+50, `zgo-ffi` 15, `zgo-search` 5, `zgo-translate` 1+19, `zgo-ui` 7)
+  - `telex_test_suite.csv` (release): **`7,935/8,046 (98.6%) @ 5.48 µs/key`** (ngưỡng sanity `< 8.0 µs/key`, **PASS**)
+  - `cargo xwin clippy` x64 & arm64 `-- -D warnings`: **PASS (0 cảnh báo)**
+  - `./scripts/build-macos.sh && codesign --verify --deep --strict dist/macos/zGo.app`: **PASS** (ký chứng chỉ cố định zGo)
+  - `./scripts/build-windows.sh`: **PASS** (`zgo-x64.exe` **20 MB**, `zgo-arm64.exe` **17 MB**)
+  - `python3 scripts/release_scan.py dist/macos/zGo.app dist/windows`: **PASS** (`exit=0`, `files=17`, `block=0`, `errors=0`, `warn=15`, `partial=2`)

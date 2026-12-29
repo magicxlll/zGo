@@ -30,7 +30,7 @@ use zgo_core::{AppProfile, FieldHints};
 
 use crate::{
     field_probe::{self, ProbeRequest},
-    ghost_overlay,
+    ghost_overlay, selection_icon,
     state::{
         ActiveApp, SharedApp, WM_APP_ELEVATED_NOTICE, WM_THREAD_QUIT, app_profile_to_u8,
         wide_slice_to_string,
@@ -205,6 +205,7 @@ fn handle_foreground_change(hwnd: HWND) {
     let Some((pid, exe_name)) = query_exe_info(hwnd) else {
         return;
     };
+    selection_icon::hide();
     // Keep previous app context when focusing zGo's own windows, but not its field policy: the
     // settings page has API key fields.
     if pid == std::process::id() {

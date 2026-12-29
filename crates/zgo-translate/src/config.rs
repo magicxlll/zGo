@@ -369,6 +369,8 @@ pub struct TranslateConfig {
     pub swap_target_lang: String,
     #[serde(default)]
     pub tone: TonePreset,
+    #[serde(default = "default_true")]
+    pub selection_translate_icon: bool,
     #[serde(default)]
     pub auto_clipboard: bool,
     #[serde(default = "default_true")]
@@ -405,6 +407,7 @@ impl Default for TranslateConfig {
             target_lang: default_target_lang(),
             swap_target_lang: default_swap_target_lang(),
             tone: TonePreset::default(),
+            selection_translate_icon: true,
             auto_clipboard: false,
             show_original_in_overlay: true,
             overlay_auto_hide_sec: default_overlay_auto_hide_sec(),

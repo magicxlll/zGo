@@ -814,9 +814,15 @@
       color: transparent;
     }
     .u456-gh { opacity: 0; transition: opacity 100ms var(--ease-out); }
-    .u456.is-ghost .u456-gh { opacity: 0.44; }
+    .u456.is-ghost .u456-gh { opacity: var(--ghost-opacity, 0.65); }
     .u456.is-take .u456-gh { opacity: 0.96; }
     .u456-gt { color: var(--ink-muted); }
+    .u456.has-ghost-bg.is-ghost .u456-gt {
+      background: color-mix(in srgb, var(--bg-surface) 78%, transparent);
+      border: 1px solid var(--border-hairline);
+      border-radius: 4px;
+      padding: 0 3px;
+    }
     .u456-kb {
       display: inline-block;
       height: 14px;
@@ -1893,6 +1899,27 @@
               </div>
             </div>
 
+            <div class="row" id="row-ghost-bg">
+              <div class="row-main">
+                <svg class="icon row-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 12h10"/></svg>
+                <span class="row-label">Nền gợi ý trực tiếp</span>
+              </div>
+              <div class="row-control">
+                <button type="button" class="switch" role="switch" id="sw-ghost-bg" aria-checked="false" aria-label="Nền gợi ý trực tiếp"><span class="switch-thumb"></span></button>
+              </div>
+            </div>
+
+            <div class="row" id="row-ghost-opacity">
+              <div class="row-main">
+                <svg class="icon row-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4v16"/></svg>
+                <span class="row-label">Độ mờ gợi ý trực tiếp</span>
+              </div>
+              <div class="row-control range-wrap">
+                <input type="range" class="range-input" id="range-ghost-opacity" min="15" max="100" step="5" value="65" aria-label="Độ mờ gợi ý trực tiếp">
+                <span class="range-badge" id="ghost-opacity-label">65%</span>
+              </div>
+            </div>
+
             <div class="row">
               <div class="row-main">
                 <svg class="icon row-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
@@ -2384,6 +2411,15 @@
           <div class="card">
             <div class="row">
               <div class="row-main">
+                <svg class="icon row-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3l14 9-6 1.5L10.5 20 5 3z"/></svg>
+                <span class="row-label">Biểu tượng zGo khi bôi đen</span>
+              </div>
+              <div class="row-control">
+                <button type="button" class="switch" role="switch" id="sw-tr-sel-icon" aria-checked="true" aria-label="Biểu tượng zGo khi bôi đen"><span class="switch-thumb"></span></button>
+              </div>
+            </div>
+            <div class="row">
+              <div class="row-main">
                 <svg class="icon row-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="3" width="8" height="4" rx="1"/><path d="M16 5h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2"/></svg>
                 <span class="row-label">Tự dịch Clipboard</span>
               </div>
@@ -2658,8 +2694,8 @@
             <div class="card-pad">
               <div class="ota-head">
                 <div class="ota-version-line">
-                  <span class="ota-ver-big" id="ota-current-ver">v0.0.22</span>
-                  <span class="section-meta" id="ota-latest-ver" hidden>&rarr; v0.0.22</span>
+                  <span class="ota-ver-big" id="ota-current-ver">v0.0.23</span>
+                  <span class="section-meta" id="ota-latest-ver" hidden>&rarr; v0.0.23</span>
                 </div>
                 <span class="status-chip" id="ota-chip">
                   <span class="dot"></span>
@@ -2722,7 +2758,7 @@
           <div class="section-head"><h2 class="section-title">Chẩn đoán</h2></div>
           <div class="card">
             <div class="kv-row"><span class="kv-key">Lõi</span><span class="kv-val" id="diag-engine">zGo Core</span></div>
-            <div class="kv-row"><span class="kv-key">Phiên bản</span><span class="kv-val" id="diag-version">0.0.22</span></div>
+            <div class="kv-row"><span class="kv-key">Phiên bản</span><span class="kv-val" id="diag-version">0.0.23</span></div>
             <div class="kv-row"><span class="kv-key">Bộ bắt phím</span><span class="kv-val" id="diag-hook">—</span></div>
             <div class="kv-row"><span class="kv-key">Hồ sơ</span><span class="kv-val" id="diag-profile">Thông thường</span></div>
             <div class="kv-row"><span class="kv-key">Ứng dụng</span><span class="kv-val" id="diag-focused">—</span></div>
@@ -2773,21 +2809,21 @@
 
         <div class="section">
           <div class="card card-pad about-line">
-            <strong id="about-ver">zGo v0.0.22</strong> &middot; Ngoại tuyến &middot; GPL-3.0-or-later
+            <strong id="about-ver">zGo v0.0.23</strong> &middot; Ngoại tuyến &middot; GPL-3.0-or-later
           </div>
         </div>
       </section>
     </main>
 
     <div class="ota-corner-fab" aria-label="Cập nhật">
-      <button type="button" class="ota-corner-btn" id="btn-check-update" aria-label="Kiểm tra cập nhật" title="Kiểm tra cập nhật (v0.0.22)">
+      <button type="button" class="ota-corner-btn" id="btn-check-update" aria-label="Kiểm tra cập nhật" title="Kiểm tra cập nhật (v0.0.23)">
         <svg class="icon ota-corner-svg" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
           <path d="M21 3v6h-6"/>
         </svg>
         <span class="ota-corner-dot" id="corner-ota-dot" hidden aria-hidden="true"></span>
       </button>
-      <span class="ota-corner-ver" id="corner-ota-ver">v0.0.22</span>
+      <span class="ota-corner-ver" id="corner-ota-ver">v0.0.23</span>
     </div>
   </div>
 
@@ -2884,6 +2920,8 @@
         terminal_pace_ms: 4,
         ghost_enabled: true,
         ghost_in_terminal: false,
+        ghost_show_background: false,
+        ghost_opacity: 65,
         private_mode: false,
         banking_strip_accents: false,
         auto_learn_enabled: true,
@@ -2913,7 +2951,7 @@
         cad_apps: [],
         ota: {
           state: "idle",
-          current_version: "0.0.22",
+          current_version: "0.0.23",
           latest_version: "",
           update_available: false,
           message: "",
@@ -2953,7 +2991,7 @@
         shift_left_apps: [],
         status: {
           engine: "zGo Core",
-          version: "0.0.22",
+          version: "0.0.23",
           hook_active: false,
           focused_app: "",
           app_profile: "normal",
@@ -3142,7 +3180,7 @@
             state.ota = { ...state.ota, state: "checking", message: "Đang kiểm tra…" };
             renderOta();
             window.setTimeout(() => {
-              state.ota = { ...state.ota, state: "up_to_date", current_version: "0.0.22", latest_version: "", update_available: false, progress_percent: 0, message: "Đã mới nhất (v0.0.22)" };
+              state.ota = { ...state.ota, state: "up_to_date", current_version: "0.0.23", latest_version: "", update_available: false, progress_percent: 0, message: "Đã mới nhất (v0.0.23)" };
               renderOta();
             }, 420);
             break;
@@ -4010,7 +4048,7 @@
       function renderOta() {
         const ota = state.ota || {};
         const otaState = ota.state || "idle";
-        const curVer = ota.current_version || (state.status && state.status.version) || "0.0.22";
+        const curVer = ota.current_version || (state.status && state.status.version) || "0.0.23";
         $("nav-ota-dot").hidden = !ota.update_available;
 
         const OTA_LABELS = {
@@ -4121,7 +4159,7 @@
 
       function renderDiagnostics() {
         const st = state.status || {};
-        const ver = st.version || "0.0.22";
+        const ver = st.version || "0.0.23";
         if ($("about-ver")) $("about-ver").textContent = `zGo v${ver}`;
         $("diag-engine").textContent = st.engine || "zGo Core";
         $("diag-version").textContent = ver;
@@ -4173,6 +4211,19 @@
         setSwitch($("sw-brackets"), state.bracket_keys);
         setSwitch($("sw-ghost"), state.ghost_enabled);
         setSwitch($("sw-ghost-terminal"), state.ghost_in_terminal);
+        setSwitch($("sw-ghost-bg"), !!state.ghost_show_background);
+        const ghostOp = Math.max(15, Math.min(100, Number(state.ghost_opacity ?? 65)));
+        $("range-ghost-opacity").value = String(ghostOp);
+        $("range-ghost-opacity").disabled = !state.ghost_enabled;
+        $("sw-ghost-bg").disabled = !state.ghost_enabled;
+        $("row-ghost-bg").classList.toggle("is-disabled", !state.ghost_enabled);
+        $("row-ghost-opacity").classList.toggle("is-disabled", !state.ghost_enabled);
+        $("ghost-opacity-label").textContent = `${ghostOp}%`;
+        const u456Root = $("u456");
+        if (u456Root) {
+          u456Root.style.setProperty("--ghost-opacity", String(ghostOp / 100));
+          u456Root.classList.toggle("has-ghost-bg", !!state.ghost_show_background);
+        }
         setSwitch($("sw-private-mode"), state.private_mode);
         setSwitch($("sw-banking-strip"), state.banking_strip_accents);
         setSwitch($("sw-auto-learn"), state.auto_learn_enabled);
@@ -4425,6 +4476,7 @@
         $("tr-src-lang").value = tr.source_lang || "auto";
         $("tr-tgt-lang").value = tr.target_lang || "vi";
         $("tr-tone").value = tr.tone || "natural";
+        setSwitch($("sw-tr-sel-icon"), tr.selection_translate_icon !== false);
         setSwitch($("sw-tr-auto-clip"), tr.auto_clipboard);
         setSwitch($("sw-tr-show-orig"), tr.show_original_in_overlay);
         setSwitch($("sw-tr-auto-tts"), tr.tts_auto_speak);
@@ -4515,6 +4567,7 @@
         ["sw-brackets", "bracket_keys"],
         ["sw-ghost", "ghost_enabled"],
         ["sw-ghost-terminal", "ghost_in_terminal"],
+        ["sw-ghost-bg", "ghost_show_background"],
         ["sw-private-mode", "private_mode"],
         ["sw-banking-strip", "banking_strip_accents"],
         ["sw-auto-learn", "auto_learn_enabled"],
@@ -4550,6 +4603,15 @@
         $("terminal-pace-label").textContent = `${val} ms`;
       });
       $("range-terminal-pace").addEventListener("change", (e) => patchConfig({ terminal_pace_ms: Number(e.target.value) }));
+
+      $("range-ghost-opacity").addEventListener("input", (e) => {
+        const val = Math.max(15, Math.min(100, Number(e.target.value) || 65));
+        state.ghost_opacity = val;
+        $("ghost-opacity-label").textContent = `${val}%`;
+        const u456Root = $("u456");
+        if (u456Root) u456Root.style.setProperty("--ghost-opacity", String(val / 100));
+      });
+      $("range-ghost-opacity").addEventListener("change", (e) => patchConfig({ ghost_opacity: Number(e.target.value) }));
 
       if ($("btn-open-compact")) $("btn-open-compact").addEventListener("click", () => post({ cmd: "open_compact" }));
       if ($("btn-jump-keyboard")) $("btn-jump-keyboard").addEventListener("click", () => selectTab("keyboard"));
@@ -4793,6 +4855,7 @@
       if ($("btn-tr-popout")) $("btn-tr-popout").addEventListener("click", () => post({ cmd: "open_translate" }));
       if ($("btn-tr-ocr")) $("btn-tr-ocr").addEventListener("click", () => post({ cmd: "capture_ocr_translate" }));
       if ($("btn-tr-clip")) $("btn-tr-clip").addEventListener("click", () => post({ cmd: "translate_clipboard" }));
+      $("sw-tr-sel-icon").addEventListener("click", () => patchTranslate({ selection_translate_icon: !(state.translate && state.translate.selection_translate_icon !== false) }));
       $("sw-tr-auto-clip").addEventListener("click", () => patchTranslate({ auto_clipboard: !(state.translate && state.translate.auto_clipboard) }));
       $("sw-tr-show-orig").addEventListener("click", () => patchTranslate({ show_original_in_overlay: !(state.translate && state.translate.show_original_in_overlay) }));
       $("sw-tr-auto-tts").addEventListener("click", () => patchTranslate({ tts_auto_speak: !(state.translate && state.translate.tts_auto_speak) }));

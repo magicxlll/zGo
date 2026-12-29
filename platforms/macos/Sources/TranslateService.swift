@@ -52,6 +52,7 @@ final class TranslateService {
             "source_lang": "auto",
             "target_lang": "vi",
             "tone": "natural",
+            "selection_translate_icon": true,
             "auto_clipboard": false,
             "show_original_in_overlay": true,
             "overlay_auto_hide_sec": 8,
@@ -126,6 +127,10 @@ final class TranslateService {
         if let slug = configDict["hotkey_ocr"] as? String { hotkeys.ocr = slug }
         if let slug = configDict["hotkey_quick_panel"] as? String { hotkeys.panel = slug }
         return hotkeys
+    }
+
+    var selectionTranslateIconEnabled: Bool {
+        (configDict["selection_translate_icon"] as? Bool) ?? true
     }
 
     var autoClipboardEnabled: Bool {
@@ -517,6 +522,7 @@ final class TranslateService {
             "source_lang": (configDict["source_lang"] as? String) ?? "auto",
             "target_lang": (configDict["target_lang"] as? String) ?? "vi",
             "tone": (configDict["tone"] as? String) ?? "natural",
+            "selection_translate_icon": selectionTranslateIconEnabled,
             "auto_clipboard": autoClipboardEnabled,
             "show_original_in_overlay": (configDict["show_original_in_overlay"] as? Bool) ?? true,
             "overlay_auto_hide_sec": (configDict["overlay_auto_hide_sec"] as? Int) ?? 8,

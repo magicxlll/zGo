@@ -123,3 +123,15 @@
 31. **Win32 `WM_SETCURSOR` / `hCursor` cho cửa sổ nổi & không khóa tính năng đang gõ theo slug mặc định (`v0.0.22`) [GLOBAL:uiux]:**
     - Cửa sổ Win32 popup (`WNDCLASSW`) bỏ trống `hCursor` và không xử lý `WM_SETCURSOR` khiến Windows giữ nguyên con trỏ bận/xoay vòng khi rê chuột vào bong bóng dịch nhanh; phải gán `hCursor: IDC_ARROW` và trả `LRESULT(1)` trong `WM_SETCURSOR` (`IDC_HAND` trên nút, `IDC_ARROW` vùng còn lại).
     - Tuyệt đối không gắn cứng nhánh tính năng (như Smart Case từ/câu đang gõ) vào đúng slug phím tắt mặc định (`is_shift_a`); khi đổi mặc định sang `ctrl_shift_a`, nhánh cũ sẽ bị tắt âm thầm. Đồng thời phải tạm nhả `Ctrl`/`Shift`/`Alt` trước `VK_BACK` để không biến thành `Ctrl+Backspace` xóa nguyên từ, và dùng `minimal_char_diff` để thay mượt giữ con trỏ cuối câu.
+
+32. **Win32 overlay chữ trong suốt không viền ClearType (`UpdateLayeredWindow`) (`v0.0.23`) [GLOBAL:uiux]:**
+    - Dùng `SetLayeredWindowAttributes` + `FillRect` + `CLEARTYPE_QUALITY` trên cửa sổ gợi ý nổi luôn để lại hình chữ nhật nền hoặc viền màu tím/xanh quanh chữ khi bỏ nền.
+    - Quy tắc: Dựng chữ vào DIBSection mask xám với `ANTIALIASED_QUALITY` (quality `4`), gọi `GdiFlush()` trước khi đọc pixel, nhân alpha premultiplied (`(c * a + 127) / 255`) và cập nhật nguyên tử qua `UpdateLayeredWindow(..., ULW_ALPHA)`. **Tuyệt đối không** trộn `SetLayeredWindowAttributes` hay `SetWindowRgn` trên cùng một HWND.
+
+33. **Không gọi `typing.rebuild(...)` giữa chừng cho nhánh bỏ dấu tự do (`v0.0.23`) [GLOBAL:uiux]:**
+    - Khi áp dụng bỏ dấu tự do cho từ không chuẩn (ví dụ `Atus -> Atú`), nếu ghi đè bộ đệm của `ngosen-bamboo` bằng `rebuild()`, các tiền tố tiếng Anh tạm trùng phím dấu (`wor` trong `world`, `is` trong `issue`) sẽ mất phím gốc và làm tụt độ chính xác corpus từ `98.9%` xuống `73.4%`.
+    - Quy tắc: Giữ nguyên bộ đệm gốc của engine để gõ tiếp tự hoàn nguyên; chỉ xử lý `Backspace` pop ký tự hiển thị khi `last_vn_override_applied == true`. Kiểm tra nhanh byte ASCII (`2..=7`, `last_b` là phím dấu) trước khi tra từ điển nhị phân 88k từ để giữ độ trễ `~5 µs/key`.
+
+34. **Loại bỏ hiệu ứng quét highlight khi xoay Smart Case (`v0.0.23`) [GLOBAL:uiux]:**
+    - Việc tái bôi đen bằng `Shift+Left` sau mỗi lần `Ctrl+Shift+A` gây hiệu ứng quét chữ giật mắt trên cả Windows và macOS.
+    - Quy tắc: Với văn bản đơn dòng `<= 120` ký tự, dán lần đầu im lặng không bôi đen lại; những lần xoay tiếp theo thay tại chỗ qua `minimal_char_diff` (hoặc thay trực tiếp vùng `AXSelectedTextRange` rồi thu con trỏ về cuối trên macOS).

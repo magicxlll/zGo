@@ -354,6 +354,10 @@ fn default_accel_backspace_speed() -> u8 {
     3
 }
 
+fn default_ghost_opacity() -> u8 {
+    65
+}
+
 fn default_ota_repo() -> String {
     DEFAULT_OTA_REPO.to_string()
 }
@@ -498,6 +502,12 @@ pub struct AppConfig {
     pub ota_repo: String,
     /// Show ghost suggestions inside terminal emulators (off so `Tab` always reaches the shell).
     pub ghost_in_terminal: bool,
+    /// Draw a subtle rounded card background behind inline ghost suggestions (off = floating text only).
+    #[serde(default)]
+    pub ghost_show_background: bool,
+    /// Opacity percentage (`15..=100`) for inline ghost suggestions.
+    #[serde(default = "default_ghost_opacity")]
+    pub ghost_opacity: u8,
     /// Suspends suggestions and learning everywhere until switched off.
     pub private_mode: bool,
     /// Extra banking host suffixes on top of the built-in list.
@@ -584,6 +594,8 @@ impl Default for AppConfig {
             ota_auto_check: true,
             ota_repo: default_ota_repo(),
             ghost_in_terminal: false,
+            ghost_show_background: false,
+            ghost_opacity: default_ghost_opacity(),
             private_mode: false,
             banking_hosts: Vec::new(),
             banking_strip_accents: false,
@@ -789,6 +801,7 @@ impl AppConfig {
     pub fn sanitize(&mut self) {
         self.terminal_pace_ms = self.terminal_pace_ms.clamp(0, 15);
         self.accel_backspace_speed = self.accel_backspace_speed.clamp(1, 5);
+        self.ghost_opacity = self.ghost_opacity.clamp(15, 100);
         if self.ota_repo.trim().is_empty() {
             self.ota_repo = default_ota_repo();
         }

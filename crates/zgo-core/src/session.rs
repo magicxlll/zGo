@@ -332,32 +332,148 @@ fn apply_case_template(template: &str, target: &str) -> String {
     target.to_string()
 }
 
+/// Strips only the five Vietnamese tone marks while keeping vowel modifiers (`ă â ê ô ơ ư`) and case.
+fn strip_tone_only(s: &str) -> Option<String> {
+    let mut out = String::with_capacity(s.len());
+    let mut changed = false;
+    for ch in s.chars() {
+        let base = match ch {
+            'á' | 'à' | 'ả' | 'ã' | 'ạ' => 'a',
+            'Á' | 'À' | 'Ả' | 'Ã' | 'Ạ' => 'A',
+            'ắ' | 'ằ' | 'ẳ' | 'ẵ' | 'ặ' => 'ă',
+            'Ắ' | 'Ằ' | 'Ẳ' | 'Ẵ' | 'Ặ' => 'Ă',
+            'ấ' | 'ầ' | 'ẩ' | 'ẫ' | 'ậ' => 'â',
+            'Ấ' | 'Ầ' | 'Ẩ' | 'Ẫ' | 'Ậ' => 'Â',
+            'é' | 'è' | 'ẻ' | 'ẽ' | 'ẹ' => 'e',
+            'É' | 'È' | 'Ẻ' | 'Ẽ' | 'Ẹ' => 'E',
+            'ế' | 'ề' | 'ể' | 'ễ' | 'ệ' => 'ê',
+            'Ế' | 'Ề' | 'Ể' | 'Ễ' | 'Ệ' => 'Ê',
+            'í' | 'ì' | 'ỉ' | 'ĩ' | 'ị' => 'i',
+            'Í' | 'Ì' | 'Ỉ' | 'Ĩ' | 'Ị' => 'I',
+            'ó' | 'ò' | 'ỏ' | 'õ' | 'ọ' => 'o',
+            'Ó' | 'Ò' | 'Ỏ' | 'Õ' | 'Ọ' => 'O',
+            'ố' | 'ồ' | 'ổ' | 'ỗ' | 'ộ' => 'ô',
+            'Ố' | 'Ồ' | 'Ổ' | 'Ỗ' | 'Ộ' => 'Ô',
+            'ớ' | 'ờ' | 'ở' | 'ỡ' | 'ợ' => 'ơ',
+            'Ớ' | 'Ờ' | 'Ở' | 'Ỡ' | 'Ợ' => 'Ơ',
+            'ú' | 'ù' | 'ủ' | 'ũ' | 'ụ' => 'u',
+            'Ú' | 'Ù' | 'Ủ' | 'Ũ' | 'Ụ' => 'U',
+            'ứ' | 'ừ' | 'ử' | 'ữ' | 'ự' => 'ư',
+            'Ứ' | 'Ừ' | 'Ử' | 'Ữ' | 'Ự' => 'Ư',
+            'ý' | 'ỳ' | 'ỷ' | 'ỹ' | 'ỵ' => 'y',
+            'Ý' | 'Ỳ' | 'Ỷ' | 'Ỹ' | 'Ỵ' => 'Y',
+            other => {
+                out.push(other);
+                continue;
+            }
+        };
+        changed = true;
+        out.push(base);
+    }
+    changed.then_some(out)
+}
+
+fn onset_chars_match(onset: &[char], pat: &[u8]) -> bool {
+    onset.len() == pat.len()
+        && onset
+            .iter()
+            .zip(pat.iter())
+            .all(|(c, &p)| c.is_ascii() && (c.to_ascii_lowercase() as u8) == p)
+}
+
+fn is_valid_free_onset(onset: &[char], v0_lc: char) -> bool {
+    match onset.len() {
+        0 => true,
+        1 => onset[0].is_ascii_alphabetic(),
+        2 => {
+            if onset_chars_match(onset, b"ng") {
+                return !matches!(v0_lc, 'i' | 'e' | 'ê');
+            }
+            if onset_chars_match(onset, b"gh") {
+                return !matches!(v0_lc, 'a' | 'ă' | 'â' | 'o' | 'ô' | 'ơ' | 'u' | 'ư');
+            }
+            matches!(
+                [
+                    onset[0].to_ascii_lowercase() as u8,
+                    onset[1].to_ascii_lowercase() as u8
+                ],
+                [b'c', b'h']
+                    | [b'g', b'i']
+                    | [b'k', b'h']
+                    | [b'n', b'h']
+                    | [b'p', b'h']
+                    | [b'q', b'u']
+                    | [b't', b'h']
+                    | [b't', b'r']
+            )
+        }
+        3 if onset_chars_match(onset, b"ngh") => {
+            !matches!(v0_lc, 'a' | 'ă' | 'â' | 'o' | 'ô' | 'ơ' | 'u' | 'ư')
+        }
+        _ => false,
+    }
+}
+
+fn is_valid_free_coda(coda: &[char]) -> bool {
+    match coda.len() {
+        0 => true,
+        1 => matches!(coda[0].to_ascii_lowercase(), 'c' | 'm' | 'n' | 'p' | 't'),
+        2 => matches!(
+            [
+                coda[0].to_ascii_lowercase() as u8,
+                coda[1].to_ascii_lowercase() as u8
+            ],
+            [b'c', b'h'] | [b'n', b'g'] | [b'n', b'h']
+        ),
+        _ => false,
+    }
+}
+
 /// Decodes vowel marks (`aw/aa/ee/oo/ow/uw/dd` or VNI digits `6/7/8/9`) and places a tone key
-/// onto a base syllable without rejecting non-standard onsets like `q` without `u` (`qả`, `qở`).
+/// onto the last vowel cluster of a base syllable for free-tone composition (e.g. `Atus` -> `Atú`,
+/// `qar` -> `qả`, `qowr` -> `qở`). Zero heap allocation on rejected paths.
 fn compose_raw_with_tone(
     method: InputMethod,
     raw: &str,
     modern_tone: bool,
     w2u: bool,
 ) -> Option<String> {
-    let chars: Vec<char> = raw.chars().collect();
-    if chars.len() < 2 {
+    let bytes = raw.as_bytes();
+    if !(2..=7).contains(&bytes.len()) || !raw.is_ascii() {
         return None;
     }
-    let last = *chars.last()?;
+    let last = *bytes.last()? as char;
     let tone = tone_index_for_key(method, last)?;
-    let body = &chars[..chars.len() - 1];
-    if !body.iter().all(|c| c.is_ascii_alphanumeric()) {
+    let body = &bytes[..bytes.len() - 1];
+
+    // Reject double-tap tone undo (e.g. `Atuss`).
+    if body
+        .last()
+        .is_some_and(|b| b.eq_ignore_ascii_case(&(last as u8)))
+    {
         return None;
     }
 
-    let mut out: Vec<char> = Vec::with_capacity(body.len());
+    let valid_body = match method {
+        InputMethod::Telex | InputMethod::SimpleTelex | InputMethod::TelexW => {
+            body.iter().all(|b| b.is_ascii_alphabetic())
+        }
+        InputMethod::Vni => body
+            .iter()
+            .all(|b| b.is_ascii_alphabetic() || matches!(*b, b'6' | b'7' | b'8' | b'9')),
+        InputMethod::Viqr => false,
+    };
+    if !valid_body {
+        return None;
+    }
+
+    let mut out = ['\0'; 7];
+    let mut out_len = 0usize;
     let mut i = 0;
     while i < body.len() {
-        let c = body[i];
+        let c = body[i] as char;
         let lc = c.to_ascii_lowercase();
-        let next = body.get(i + 1).copied();
-        let next_lc = next.map(|x| x.to_ascii_lowercase());
+        let next_lc = body.get(i + 1).map(|&x| (x as char).to_ascii_lowercase());
 
         match method {
             InputMethod::Telex | InputMethod::SimpleTelex | InputMethod::TelexW => {
@@ -373,21 +489,24 @@ fn compose_raw_with_tone(
                         _ => None,
                     };
                     if let Some(m) = mapped {
-                        out.push(if c.is_uppercase() {
+                        out[out_len] = if c.is_uppercase() {
                             m.to_uppercase().next().unwrap_or(m)
                         } else {
                             m
-                        });
+                        };
+                        out_len += 1;
                         i += 2;
                         continue;
                     }
                 }
-                if lc == 'w' && w2u && !matches!(method, InputMethod::SimpleTelex) {
-                    out.push(if c.is_uppercase() { 'Ư' } else { 'ư' });
+                if lc == 'w' && w2u && method == InputMethod::TelexW {
+                    out[out_len] = if c.is_uppercase() { 'Ư' } else { 'ư' };
+                    out_len += 1;
                     i += 1;
                     continue;
                 }
-                out.push(c);
+                out[out_len] = c;
+                out_len += 1;
                 i += 1;
             }
             InputMethod::Vni => {
@@ -403,77 +522,87 @@ fn compose_raw_with_tone(
                         _ => None,
                     };
                     if let Some(m) = mapped {
-                        out.push(if c.is_uppercase() {
+                        out[out_len] = if c.is_uppercase() {
                             m.to_uppercase().next().unwrap_or(m)
                         } else {
                             m
-                        });
+                        };
+                        out_len += 1;
                         i += 2;
                         continue;
                     }
                 }
-                out.push(c);
+                out[out_len] = c;
+                out_len += 1;
                 i += 1;
             }
-            InputMethod::Viqr => {
-                out.push(c);
-                i += 1;
-            }
+            InputMethod::Viqr => return None,
         }
     }
 
-    // Locate vowel nucleus positions.
-    let vowel_positions: Vec<usize> = out
-        .iter()
-        .enumerate()
-        .filter_map(|(idx, &ch)| is_vn_vowel(ch).then_some(idx))
-        .collect();
-    if vowel_positions.is_empty() {
+    let slice = &mut out[..out_len];
+    let first_vowel = slice.iter().position(|&ch| is_vn_vowel(ch))?;
+    let v0_lc = slice[first_vowel].to_lowercase().next()?;
+    if !is_valid_free_onset(&slice[..first_vowel], v0_lc) {
         return None;
     }
-    let has_coda = out
-        .last()
-        .is_some_and(|ch| !is_vn_vowel(*ch) && ch.is_alphabetic());
 
-    let target_idx = vowel_positions
-        .iter()
-        .copied()
-        .find(|&idx| has_circumflex_or_breve_or_horn(out[idx]))
+    // Locate the last contiguous vowel cluster (e.g. `u` in `Atus`, `ơ` in `qowr`).
+    let last_vowel_end = slice.iter().rposition(|&ch| is_vn_vowel(ch))? + 1;
+    let mut last_vowel_start = last_vowel_end - 1;
+    while last_vowel_start > 0 && is_vn_vowel(slice[last_vowel_start - 1]) {
+        last_vowel_start -= 1;
+    }
+
+    let coda = &slice[last_vowel_end..];
+    if !is_valid_free_coda(coda) {
+        return None;
+    }
+
+    let has_coda = !coda.is_empty();
+    let cluster_len = last_vowel_end - last_vowel_start;
+    let target_idx = (last_vowel_start..last_vowel_end)
+        .find(|&idx| has_circumflex_or_breve_or_horn(slice[idx]))
         .unwrap_or_else(|| {
-            if vowel_positions.len() == 1 {
-                vowel_positions[0]
-            } else if vowel_positions.len() >= 3 {
-                vowel_positions[1]
+            if cluster_len == 1 {
+                last_vowel_start
+            } else if cluster_len >= 3 {
+                last_vowel_start + 1
             } else if has_coda || !modern_tone {
-                vowel_positions[0]
+                last_vowel_start
             } else {
-                vowel_positions[1]
+                last_vowel_start + 1
             }
         });
 
-    let toned = apply_tone_to_vowel(out[target_idx], tone)?;
-    out[target_idx] = toned;
-    Some(out.into_iter().collect())
+    let toned = apply_tone_to_vowel(slice[target_idx], tone)?;
+    slice[target_idx] = toned;
+    let mut res = String::with_capacity(raw.len() + 2);
+    for &ch in slice.iter() {
+        res.push(ch);
+    }
+    Some(res)
 }
 
-/// Free-tone fallback specifically for syllables with `q` lacking `u` (e.g. `qar` -> `qả`, `qowr` -> `qở`).
+/// Free-tone fallback for non-standard/nonsense words (e.g. `Atus` -> `Atú`, `qar` -> `qả`,
+/// `qowr` -> `qở`) while preserving listed English/keep words and camelCase identifiers.
 fn try_free_tone_compose(
     method: InputMethod,
     raw: &str,
     modern_tone: bool,
     w2u: bool,
 ) -> Option<String> {
-    let mut chars = raw.chars();
-    let first = chars.next()?.to_ascii_lowercase();
-    let second = chars.next()?.to_ascii_lowercase();
-    if first != 'q' || second == 'u' {
-        return None;
-    }
-    if is_known_english_word(raw) {
+    // Fast O(1) byte guard before phonology & dictionary checks.
+    let last_b = *raw.as_bytes().last()?;
+    if !(2..=7).contains(&raw.len())
+        || !raw.is_ascii()
+        || tone_index_for_key(method, last_b as char).is_none()
+        || has_camel_case(raw)
+    {
         return None;
     }
     let result = compose_raw_with_tone(method, raw, modern_tone, w2u)?;
-    if result.eq_ignore_ascii_case(raw) {
+    if result.eq_ignore_ascii_case(raw) || is_listed_word(raw) {
         None
     } else {
         Some(result)
@@ -614,6 +743,11 @@ pub struct TypingSession {
     auto_space_punct: Option<char>,
     /// Tracks a closing bracket/quote just jumped over by Tab or overtype to keep `current_line` synced.
     last_jumped_closer: Option<char>,
+    /// Tracks `(orig_raw, stripped)` right after pressing `z` (Telex) / `0` (VNI) to strip a tone mark.
+    /// Pressing the tone-removal key a second time restores `orig_raw` and locks raw mode.
+    tone_stripped_state: Option<(String, String)>,
+    /// Locks the current word in literal raw ASCII mode after a double-`z` / double-`0` restore.
+    raw_locked: bool,
 }
 
 impl TypingSession {
@@ -653,6 +787,8 @@ impl TypingSession {
             just_inserted_pair: None,
             auto_space_punct: None,
             last_jumped_closer: None,
+            tone_stripped_state: None,
+            raw_locked: false,
         }
     }
 
@@ -798,7 +934,9 @@ impl TypingSession {
 
     /// Looks up a user-learned Vietnamese override matching `raw` (case-insensitive).
     fn lookup_vn_override(&self, raw: &str) -> Option<String> {
-        if raw.is_empty() {
+        if raw.is_empty()
+            || (self.forced_word.is_none() && self.config.vn_word_overrides.is_empty())
+        {
             return None;
         }
         let key = raw.to_ascii_lowercase();
@@ -811,22 +949,6 @@ impl TypingSession {
             .vn_word_overrides
             .get(&key)
             .map(|vn| apply_case_template(raw, vn))
-    }
-
-    /// Returns an override or free-tone Unicode word for `raw`, if applicable.
-    fn custom_vn_word(&self, raw: &str) -> Option<String> {
-        if let Some(overridden) = self.lookup_vn_override(raw) {
-            return Some(overridden);
-        }
-        if self.config.free_tone {
-            return try_free_tone_compose(
-                self.config.input_method,
-                raw,
-                self.config.modern_tone,
-                self.config.w2u,
-            );
-        }
-        None
     }
 
     /// Rebuilds the underlying engine with updated settings and enabled macros.
@@ -845,6 +967,8 @@ impl TypingSession {
         self.last_vn_override_applied = false;
         self.code_token_bypass = false;
         self.toggled_raw = false;
+        self.tone_stripped_state = None;
+        self.raw_locked = false;
     }
 
     /// Sets the active application profile (normal, browser omnibox, or code/terminal).
@@ -885,6 +1009,8 @@ impl TypingSession {
         self.raw_keys.clear();
         self.code_token_bypass = false;
         self.toggled_raw = false;
+        self.tone_stripped_state = None;
+        self.raw_locked = false;
         self.backspace_accel.reset();
 
         pop_chars(&mut self.current_line, suggestion.replace_len);
@@ -913,6 +1039,8 @@ impl TypingSession {
         self.bracket_stack.clear();
         self.just_inserted_pair = None;
         self.last_jumped_closer = None;
+        self.tone_stripped_state = None;
+        self.raw_locked = false;
         pop_chars(&mut self.current_line, backspaces);
         self.current_line.push_str(text);
         trim_line_front(&mut self.current_line);
@@ -987,6 +1115,8 @@ impl TypingSession {
         self.just_inserted_pair = None;
         self.auto_space_punct = None;
         self.last_jumped_closer = None;
+        self.tone_stripped_state = None;
+        self.raw_locked = false;
     }
 
     /// Returns the currently displayed active preedit text tracked by this session.
@@ -1205,6 +1335,8 @@ impl TypingSession {
         self.last_committed_suffix.clear();
         self.en_word_closed = true;
         self.last_vn_override_applied = false;
+        self.tone_stripped_state = None;
+        self.raw_locked = false;
         self.toggled_raw = false;
         self.last_en_restored = None;
         minimal_char_diff(&old_screen, &new_screen)
@@ -1819,13 +1951,24 @@ impl TypingSession {
     /// Final form of the word typed as `raw` and last shown as `shown`, which the engine finished
     /// as `word`.
     fn finished_word(&mut self, raw: &str, shown: &str, word: &str) -> String {
+        if self.raw_locked {
+            return shown.to_string();
+        }
+        if let Some((_, stripped)) = &self.tone_stripped_state
+            && shown == stripped
+        {
+            return stripped.clone();
+        }
+        if self.last_vn_override_applied && !shown.is_empty() {
+            return shown.to_string();
+        }
         // The tone was removed on purpose (`vieetjz`): a missing tone is not a sign of English.
         let tone_removed = word == raw
             && raw.ends_with(tone_removal_key(self.config.input_method))
             && shown.chars().count() < raw.len()
             && is_marked_syllable(shown)
             && !is_listed_word(raw);
-        self.custom_vn_word(raw)
+        self.lookup_vn_override(raw)
             .or_else(|| tone_removed.then(|| shown.to_string()))
             .or_else(|| self.fix_swapped_keys(raw, word))
             .unwrap_or_else(|| word.to_string())
@@ -1891,6 +2034,32 @@ impl TypingSession {
             self.displayed.clear();
             self.raw_keys.clear();
             self.toggled_raw = false;
+            self.tone_stripped_state = None;
+            self.raw_locked = false;
+        }
+
+        // Literal raw lock activated by double-`z` / double-`0` after tone stripping.
+        if self.raw_locked {
+            if !is_word_separator(c) && c.is_ascii_alphanumeric() {
+                if self.raw_keys.chars().count() < MAX_WORD_CHARS {
+                    self.displayed.push(c);
+                    self.raw_keys.push(c);
+                }
+                return SessionAction::PassThrough;
+            }
+            let committed = std::mem::take(&mut self.displayed);
+            let raw_word = std::mem::take(&mut self.raw_keys);
+            self.displayed_encoded.clear();
+            self.raw_locked = false;
+            self.tone_stripped_state = None;
+            self.last_vn_override_applied = false;
+            self.last_en_restored = None;
+            self.last_committed_raw = raw_word;
+            self.last_committed_displayed = committed;
+            self.last_committed_suffix.clear();
+            self.last_committed_suffix.push(c);
+            self.en_word_closed = true;
+            return SessionAction::PassThrough;
         }
 
         // Code Token Guard for terminal and IDE profiles.
@@ -1926,6 +2095,69 @@ impl TypingSession {
         }
 
         self.enforce_length_limit();
+
+        // Explicit 1st/2nd tone-removal key (`z` in Telex, `0` in VNI/VIQR):
+        // - 1st press strips only the tone mark (`Atú` -> `Atu`, `việt` -> `viêt`).
+        // - 2nd press restores the original raw ASCII keystrokes (`Atu` -> `Atus`, `viêt` -> `vieetj`)
+        //   and locks the word in raw mode so separators keep it literal.
+        let remove_key = tone_removal_key(self.config.input_method);
+        if c.to_ascii_lowercase() == remove_key {
+            if let Some((orig_raw, stripped)) = self.tone_stripped_state.take()
+                && self.displayed == stripped
+            {
+                let (backspaces, insert_text) = minimal_char_diff(&self.displayed, &orig_raw);
+                self.typing.reset();
+                self.displayed = orig_raw.clone();
+                self.raw_keys = orig_raw.clone();
+                self.raw_locked = true;
+                self.last_vn_override_applied = false;
+                self.last_en_restored = None;
+                let raw_action = if backspaces == 0 && insert_text.is_empty() {
+                    SessionAction::Consume
+                } else if backspaces == 0
+                    && insert_text.len() == c.len_utf8()
+                    && insert_text.starts_with(c)
+                {
+                    SessionAction::PassThrough
+                } else {
+                    SessionAction::Replace {
+                        backspaces,
+                        text: insert_text,
+                    }
+                };
+                return self.encode_action_if_needed(&orig_raw, raw_action);
+            }
+            if !self.displayed.is_empty()
+                && let Some(stripped) = strip_tone_only(&self.displayed)
+            {
+                let orig_raw = self.raw_keys.clone();
+                let (backspaces, insert_text) = minimal_char_diff(&self.displayed, &stripped);
+                self.tone_stripped_state = Some((orig_raw, stripped.clone()));
+                self.typing.rebuild(&stripped);
+                self.displayed = stripped.clone();
+                if self.raw_keys.chars().count() < MAX_WORD_CHARS {
+                    self.raw_keys.push(c);
+                }
+                self.last_vn_override_applied = false;
+                self.last_en_restored = None;
+                let raw_action = if backspaces == 0 && insert_text.is_empty() {
+                    SessionAction::Consume
+                } else if backspaces == 0
+                    && insert_text.len() == c.len_utf8()
+                    && insert_text.starts_with(c)
+                {
+                    SessionAction::PassThrough
+                } else {
+                    SessionAction::Replace {
+                        backspaces,
+                        text: insert_text,
+                    }
+                };
+                return self.encode_action_if_needed(&stripped, raw_action);
+            }
+        } else if !is_word_separator(c) {
+            self.tone_stripped_state = None;
+        }
 
         // Standard Telex double-w: single `w` stays `w`, `ww` becomes `ư`, `www` restores `ww`.
         if self.config.input_method == InputMethod::Telex
@@ -2015,6 +2247,8 @@ impl TypingSession {
                 self.displayed.clear();
                 self.displayed_encoded.clear();
                 self.last_vn_override_applied = false;
+                self.tone_stripped_state = None;
+                self.raw_locked = false;
                 self.en_word_closed = true;
                 return action;
             }
@@ -2049,12 +2283,16 @@ impl TypingSession {
                 self.last_committed_suffix.push(c);
                 self.displayed_encoded.clear();
                 self.last_vn_override_applied = false;
+                self.tone_stripped_state = None;
+                self.raw_locked = false;
                 self.en_word_closed = true;
                 return action;
             } else {
                 self.displayed.clear();
                 self.displayed_encoded.clear();
                 self.last_vn_override_applied = false;
+                self.tone_stripped_state = None;
+                self.raw_locked = false;
             }
             return SessionAction::PassThrough;
         }
@@ -2119,15 +2357,39 @@ impl TypingSession {
             self.displayed.clear();
             self.displayed_encoded.clear();
             self.last_vn_override_applied = false;
+            self.tone_stripped_state = None;
+            self.raw_locked = false;
             self.en_word_closed = !self.last_committed_suffix.is_empty();
             return action;
         }
 
-        let custom_override = self.custom_vn_word(&candidate_raw);
+        // Priority: (1) explicit learned override always wins; (2) free-tone fallback runs only
+        // when the underlying Vietnamese engine left the word uncomposed (e.g. `Atus`, `qar`).
+        let learned_override = self.lookup_vn_override(&candidate_raw);
+        let free_tone_word = if learned_override.is_none()
+            && self.config.free_tone
+            && commit.is_empty()
+            && preedit.eq_ignore_ascii_case(&candidate_raw)
+        {
+            try_free_tone_compose(
+                self.config.input_method,
+                &candidate_raw,
+                self.config.modern_tone,
+                self.config.w2u,
+            )
+        } else {
+            None
+        };
         let (backspaces, insert_slice, combined);
         let active_target: String;
-        if let Some(ov) = custom_override.as_deref() {
+        if let Some(ov) = learned_override.as_deref() {
             active_target = ov.to_string();
+            (backspaces, insert_slice) = minimal_char_diff_str(&self.displayed, &active_target);
+            self.last_vn_override_applied = true;
+        } else if let Some(ft) = free_tone_word {
+            active_target = ft;
+            // Keep `self.typing` untouched so typing past a temporary tone key
+            // (`wor` -> `world`, `is` -> `issue`) still lets the engine restore raw ASCII.
             (backspaces, insert_slice) = minimal_char_diff_str(&self.displayed, &active_target);
             self.last_vn_override_applied = true;
         } else if commit.is_empty() {
@@ -2188,6 +2450,8 @@ impl TypingSession {
     }
 
     fn process_backspace(&mut self) -> SessionAction {
+        self.tone_stripped_state = None;
+        self.raw_locked = false;
         if self.toggled_raw {
             self.typing.reset();
             self.displayed.clear();
@@ -2196,6 +2460,22 @@ impl TypingSession {
             self.last_vn_override_applied = false;
             self.toggled_raw = false;
             return SessionAction::PassThrough;
+        }
+
+        // Backspace after a free-tone/override word (`Atú` -> `At`): pop one displayed char and
+        // resync bamboo with the remaining text so subsequent typing stays clean.
+        if self.last_vn_override_applied && !self.displayed.is_empty() {
+            let mut new_displayed = self.displayed.clone();
+            new_displayed.pop();
+            if new_displayed.is_empty() {
+                self.typing.reset();
+            } else {
+                self.typing.rebuild(&new_displayed);
+            }
+            self.displayed = new_displayed.clone();
+            self.raw_keys = self.typing.raw_text();
+            self.last_vn_override_applied = false;
+            return self.encode_action_if_needed(&new_displayed, SessionAction::PassThrough);
         }
 
         // Remember which tone key is being deleted from a word kept as English: typing the same key
@@ -2297,6 +2577,8 @@ impl TypingSession {
 
         if !commit.is_empty() {
             let effective = self.finished_word(&prev_raw, &prev_displayed, &commit);
+            self.tone_stripped_state = None;
+            self.raw_locked = false;
             self.last_committed_raw = if prev_raw.is_empty() {
                 effective.clone()
             } else {
@@ -2315,10 +2597,15 @@ impl TypingSession {
                 );
             }
         } else if !prev_raw.is_empty() {
+            self.tone_stripped_state = None;
+            self.raw_locked = false;
             self.last_committed_raw = prev_raw;
             self.last_committed_displayed = prev_displayed;
             self.last_committed_suffix = "\n".to_string();
             self.en_word_closed = true;
+        } else {
+            self.tone_stripped_state = None;
+            self.raw_locked = false;
         }
 
         SessionAction::PassThrough
@@ -2327,6 +2614,8 @@ impl TypingSession {
     fn process_tab(&mut self) -> SessionAction {
         self.toggled_raw = false;
         self.code_token_bypass = false;
+        self.tone_stripped_state = None;
+        self.raw_locked = false;
         let prev_displayed = self.displayed.clone();
         let prev_raw = self.raw_keys.clone();
         let took = self.typing.key(Key::Char('\t'));

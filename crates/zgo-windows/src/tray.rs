@@ -2,7 +2,7 @@ use std::{
     cell::RefCell,
     sync::{
         Arc, OnceLock,
-        atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicI32, AtomicIsize, AtomicU64, Ordering},
     },
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -25,15 +25,16 @@ use windows::{
             },
             WindowsAndMessaging::{
                 AppendMenuW, ChangeWindowMessageFilterEx, CreatePopupMenu, CreateWindowExW,
-                DefWindowProcW, DestroyMenu, DestroyWindow, GetCursorPos, GetSystemMetrics, HICON,
-                IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW, MENU_ITEM_FLAGS, MF_CHECKED, MF_DEFAULT,
-                MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSGFLT_ALLOW, PostMessageW,
-                RI_MOUSE_LEFT_BUTTON_DOWN, RI_MOUSE_LEFT_BUTTON_UP, RI_MOUSE_MIDDLE_BUTTON_DOWN,
-                RI_MOUSE_RIGHT_BUTTON_DOWN, RegisterClassW, RegisterWindowMessageW, SM_CXSMICON,
-                SM_CYSMICON, SetForegroundWindow, SetMenuDefaultItem, TPM_BOTTOMALIGN,
-                TPM_LEFTALIGN, TrackPopupMenu, WM_CLIPBOARDUPDATE, WM_COMMAND, WM_CONTEXTMENU,
-                WM_DESTROY, WM_INPUT, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP,
-                WNDCLASSW, WS_POPUP,
+                DefWindowProcW, DestroyMenu, DestroyWindow, GetCursorPos, GetForegroundWindow,
+                GetSystemMetrics, GetWindowRect, HICON, IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW,
+                MENU_ITEM_FLAGS, MF_CHECKED, MF_DEFAULT, MF_SEPARATOR, MF_STRING, MF_UNCHECKED,
+                MSGFLT_ALLOW, PostMessageW, RI_MOUSE_LEFT_BUTTON_DOWN, RI_MOUSE_LEFT_BUTTON_UP,
+                RI_MOUSE_MIDDLE_BUTTON_DOWN, RI_MOUSE_RIGHT_BUTTON_DOWN, RegisterClassW,
+                RegisterWindowMessageW, SM_CXSMICON, SM_CYSMICON, SetForegroundWindow,
+                SetMenuDefaultItem, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TrackPopupMenu,
+                WM_CLIPBOARDUPDATE, WM_COMMAND, WM_CONTEXTMENU, WM_DESTROY, WM_INPUT,
+                WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WNDCLASSW, WS_POPUP,
+                WindowFromPoint,
             },
         },
     },
@@ -42,7 +43,7 @@ use windows::{
 use zgo_core::{CaseMode, InputMethod};
 
 use crate::{
-    autostart, clipboard, diag, ghost_overlay, hook, smart_case,
+    autostart, clipboard, diag, ghost_overlay, hook, selection_icon, smart_case,
     state::{
         IDI_TRAY_E, IDI_TRAY_V, SharedApp, TRAY_CLASS_NAME, WM_APP_CHECK_UPDATE,
         WM_APP_CONVERT_CLIPBOARD, WM_APP_CYCLE_SMART_CASE, WM_APP_ELEVATED_NOTICE,
@@ -577,6 +578,15 @@ extern "system" fn tray_wnd_proc(
                     static DRAG_DX: AtomicI32 = AtomicI32::new(0);
                     static DRAG_DY: AtomicI32 = AtomicI32::new(0);
                     static LAST_LMB_MS: AtomicU64 = AtomicU64::new(0);
+                    static DOWN_X: AtomicI32 = AtomicI32::new(0);
+                    static DOWN_Y: AtomicI32 = AtomicI32::new(0);
+                    static DOWN_FG_HWND: AtomicIsize = AtomicIsize::new(0);
+                    static DOWN_FG_L: AtomicI32 = AtomicI32::new(0);
+                    static DOWN_FG_T: AtomicI32 = AtomicI32::new(0);
+                    static DOWN_FG_R: AtomicI32 = AtomicI32::new(0);
+                    static DOWN_FG_B: AtomicI32 = AtomicI32::new(0);
+                    static WAS_DBLCLK: AtomicBool = AtomicBool::new(false);
+                    const RI_MOUSE_WHEEL_FLAG: u16 = 0x0400;
 
                     let flags = unsafe { raw.data.mouse.Anonymous.Anonymous.usButtonFlags };
                     let now = SystemTime::now()
@@ -584,19 +594,81 @@ extern "system" fn tray_wnd_proc(
                         .map(|d| d.as_millis() as u64)
                         .unwrap_or(0);
 
+                    let mut cur_pt = windows::Win32::Foundation::POINT::default();
+                    let _ = unsafe { GetCursorPos(&mut cur_pt) };
+                    let over_sel_icon =
+                        selection_icon::is_icon_hwnd(unsafe { WindowFromPoint(cur_pt) });
+
+                    if (flags & RI_MOUSE_WHEEL_FLAG) != 0 {
+                        selection_icon::hide();
+                    }
+
                     if (flags & (RI_MOUSE_LEFT_BUTTON_DOWN as u16)) != 0 {
-                        LMB_DOWN.store(true, Ordering::Relaxed);
-                        DRAG_DX.store(0, Ordering::Relaxed);
-                        DRAG_DY.store(0, Ordering::Relaxed);
-                        let prev = LAST_LMB_MS.swap(now, Ordering::Relaxed);
-                        if prev > 0 && now.saturating_sub(prev) < 500 {
-                            shared.maybe_has_selection.store(true, Ordering::Relaxed);
-                        } else {
-                            shared.maybe_has_selection.store(false, Ordering::Relaxed);
-                            smart_case::reset_cycle_state();
+                        if !over_sel_icon {
+                            selection_icon::hide();
+                            LMB_DOWN.store(true, Ordering::Relaxed);
+                            DRAG_DX.store(0, Ordering::Relaxed);
+                            DRAG_DY.store(0, Ordering::Relaxed);
+                            DOWN_X.store(cur_pt.x, Ordering::Relaxed);
+                            DOWN_Y.store(cur_pt.y, Ordering::Relaxed);
+                            let fg = unsafe { GetForegroundWindow() };
+                            DOWN_FG_HWND.store(fg.0 as isize, Ordering::Relaxed);
+                            let mut rc = windows::Win32::Foundation::RECT::default();
+                            if !fg.0.is_null() && unsafe { GetWindowRect(fg, &mut rc) }.is_ok() {
+                                DOWN_FG_L.store(rc.left, Ordering::Relaxed);
+                                DOWN_FG_T.store(rc.top, Ordering::Relaxed);
+                                DOWN_FG_R.store(rc.right, Ordering::Relaxed);
+                                DOWN_FG_B.store(rc.bottom, Ordering::Relaxed);
+                            }
+                            let prev = LAST_LMB_MS.swap(now, Ordering::Relaxed);
+                            if prev > 0 && now.saturating_sub(prev) < 500 {
+                                shared.maybe_has_selection.store(true, Ordering::Relaxed);
+                                WAS_DBLCLK.store(true, Ordering::Relaxed);
+                            } else {
+                                shared.maybe_has_selection.store(false, Ordering::Relaxed);
+                                WAS_DBLCLK.store(false, Ordering::Relaxed);
+                                smart_case::reset_cycle_state();
+                            }
                         }
                     } else if (flags & (RI_MOUSE_LEFT_BUTTON_UP as u16)) != 0 {
-                        LMB_DOWN.store(false, Ordering::Relaxed);
+                        let was_down = LMB_DOWN.swap(false, Ordering::Relaxed);
+                        let was_dbl = WAS_DBLCLK.swap(false, Ordering::Relaxed);
+                        if was_down && !over_sel_icon {
+                            let down_pt = windows::Win32::Foundation::POINT {
+                                x: DOWN_X.load(Ordering::Relaxed),
+                                y: DOWN_Y.load(Ordering::Relaxed),
+                            };
+                            let dist_x = (cur_pt.x - down_pt.x).abs();
+                            let dist_y = (cur_pt.y - down_pt.y).abs();
+                            let raw_dx = DRAG_DX.load(Ordering::Relaxed).abs();
+                            let raw_dy = DRAG_DY.load(Ordering::Relaxed).abs();
+                            let dragged =
+                                dist_x >= 12 || dist_y >= 12 || raw_dx >= 12 || raw_dy >= 12;
+                            if (dragged || was_dbl)
+                                && shared.tr_selection_icon.load(Ordering::Relaxed)
+                                && !shared.is_field_protected.load(Ordering::Relaxed)
+                            {
+                                let fg = unsafe { GetForegroundWindow() };
+                                let fg_raw = fg.0 as isize;
+                                let down_fg = DOWN_FG_HWND.load(Ordering::Relaxed);
+                                let mut rc = windows::Win32::Foundation::RECT::default();
+                                let win_unchanged = fg_raw != 0
+                                    && fg_raw == down_fg
+                                    && unsafe { GetWindowRect(fg, &mut rc) }.is_ok()
+                                    && rc.left == DOWN_FG_L.load(Ordering::Relaxed)
+                                    && rc.top == DOWN_FG_T.load(Ordering::Relaxed)
+                                    && rc.right == DOWN_FG_R.load(Ordering::Relaxed)
+                                    && rc.bottom == DOWN_FG_B.load(Ordering::Relaxed);
+                                if win_unchanged {
+                                    selection_icon::notify_selection_candidate(
+                                        fg_raw,
+                                        down_pt,
+                                        cur_pt,
+                                        shared.dark_mode_active.load(Ordering::Relaxed),
+                                    );
+                                }
+                            }
+                        }
                     } else if LMB_DOWN.load(Ordering::Relaxed) {
                         // SAFETY: `raw.header.dwType == RIM_TYPEMOUSE.0` verified above.
                         let (last_x, last_y) =
@@ -615,10 +687,11 @@ extern "system" fn tray_wnd_proc(
                     if (flags & (RI_MOUSE_RIGHT_BUTTON_DOWN | RI_MOUSE_MIDDLE_BUTTON_DOWN) as u16)
                         != 0
                     {
+                        selection_icon::hide();
                         shared.maybe_has_selection.store(false, Ordering::Relaxed);
                         smart_case::reset_cycle_state();
                     }
-                    if (flags & btn_down_mask) != 0 {
+                    if (flags & btn_down_mask) != 0 && !over_sel_icon {
                         hook::on_global_mouse_click(shared);
                     }
                 }

@@ -64,6 +64,8 @@ struct ZgoConfig: Decodable {
     let code_terminal_apps: [String]
     let terminal_pace_ms: Int
     let ghost_enabled: Bool
+    let ghost_show_background: Bool
+    let ghost_opacity: Int
     let auto_learn_enabled: Bool
     let smart_enter_enabled: Bool
     let accel_backspace_enabled: Bool
@@ -93,7 +95,7 @@ struct ZgoConfig: Decodable {
         case theme, ui_style, compact_hotkey, rescue_hotkey, convert_hotkey, smart_case_hotkey
         case macros, excluded_apps, browser_apps, shift_left_apps, vn_word_overrides
         case english_autocorrect, app_lang_memory, code_mode, code_terminal_apps, terminal_pace_ms
-        case ghost_enabled, auto_learn_enabled, smart_enter_enabled, accel_backspace_enabled
+        case ghost_enabled, ghost_show_background, ghost_opacity, auto_learn_enabled, smart_enter_enabled, accel_backspace_enabled
         case accel_backspace_speed, ota_auto_check, ota_repo, grammar_engine, search_hotkey
         case ghost_in_terminal, private_mode, banking_strip_accents
         case process_remote_keys, tray_click_toggle, smart_brackets_enabled, auto_space_punctuation

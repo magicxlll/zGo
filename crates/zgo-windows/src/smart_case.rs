@@ -11,8 +11,7 @@ use windows::Win32::UI::{
     Input::KeyboardAndMouse::{
         INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY,
         KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, SendInput, VIRTUAL_KEY, VK_BACK, VK_CONTROL, VK_INSERT,
-        VK_LCONTROL, VK_LEFT, VK_LMENU, VK_LSHIFT, VK_MENU, VK_RCONTROL, VK_RMENU, VK_RSHIFT,
-        VK_SHIFT,
+        VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_MENU, VK_RCONTROL, VK_RMENU, VK_RSHIFT, VK_SHIFT,
     },
     WindowsAndMessaging::GetForegroundWindow,
 };
@@ -35,7 +34,7 @@ struct LastCycleState {
     orig_clip: Option<String>,
     mode: SmartCaseMode,
     had_selection: bool,
-    reselected: bool,
+    can_smooth_repeat: bool,
     at: Instant,
 }
 
@@ -252,58 +251,6 @@ fn send_replace_typing_smooth(old_text: &str, new_text: &str) {
     }
 }
 
-fn send_reselect_left(char_count: usize) {
-    if char_count == 0 || char_count > 120 {
-        return;
-    }
-    // Release Ctrl/Alt first so `Ctrl+Shift+Left` does not jump by word instead of char,
-    // and include `KEYEVENTF_EXTENDEDKEY` so browsers treat `VK_LEFT` as ArrowLeft.
-    let held_ctrl: Vec<_> = hook::held_ctrl_keys().collect();
-    let mut release = Vec::with_capacity(6);
-    for &(vk, extended) in &held_ctrl {
-        let base = if extended {
-            KEYEVENTF_EXTENDEDKEY
-        } else {
-            KEYBD_EVENT_FLAGS(0)
-        };
-        release.push(kb_input(vk, base | KEYEVENTF_KEYUP));
-    }
-    if hook::is_alt_down() {
-        release.push(kb_input(VK_LMENU, KEYEVENTF_KEYUP));
-        release.push(kb_input(VK_RMENU, KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP));
-    }
-    if !release.is_empty() {
-        send_key_chord(&release);
-        thread::sleep(Duration::from_millis(12));
-    }
-
-    let mut inputs = Vec::with_capacity(char_count * 2 + 4);
-    inputs.push(kb_input(VK_LSHIFT, KEYBD_EVENT_FLAGS(0)));
-    for _ in 0..char_count {
-        inputs.push(kb_input(VK_LEFT, KEYEVENTF_EXTENDEDKEY));
-        inputs.push(kb_input(VK_LEFT, KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP));
-    }
-    inputs.push(kb_input(VK_LSHIFT, KEYEVENTF_KEYUP));
-    send_key_chord(&inputs);
-
-    // Restore Ctrl/Shift only if the user is still physically holding them.
-    let mut restore = Vec::with_capacity(4);
-    for (vk, extended) in hook::held_ctrl_keys() {
-        let base = if extended {
-            KEYEVENTF_EXTENDEDKEY
-        } else {
-            KEYBD_EVENT_FLAGS(0)
-        };
-        restore.push(kb_input(vk, base));
-    }
-    for (vk, _) in hook::held_shift_keys() {
-        restore.push(kb_input(vk, KEYBD_EVENT_FLAGS(0)));
-    }
-    if !restore.is_empty() {
-        send_key_chord(&restore);
-    }
-}
-
 fn inject_char_unicode(ch: char) {
     let mut buf = [0u16; 2];
     let units = ch.encode_utf16(&mut buf);
@@ -383,13 +330,13 @@ pub fn spawn_cycle_smart_case(shared: Arc<SharedApp>) {
                 == crate::state::encode_hotkey_preset("shift_a");
             let profile = u8_to_app_profile(shared.active_profile.load(Ordering::Acquire));
 
-            // Path 0: Instant repeat cycle (no 220ms Ctrl+C wait while holding Shift and tapping A).
+            // Path 0: Instant silent repeat cycle (zero highlight sweep, zero Ctrl+C wait).
             let active_cached = last_cycle().lock().ok().and_then(|guard| {
                 let s = guard.as_ref()?;
                 if CYCLE_ARMED.load(Ordering::Relaxed)
                     && s.hwnd == fg_hwnd
                     && s.at.elapsed() < Duration::from_secs(12)
-                    && (!s.had_selection || s.reselected)
+                    && (!s.had_selection || s.can_smooth_repeat)
                 {
                     Some((
                         s.current.clone(),
@@ -397,40 +344,31 @@ pub fn spawn_cycle_smart_case(shared: Arc<SharedApp>) {
                         s.orig_clip.clone(),
                         s.mode,
                         s.had_selection,
-                        s.reselected,
+                        s.can_smooth_repeat,
                     ))
                 } else {
                     None
                 }
             });
-            if let Some((cur, trailing_ws, orig_clip, mode, had_selection, reselected)) =
+            if let Some((cur, trailing_ws, orig_clip, mode, had_selection, can_smooth_repeat)) =
                 active_cached
             {
                 let (next_text, next_mode) = cycle_smart_case(&cur, Some(mode));
                 let full_next = format!("{next_text}{trailing_ws}");
+                let old_full = format!("{cur}{trailing_ws}");
                 let old_full_len = cur.chars().count() + trailing_ws.chars().count();
-                let mut now_reselected = false;
+                let next_smooth = !next_text.contains('\n')
+                    && !next_text.contains('\r')
+                    && next_text.chars().count() <= 120;
 
-                if had_selection && reselected {
-                    shared
-                        .clipboard_ignore_until_ms
-                        .store(now_ms() + 1_800, Ordering::Release);
-                    if clipboard::write_unicode(&full_next).is_ok() {
-                        RESTORE_GEN.fetch_add(1, Ordering::AcqRel);
-                        let paste_seq = clipboard::sequence_number();
-                        send_paste();
-                        thread::sleep(Duration::from_millis(95));
-                        if full_next.chars().count() <= 120 && !full_next.contains('\n') {
-                            send_reselect_left(full_next.chars().count());
-                            now_reselected = true;
-                        }
-                        restore_clipboard_later(&shared, &orig_clip, paste_seq);
-                    }
+                if had_selection && can_smooth_repeat {
+                    // Replace silently in place without re-highlighting or churning the clipboard.
+                    send_replace_typing_smooth(&old_full, &full_next);
                 } else if !had_selection
                     && full_next.chars().count() <= 120
                     && !full_next.contains('\n')
+                    && !full_next.contains('\r')
                 {
-                    let old_full = format!("{cur}{trailing_ws}");
                     send_replace_typing_smooth(&old_full, &full_next);
                     if let Ok(mut session) = shared.session.lock() {
                         session.replace_line_suffix(old_full_len, &full_next);
@@ -461,7 +399,7 @@ pub fn spawn_cycle_smart_case(shared: Arc<SharedApp>) {
                         orig_clip,
                         mode: next_mode,
                         had_selection,
-                        reselected: now_reselected,
+                        can_smooth_repeat: next_smooth,
                         at: Instant::now(),
                     });
                 }
@@ -507,7 +445,7 @@ pub fn spawn_cycle_smart_case(shared: Arc<SharedApp>) {
                         orig_clip,
                         mode: next_mode,
                         had_selection: false,
-                        reselected: false,
+                        can_smooth_repeat: false,
                         at: Instant::now(),
                     });
                 }
@@ -516,7 +454,7 @@ pub fn spawn_cycle_smart_case(shared: Arc<SharedApp>) {
                 return;
             }
 
-            // Path 2: Selection mode via Ctrl+C / Ctrl+V + re-select for continuous cycling.
+            // Path 2: Selection mode via Ctrl+C / Ctrl+V silently (no highlight sweep animation).
             shared
                 .clipboard_ignore_until_ms
                 .store(now_ms() + 1_800, Ordering::Release);
@@ -537,16 +475,14 @@ pub fn spawn_cycle_smart_case(shared: Arc<SharedApp>) {
 
             if !selected.is_empty() {
                 let (next_text, next_mode) = cycle_smart_case(&selected, None);
-                let mut reselected = false;
+                let can_smooth_repeat = !next_text.contains('\n')
+                    && !next_text.contains('\r')
+                    && next_text.chars().count() <= 120;
                 if clipboard::write_unicode(&next_text).is_ok() {
                     RESTORE_GEN.fetch_add(1, Ordering::AcqRel);
                     let paste_seq = clipboard::sequence_number();
                     send_paste();
                     thread::sleep(Duration::from_millis(95));
-                    if next_text.chars().count() <= 120 && !next_text.contains('\n') {
-                        send_reselect_left(next_text.chars().count());
-                        reselected = true;
-                    }
                     restore_clipboard_later(&shared, &previous_clip, paste_seq);
                     if let Ok(mut guard) = last_cycle().lock() {
                         *guard = Some(LastCycleState {
@@ -556,12 +492,12 @@ pub fn spawn_cycle_smart_case(shared: Arc<SharedApp>) {
                             orig_clip: previous_clip,
                             mode: next_mode,
                             had_selection: true,
-                            reselected,
+                            can_smooth_repeat,
                             at: Instant::now(),
                         });
                     }
-                    CYCLE_ARMED.store(true, Ordering::Relaxed);
-                    shared.maybe_has_selection.store(true, Ordering::Relaxed);
+                    CYCLE_ARMED.store(can_smooth_repeat, Ordering::Relaxed);
+                    shared.maybe_has_selection.store(false, Ordering::Relaxed);
                 }
             } else if is_shift_a {
                 CYCLE_ARMED.store(false, Ordering::Relaxed);

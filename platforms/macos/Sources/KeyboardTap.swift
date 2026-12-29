@@ -165,6 +165,8 @@ final class KeyboardTap {
         case cycleSmartCase(isRepeat: Bool)
         case cycleSmartCaseTyping(text: String, trailingWs: String, backspaces: Int)
         case translateSelection
+        case selectionEnded(down: CGPoint, up: CGPoint)
+        case dismissSelectionIcon
         case translateScreenRegion
         case openTranslate
         case openSearch
@@ -190,6 +192,8 @@ final class KeyboardTap {
 
     /// Called on the main thread.
     var onCommand: ((Command) -> Void)?
+    /// Hit test for the floating selection translate icon (Quartz global coordinates).
+    var isPointInSelectionIcon: ((CGPoint) -> Bool)?
     /// Called on the tap thread with a finished line to learn from.
     var onLineCompleted: ((String) -> Void)?
     /// Called on the tap thread with `{"raw","vn"}` when the user confirmed a word override.
@@ -208,6 +212,7 @@ final class KeyboardTap {
     private var lastFlags: CGEventFlags = []
     private var missedKey = false
     private var leftDownPoint: CGPoint?
+    private var leftClickState: Int64 = 0
     private var maybeHasSelection = false
     private var lastCaseCycleAt: TimeInterval = 0
     private var cycleArmed = false
@@ -417,27 +422,43 @@ final class KeyboardTap {
         }
 
         if type == .leftMouseDown {
+            let overIcon = isPointInSelectionIcon?(event.location) ?? false
             pendingToggleChord = false
-            leftDownPoint = event.location
-            maybeHasSelection = event.getIntegerValueField(.mouseEventClickState) >= 2
-            lastCaseCycleAt = 0
-            cycleArmed = false
-            endWord()
+            if !overIcon {
+                send(.dismissSelectionIcon)
+                leftDownPoint = event.location
+                leftClickState = event.getIntegerValueField(.mouseEventClickState)
+                maybeHasSelection = leftClickState >= 2
+                lastCaseCycleAt = 0
+                cycleArmed = false
+                endWord()
+            } else {
+                leftDownPoint = nil
+                leftClickState = 0
+            }
             return pass
         }
         if type == .leftMouseUp {
-            if let down = leftDownPoint {
+            let overIcon = isPointInSelectionIcon?(event.location) ?? false
+            if let down = leftDownPoint, !overIcon {
                 let loc = event.location
+                let dragged = hypot(loc.x - down.x, loc.y - down.y) >= 12.0
                 if hypot(loc.x - down.x, loc.y - down.y) >= 5.0 {
                     maybeHasSelection = true
                 }
+                if dragged || leftClickState >= 2 {
+                    send(.selectionEnded(down: down, up: loc))
+                }
             }
             leftDownPoint = nil
+            leftClickState = 0
             return pass
         }
         if type == .rightMouseDown || type == .otherMouseDown {
+            send(.dismissSelectionIcon)
             pendingToggleChord = false
             leftDownPoint = nil
+            leftClickState = 0
             maybeHasSelection = false
             lastCaseCycleAt = 0
             cycleArmed = false
@@ -452,8 +473,9 @@ final class KeyboardTap {
         }
         guard type == .keyDown else { return pass }
 
-        // Any regular keyDown cancels a pending modifier-only toggle chord.
+        // Any regular keyDown cancels a pending modifier-only toggle chord and dismisses the selection icon.
         pendingToggleChord = false
+        send(.dismissSelectionIcon)
 
         let keyCode = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))
         let mods = event.flags.intersection(kModifierMask)

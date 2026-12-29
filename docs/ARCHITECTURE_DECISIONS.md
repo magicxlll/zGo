@@ -61,3 +61,18 @@
 - **Bối cảnh:** Người dùng gặp lỗi HTTP 403 khi kiểm tra OTA trên macOS/Windows do vượt giới hạn 60 lượt/giờ của GitHub REST API không đăng nhập (`api.github.com`).
 - **Quyết định:** Bổ sung cặp hàm thuần Rust `parse_release_tag_from_url` & `build_direct_ota_status` trong `crates/zgo-core/src/updater.rs`, gắn fallback trên cả Windows (`http_get_redirect_location` với `WINHTTP_DISABLE_REDIRECTS`) và macOS (`HEAD /releases/latest` + kiểm tra `SHA256SUMS.txt` + tái dùng `handleReleaseJSON` của lõi Rust).
 - **Kết quả:** Khi `api.github.com` trả về `403`/`429`, ứng dụng tự phát hiện và tải bản mới từ `github.com/<repo>/releases/download/<tag>/...` mà không tốn quota API và giữ nguyên toàn bộ rào chắn allowlist HTTPS, SemVer, SHA-256 và chữ ký cố định.
+
+### Case: Per-Pixel Premultiplied ARGB Backgroundless Ghost Inline (`v0.0.23`)
+- **Bối cảnh:** Người dùng muốn bỏ nền hộp của Ghost Inline mặc định, đồng thời có công tắc bật/tắt nền và thanh trượt chỉnh độ trong suốt (`15..=100%`).
+- **Quyết định:** Bổ sung `ghost_show_background` (mặc định `false`) và `ghost_opacity` (mặc định `65`) từ `zgo-core` qua `zgo-ui` tới cả 2 host. Trên macOS đặt nền `NSColor.clear` / `borderWidth = 0` khi tắt nền; trên Windows chuyển `ghost_overlay.rs` sang `UpdateLayeredWindow` + DIBSection mask xám `ANTIALIASED_QUALITY` (không dùng `SetLayeredWindowAttributes` hay `SetWindowRgn`), tự dựng khung bo góc SDF chỉ khi bật nền.
+- **Kết quả:** Chữ gợi ý nổi trong suốt sắc nét không viền màu ClearType trên cả Windows và macOS, chỉnh độ mờ mượt mà và phản ánh trực tiếp trên sandbox cài đặt.
+
+### Case: Floating Non-Activating Selection Translate Icon With Anti-Overlap Placement (`v0.0.23`)
+- **Bối cảnh:** Người dùng muốn khi bôi đen văn bản sẽ hiện icon zGo nhỏ gần vùng chọn để bấm dịch nhanh mà không cướp focus và không che mất chữ đang đọc.
+- **Quyết định:** Bổ sung `selection_translate_icon` (mặc định `true` trong `zgo-translate`), tạo `crates/zgo-windows/src/selection_icon.rs` (STA thread riêng, `MA_NOACTIVATE`, UIA `TextPattern` + `GetBoundingRectangles`, lọc control chrome) và `platforms/macos/Sources/SelectionIconController.swift` (`NSPanel` không kích hoạt, AX selection/bounds, chặn ô mật khẩu & thanh tiêu đề). Cả hai tính vùng bảo vệ (`sel_rect` hoặc `band_rect` ±14 px) và đặt icon **dưới** khi kéo xuống, **trên** khi kéo lên, tự lật khi chạm biên màn hình.
+- **Kết quả:** Bấm icon dịch ngay bằng text đọc sẵn (0 ghi đè Clipboard khi có UIA/AX), không mất vùng chọn và không đè lên chữ.
+
+### Case: Free-Tone Composition With Double-`z` Raw Restore State Machine (`v0.0.23`)
+- **Bối cảnh:** Người dùng cần gõ dấu tự do cho từ không chuẩn/từ vô nghĩa (ví dụ `Atus -> Atú`), nhấn `z` bỏ dấu (`Atu`), nhấn tiếp `z` trả nguyên phím gốc (`Atus`).
+- **Quyết định:** Mở rộng `try_free_tone_compose` với chốt nhanh O(1) theo byte (`2..=7` ký tự ASCII, chặn `camelCase`, từ điển `english-common`/`keep-words`, `ng`+`i`/`e`/`ê`, `gh`/`ngh`+`a`/`o`/`u`, chỉ bật `w -> ư` trong `TelexW`), giữ nguyên `self.typing` khi kích hoạt để tiền tố tiếng Anh vẫn tự hoàn nguyên. Thêm trạng thái `tone_stripped_state` + `raw_locked` để phím `z`/`0` lần 1 tách riêng dấu thanh (`strip_tone_only`) và lần 2 khôi phục phím gốc khóa raw.
+- **Kết quả:** Đạt đầy đủ ca kiểm thử (`Atus`, `Atusz`, `Atuszz`, `Atu1`, `Atu10`, `Atu100`, `banszz`, `vieetjzz`), 61/61 test `zgo-core` PASS, giữ corpus `telex_test_suite.csv` ở mức `98.6%`.

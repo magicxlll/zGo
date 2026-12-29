@@ -65,6 +65,7 @@ final class RustBridge {
     private var pendingHabitsSave: DispatchWorkItem?
 
     private let ghostOverlay = GhostOverlayController()
+    private let selectionIcon = SelectionIconController()
     /// What `FocusProbe` last reported, kept to re-derive the policy when settings change.
     private let fieldHints = Protected<String>("{}")
     /// Current configuration for code outside the main thread.
@@ -86,7 +87,7 @@ final class RustBridge {
     private(set) var activeProfileSlug: String = "normal"
     private(set) var lastError: String?
     private let smartCaseLock = NSLock()
-    private var lastCaseCycle: (original: String, current: String, trailingWs: String, mode: String, origClip: String?, hadSelection: Bool, reselected: Bool, time: Date)?
+    private var lastCaseCycle: (original: String, current: String, trailingWs: String, mode: String, origClip: String?, hadSelection: Bool, canSmoothRepeat: Bool, axOrigin: Int?, time: Date)?
     private var clipboardRestoreGen: Int = 0
 
     var onStateChanged: (() -> Void)?
@@ -121,8 +122,24 @@ final class RustBridge {
         self.searchHandle = zgo_search_new()
         publishConfig()
         keyboard.applyConfig(config)
-        ghostOverlay.applyTheme(config.theme)
+        ghostOverlay.applyAppearance(theme: config.theme, showBackground: config.ghost_show_background, opacity: config.ghost_opacity)
+        selectionIcon.applyTheme(config.theme)
         translateService.applyTheme(config.theme)
+        selectionIcon.onTranslateText = { [weak self] text in
+            self?.translateService.translateText(
+                text: text,
+                sourceLang: nil,
+                targetLang: nil,
+                origin: "selection",
+                showOverlay: true
+            )
+        }
+        selectionIcon.onTranslateSelection = { [weak self] in
+            self?.translateService.translateSelection()
+        }
+        keyboard.isPointInSelectionIcon = { [weak self] pt in
+            self?.selectionIcon.containsQuartzPoint(pt) ?? false
+        }
         connectTyping()
 
         self.updater.onStateChanged = { [weak self] in
@@ -186,6 +203,17 @@ final class RustBridge {
                 self.cycleSelectedTextCase(typingTarget: (text: text, trailingWs: trailingWs, backspaces: backspaces), isRepeat: false)
             case .translateSelection:
                 self.translateService.translateSelection()
+            case let .selectionEnded(down, up):
+                let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
+                self.selectionIcon.scheduleCandidate(
+                    down: down,
+                    up: up,
+                    pid: pid,
+                    enabled: self.translateService.selectionTranslateIconEnabled,
+                    privateMode: self.config.private_mode
+                )
+            case .dismissSelectionIcon:
+                self.selectionIcon.dismiss()
             case .translateScreenRegion:
                 self.translateService.captureOcrAndTranslate()
             case .openTranslate:
@@ -278,6 +306,7 @@ final class RustBridge {
 
     func stop() {
         ghostOverlay.dismiss()
+        selectionIcon.dismiss()
         translateService.stop()
         focusProbe.stop()
         removeEventTap()
@@ -299,7 +328,8 @@ final class RustBridge {
     }
 
     func applyOverlayTheme(_ theme: String) {
-        ghostOverlay.applyTheme(theme)
+        ghostOverlay.applyAppearance(theme: theme, showBackground: config.ghost_show_background, opacity: config.ghost_opacity)
+        selectionIcon.applyTheme(theme)
         translateService.applyTheme(theme)
     }
 
@@ -781,6 +811,8 @@ final class RustBridge {
             "terminal_pace_ms": config.terminal_pace_ms,
             "ghost_enabled": config.ghost_enabled,
             "ghost_in_terminal": config.ghost_in_terminal,
+            "ghost_show_background": config.ghost_show_background,
+            "ghost_opacity": config.ghost_opacity,
             "private_mode": config.private_mode,
             "banking_strip_accents": config.banking_strip_accents,
             "process_remote_keys": config.process_remote_keys,
@@ -936,7 +968,8 @@ final class RustBridge {
         config = next
         updateFocusedAppClassification()
         applyConfigToSession()
-        ghostOverlay.applyTheme(next.theme)
+        ghostOverlay.applyAppearance(theme: next.theme, showBackground: next.ghost_show_background, opacity: next.ghost_opacity)
+        selectionIcon.applyTheme(next.theme)
         saveConfig()
     }
 
@@ -972,6 +1005,7 @@ final class RustBridge {
             queue: .main
         ) { [weak self] _ in
             guard let self = self else { return }
+            self.selectionIcon.dismiss()
             self.refreshFocusedApp(applySmartSwitch: true)
             if !self.listenerActive && AXIsProcessTrusted() {
                 self.installEventTap()
@@ -1051,13 +1085,6 @@ final class RustBridge {
         }
     }
 
-    private func postReselectLeft(count: Int) {
-        guard count > 0, count <= 120 else { return }
-        for _ in 0..<count {
-            postSyntheticKey(0x7B, flags: .maskShift) // Shift+Left
-        }
-    }
-
     private func postTextByChar(_ text: String) {
         for scalar in text.unicodeScalars {
             let units = Array(String(scalar).utf16)
@@ -1114,8 +1141,8 @@ final class RustBridge {
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self = self else { return }
 
-            // Path 0: Instant repeat cycle inside an active burst (zero 220ms Cmd+C wait).
-            let cached: (original: String, current: String, trailingWs: String, mode: String, origClip: String?, hadSelection: Bool, reselected: Bool, time: Date)? = {
+            // Path 0: Instant silent repeat cycle inside an active burst (no highlight sweep).
+            let cached: (original: String, current: String, trailingWs: String, mode: String, origClip: String?, hadSelection: Bool, canSmoothRepeat: Bool, axOrigin: Int?, time: Date)? = {
                 guard isRepeat else { return nil }
                 self.smartCaseLock.lock()
                 defer { self.smartCaseLock.unlock() }
@@ -1125,71 +1152,68 @@ final class RustBridge {
                 return nil
             }()
             if let cached = cached,
-               (!cached.hadSelection || cached.reselected),
+               (!cached.hadSelection || cached.canSmoothRepeat || cached.axOrigin != nil),
                typingTarget == nil || (!cached.hadSelection && cached.current + cached.trailingWs == typingTarget!.text + typingTarget!.trailingWs),
                let (nextText, nextMode) = self.callCycleSmartCase(text: cached.current, prevMode: cached.mode)
             {
                 let fullNext = nextText + cached.trailingWs
-                let oldFullLen = cached.current.count + cached.trailingWs.count
-                var nowReselected = false
+                let oldFull = cached.current + cached.trailingWs
+                let oldFullLen = oldFull.count
+                let nextSmooth = !nextText.contains("\n") && !nextText.contains("\r") && nextText.count <= 120
+                var nextAxOrigin: Int?
                 if cached.hadSelection {
-                    // Try AX direct replacement keeping selection highlighted first.
-                    let sysWide = AXUIElementCreateSystemWide()
-                    AXUIElementSetMessagingTimeout(sysWide, 0.08)
-                    var focusedRef: CFTypeRef?
-                    if AXUIElementCopyAttributeValue(sysWide, kAXFocusedUIElementAttribute as CFString, &focusedRef) == .success,
-                       let focused = focusedRef,
-                       CFGetTypeID(focused) == AXUIElementGetTypeID()
-                    {
-                        let el = focused as! AXUIElement
-                        AXUIElementSetMessagingTimeout(el, 0.08)
-                        var settable = DarwinBoolean(false)
-                        var rangeRef: CFTypeRef?
-                        if AXUIElementIsAttributeSettable(el, kAXSelectedTextAttribute as CFString, &settable) == .success,
-                           settable.boolValue,
-                           AXUIElementCopyAttributeValue(el, kAXSelectedTextRangeAttribute as CFString, &rangeRef) == .success,
-                           let rv = rangeRef,
-                           CFGetTypeID(rv) == AXValueGetTypeID()
+                    if let axOrigin = cached.axOrigin {
+                        // Silent atomic AX replacement at recorded range, leaving caret at end.
+                        let sysWide = AXUIElementCreateSystemWide()
+                        AXUIElementSetMessagingTimeout(sysWide, 0.08)
+                        var focusedRef: CFTypeRef?
+                        if AXUIElementCopyAttributeValue(sysWide, kAXFocusedUIElementAttribute as CFString, &focusedRef) == .success,
+                           let focused = focusedRef,
+                           CFGetTypeID(focused) == AXUIElementGetTypeID()
                         {
-                            var origRange = CFRange(location: 0, length: 0)
-                            if AXValueGetValue(rv as! AXValue, .cfRange, &origRange),
-                               origRange.length > 0,
+                            let el = focused as! AXUIElement
+                            AXUIElementSetMessagingTimeout(el, 0.08)
+                            var settable = DarwinBoolean(false)
+                            var targetRange = CFRange(location: axOrigin, length: cached.current.utf16.count)
+                            if AXUIElementIsAttributeSettable(el, kAXSelectedTextAttribute as CFString, &settable) == .success,
+                               settable.boolValue,
+                               let rangeVal = AXValueCreate(.cfRange, &targetRange),
+                               AXUIElementSetAttributeValue(el, kAXSelectedTextRangeAttribute as CFString, rangeVal) == .success,
                                AXUIElementSetAttributeValue(el, kAXSelectedTextAttribute as CFString, nextText as CFTypeRef) == .success
                             {
-                                var newRange = CFRange(location: origRange.location, length: nextText.utf16.count)
-                                if let newVal = AXValueCreate(.cfRange, &newRange) {
-                                    AXUIElementSetAttributeValue(el, kAXSelectedTextRangeAttribute as CFString, newVal)
+                                var caretRange = CFRange(location: axOrigin + nextText.utf16.count, length: 0)
+                                if let caretVal = AXValueCreate(.cfRange, &caretRange) {
+                                    AXUIElementSetAttributeValue(el, kAXSelectedTextRangeAttribute as CFString, caretVal)
                                 }
+                                nextAxOrigin = axOrigin
                                 self.smartCaseLock.lock()
-                                self.lastCaseCycle = (original: cached.original, current: nextText, trailingWs: "", mode: nextMode, origClip: cached.origClip, hadSelection: true, reselected: true, time: Date())
+                                self.lastCaseCycle = (original: cached.original, current: nextText, trailingWs: "", mode: nextMode, origClip: cached.origClip, hadSelection: true, canSmoothRepeat: nextSmooth, axOrigin: nextAxOrigin, time: Date())
                                 self.smartCaseLock.unlock()
                                 return
                             }
                         }
                     }
 
-                    let pasteboard = NSPasteboard.general
-                    DispatchQueue.main.sync {
-                        self.translateService.ignoreClipboardUntil = Date().addingTimeInterval(1.8)
-                    }
-                    _ = self.bumpClipboardRestoreGen()
-                    if !cached.reselected {
+                    if cached.canSmoothRepeat {
+                        self.replaceTypingSmooth(old: cached.current, new: nextText)
+                    } else {
+                        let pasteboard = NSPasteboard.general
+                        DispatchQueue.main.sync {
+                            self.translateService.ignoreClipboardUntil = Date().addingTimeInterval(1.8)
+                        }
+                        _ = self.bumpClipboardRestoreGen()
                         for _ in 0..<oldFullLen { self.postSyntheticKey(0x33, flags: []) }
                         usleep(14_000)
+                        pasteboard.clearContents()
+                        pasteboard.setString(fullNext, forType: .string)
+                        let pasteCount = pasteboard.changeCount
+                        self.postSyntheticKey(0x09, flags: .maskCommand) // Cmd+V
+                        usleep(105_000)
+                        self.restoreClipboardIfUnchanged(orig: cached.origClip, expectedCount: pasteCount)
                     }
-                    pasteboard.clearContents()
-                    pasteboard.setString(fullNext, forType: .string)
-                    let pasteCount = pasteboard.changeCount
-                    self.postSyntheticKey(0x09, flags: .maskCommand) // Cmd+V
-                    usleep(105_000)
-                    if fullNext.count <= 120 && !fullNext.contains("\n") {
-                        self.postReselectLeft(count: fullNext.count)
-                        nowReselected = true
-                    }
-                    self.restoreClipboardIfUnchanged(orig: cached.origClip, expectedCount: pasteCount)
                 } else {
-                    if fullNext.count <= 120 && !fullNext.contains("\n") {
-                        self.replaceTypingSmooth(old: cached.current + cached.trailingWs, new: fullNext)
+                    if fullNext.count <= 120 && !fullNext.contains("\n") && !fullNext.contains("\r") {
+                        self.replaceTypingSmooth(old: oldFull, new: fullNext)
                     } else {
                         for _ in 0..<oldFullLen { self.postSyntheticKey(0x33, flags: []) }
                         usleep(14_000)
@@ -1208,7 +1232,7 @@ final class RustBridge {
                     self.keyboard.replaceLineSuffix(backspaces: oldFullLen, text: fullNext)
                 }
                 self.smartCaseLock.lock()
-                self.lastCaseCycle = (original: cached.original, current: nextText, trailingWs: cached.trailingWs, mode: nextMode, origClip: cached.origClip, hadSelection: cached.hadSelection, reselected: nowReselected, time: Date())
+                self.lastCaseCycle = (original: cached.original, current: nextText, trailingWs: cached.trailingWs, mode: nextMode, origClip: cached.origClip, hadSelection: cached.hadSelection, canSmoothRepeat: nextSmooth, axOrigin: nextAxOrigin, time: Date())
                 self.smartCaseLock.unlock()
                 return
             }
@@ -1240,12 +1264,12 @@ final class RustBridge {
                 }
                 self.keyboard.replaceLineSuffix(backspaces: target.backspaces, text: fullNext)
                 self.smartCaseLock.lock()
-                self.lastCaseCycle = (original: target.text, current: nextText, trailingWs: target.trailingWs, mode: nextMode, origClip: origClip, hadSelection: false, reselected: false, time: Date())
+                self.lastCaseCycle = (original: target.text, current: nextText, trailingWs: target.trailingWs, mode: nextMode, origClip: origClip, hadSelection: false, canSmoothRepeat: false, axOrigin: nil, time: Date())
                 self.smartCaseLock.unlock()
                 return
             }
 
-            // Path 2: Native AX read/write when selection is exposed & settable.
+            // Path 2: Native AX silent read/write (collapse selection cleanly to end).
             let sysWide = AXUIElementCreateSystemWide()
             AXUIElementSetMessagingTimeout(sysWide, 0.1)
             var focusedRef: CFTypeRef?
@@ -1272,19 +1296,20 @@ final class RustBridge {
                        let (nextText, nextMode) = self.callCycleSmartCase(text: selected, prevMode: nil),
                        AXUIElementSetAttributeValue(el, kAXSelectedTextAttribute as CFString, nextText as CFTypeRef) == .success
                     {
-                        var newRange = CFRange(location: origRange.location, length: nextText.utf16.count)
-                        if let newVal = AXValueCreate(.cfRange, &newRange) {
-                            AXUIElementSetAttributeValue(el, kAXSelectedTextRangeAttribute as CFString, newVal)
+                        var caretRange = CFRange(location: origRange.location + nextText.utf16.count, length: 0)
+                        if let caretVal = AXValueCreate(.cfRange, &caretRange) {
+                            AXUIElementSetAttributeValue(el, kAXSelectedTextRangeAttribute as CFString, caretVal)
                         }
+                        let canSmooth = !nextText.contains("\n") && !nextText.contains("\r") && nextText.count <= 120
                         self.smartCaseLock.lock()
-                        self.lastCaseCycle = (original: selected, current: nextText, trailingWs: "", mode: nextMode, origClip: nil, hadSelection: true, reselected: true, time: Date())
+                        self.lastCaseCycle = (original: selected, current: nextText, trailingWs: "", mode: nextMode, origClip: nil, hadSelection: true, canSmoothRepeat: canSmooth, axOrigin: origRange.location, time: Date())
                         self.smartCaseLock.unlock()
                         return
                     }
                 }
             }
 
-            // Path 3: Universal Cmd+C / Cmd+V + Shift+Left re-select fallback.
+            // Path 3: Universal Cmd+C / Cmd+V silent fallback (zero highlight sweep).
             let pasteboard = NSPasteboard.general
             let previousClip = pasteboard.string(forType: .string)
             let beforeCount = pasteboard.changeCount
@@ -1310,14 +1335,10 @@ final class RustBridge {
                 let pasteCount = pasteboard.changeCount
                 self.postSyntheticKey(0x09, flags: .maskCommand) // Cmd+V
                 usleep(105_000)
-                var reselected = false
-                if nextText.count <= 120 && !nextText.contains("\n") {
-                    self.postReselectLeft(count: nextText.count)
-                    reselected = true
-                }
+                let canSmooth = !nextText.contains("\n") && !nextText.contains("\r") && nextText.count <= 120
                 self.restoreClipboardIfUnchanged(orig: previousClip, expectedCount: pasteCount)
                 self.smartCaseLock.lock()
-                self.lastCaseCycle = (original: selected, current: nextText, trailingWs: "", mode: nextMode, origClip: previousClip, hadSelection: true, reselected: reselected, time: Date())
+                self.lastCaseCycle = (original: selected, current: nextText, trailingWs: "", mode: nextMode, origClip: previousClip, hadSelection: true, canSmoothRepeat: canSmooth, axOrigin: nil, time: Date())
                 self.smartCaseLock.unlock()
                 return
             }

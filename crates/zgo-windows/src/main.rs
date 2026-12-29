@@ -23,6 +23,8 @@ mod ocr;
 #[cfg(windows)]
 mod secrets;
 #[cfg(windows)]
+mod selection_icon;
+#[cfg(windows)]
 mod sender;
 #[cfg(windows)]
 mod smart_case;
@@ -517,11 +519,18 @@ fn run_windows() {
     hook::set_shared(Arc::clone(&shared));
     focus::set_shared(Arc::clone(&shared));
     ghost_overlay::set_shared(Arc::clone(&shared));
+    selection_icon::set_shared(Arc::clone(&shared));
 
     let ghost_rx = ghost_overlay::init_channel();
     let ghost_thread = thread::Builder::new()
         .name("zgo-ghost".to_string())
         .spawn(move || ghost_overlay::run_ghost_loop(ghost_rx))
+        .ok();
+
+    let sel_icon_rx = selection_icon::init_channel();
+    let sel_icon_thread = thread::Builder::new()
+        .name("zgo-sel-icon".to_string())
+        .spawn(move || selection_icon::run_icon_loop(sel_icon_rx))
         .ok();
 
     let overlay_rx = translate_overlay::init_channel();
@@ -641,6 +650,7 @@ fn run_windows() {
     drop(tray_host);
 
     ghost_overlay::quit();
+    selection_icon::quit();
     translate_overlay::quit();
     translate_service::enqueue(translate_service::TranslateJob::Quit);
     tts::quit();
@@ -670,6 +680,9 @@ fn run_windows() {
         let _ = t.join();
     }
     if let Some(t) = ghost_thread {
+        let _ = t.join();
+    }
+    if let Some(t) = sel_icon_thread {
         let _ = t.join();
     }
     if let Some(t) = overlay_thread {

@@ -211,6 +211,8 @@ pub struct SharedApp {
     pub smart_switch_enabled: AtomicBool,
     pub dark_mode_active: AtomicBool,
     pub has_active_ghost: AtomicBool,
+    pub ghost_show_background: AtomicBool,
+    pub ghost_opacity: AtomicU8,
     pub vn_enabled: AtomicBool,
     pub cad_auto_clipboard: AtomicBool,
     pub cad_smart_mode: AtomicBool,
@@ -219,6 +221,7 @@ pub struct SharedApp {
     pub tr_hotkey_selection: AtomicU32,
     pub tr_hotkey_ocr: AtomicU32,
     pub tr_hotkey_panel: AtomicU32,
+    pub tr_selection_icon: AtomicBool,
     pub search_hotkey_packed: AtomicU32,
     pub compact_hotkey_packed: AtomicU32,
     pub rescue_hotkey_packed: AtomicU32,
@@ -269,6 +272,7 @@ impl SharedApp {
         let tr_hk_sel = encode_translate_hotkey(&translate_config.hotkey_selection);
         let tr_hk_ocr = encode_translate_hotkey(&translate_config.hotkey_ocr);
         let tr_hk_panel = encode_translate_hotkey(&translate_config.hotkey_quick_panel);
+        let tr_sel_icon = translate_config.selection_translate_icon;
         let search_hk = encode_search_hotkey(&config.search_hotkey);
         let compact_hk = encode_hotkey_preset(&config.compact_hotkey);
         let rescue_hk = encode_hotkey_preset(&config.rescue_hotkey);
@@ -322,6 +326,8 @@ impl SharedApp {
             smart_switch_enabled: AtomicBool::new(config.smart_switch),
             dark_mode_active: AtomicBool::new(dark_active),
             has_active_ghost: AtomicBool::new(false),
+            ghost_show_background: AtomicBool::new(config.ghost_show_background),
+            ghost_opacity: AtomicU8::new(config.ghost_opacity),
             vn_enabled: AtomicBool::new(config.enabled),
             cad_auto_clipboard: AtomicBool::new(config.cad_auto_clipboard),
             cad_smart_mode: AtomicBool::new(config.cad_smart_mode),
@@ -329,6 +335,7 @@ impl SharedApp {
             tr_hotkey_selection: AtomicU32::new(tr_hk_sel),
             tr_hotkey_ocr: AtomicU32::new(tr_hk_ocr),
             tr_hotkey_panel: AtomicU32::new(tr_hk_panel),
+            tr_selection_icon: AtomicBool::new(tr_sel_icon),
             search_hotkey_packed: AtomicU32::new(search_hk),
             compact_hotkey_packed: AtomicU32::new(compact_hk),
             rescue_hotkey_packed: AtomicU32::new(rescue_hk),
@@ -371,6 +378,8 @@ impl SharedApp {
             encode_translate_hotkey(&tcfg.hotkey_quick_panel),
             Ordering::Release,
         );
+        self.tr_selection_icon
+            .store(tcfg.selection_translate_icon, Ordering::Release);
     }
 
     pub fn sync_hot_atomics(&self, config: &AppConfig, active_name: &str) {
@@ -445,6 +454,10 @@ impl SharedApp {
             .store(config.smart_switch, Ordering::Release);
         self.dark_mode_active
             .store(resolve_is_dark(config.theme), Ordering::Release);
+        self.ghost_show_background
+            .store(config.ghost_show_background, Ordering::Release);
+        self.ghost_opacity
+            .store(config.ghost_opacity.clamp(15, 100), Ordering::Release);
 
         if !active_name.is_empty() {
             let excluded = config.is_excluded_app(active_name);
@@ -667,6 +680,7 @@ impl SharedApp {
                     zgo_translate::TonePreset::Concise => "concise",
                 }
                 .to_string(),
+                selection_translate_icon: tcfg.selection_translate_icon,
                 auto_clipboard: tcfg.auto_clipboard,
                 show_original_in_overlay: tcfg.show_original_in_overlay,
                 overlay_auto_hide_sec: tcfg.overlay_auto_hide_sec,
@@ -752,6 +766,8 @@ impl SharedApp {
             terminal_pace_ms: config.terminal_pace_ms,
             ghost_enabled: config.ghost_enabled,
             ghost_in_terminal: config.ghost_in_terminal,
+            ghost_show_background: config.ghost_show_background,
+            ghost_opacity: config.ghost_opacity,
             private_mode: config.private_mode,
             banking_strip_accents: config.banking_strip_accents,
             process_remote_keys: config.process_remote_keys,
