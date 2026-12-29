@@ -1,0 +1,1082 @@
+{
+  ".github/workflows/ci.yml": {
+    "mtime": 1798168189.2912872,
+    "seen": 1798538295.085727,
+    "ast_hash": "e2ee963567df657a13196f46028a12b9",
+    "semantic_hash": ""
+  },
+  ".github/workflows/release.yml": {
+    "mtime": 1798542094.742889,
+    "seen": 1798542935.964759,
+    "ast_hash": "ebbb5003036d0053c7391833bba504e5",
+    "semantic_hash": ""
+  },
+  "Cargo.toml": {
+    "mtime": 1798542094.7407284,
+    "seen": 1798542935.964761,
+    "ast_hash": "b6f53b76212204f44516eec94864f3cf",
+    "semantic_hash": ""
+  },
+  "crates/zgo-clipboard/Cargo.toml": {
+    "mtime": 1798425820.07237,
+    "seen": 1798538295.085731,
+    "ast_hash": "332ea4871801f1de536242582d738ad4",
+    "semantic_hash": ""
+  },
+  "crates/zgo-clipboard/src/classify.rs": {
+    "mtime": 1798425820.136061,
+    "seen": 1798538295.085732,
+    "ast_hash": "4ff31f6e66653a031889497f2b5546ed",
+    "semantic_hash": ""
+  },
+  "crates/zgo-clipboard/src/lib.rs": {
+    "mtime": 1798425856.913444,
+    "seen": 1798538295.0857332,
+    "ast_hash": "5de3a2b797f65b9eefacee0b4596be7f",
+    "semantic_hash": ""
+  },
+  "crates/zgo-clipboard/src/model.rs": {
+    "mtime": 1798425820.1085496,
+    "seen": 1798538295.0857332,
+    "ast_hash": "12e916f4cecbd6a535fd5099e5e155f7",
+    "semantic_hash": ""
+  },
+  "crates/zgo-clipboard/src/search.rs": {
+    "mtime": 1798426524.273365,
+    "seen": 1798538295.085734,
+    "ast_hash": "9f33fcbc331ede0e0b6e2800cb25fa48",
+    "semantic_hash": ""
+  },
+  "crates/zgo-clipboard/src/store.rs": {
+    "mtime": 1798426524.2752507,
+    "seen": 1798538295.0857348,
+    "ast_hash": "04301f100cf7eefc8cff0b4d7118c5e8",
+    "semantic_hash": ""
+  },
+  "crates/zgo-clipboard/src/transform.rs": {
+    "mtime": 1798426524.2756732,
+    "seen": 1798538295.0857348,
+    "ast_hash": "de502857882cf8609baf9cdd7ed1b237",
+    "semantic_hash": ""
+  },
+  "crates/zgo-clipboard/tests/clipboard_tests.rs": {
+    "mtime": 1798426524.2768564,
+    "seen": 1798538295.085736,
+    "ast_hash": "2faf15dcd547a79813967d27ea23f5f0",
+    "semantic_hash": ""
+  },
+  "crates/zgo-core/Cargo.toml": {
+    "mtime": 1798192007.8140671,
+    "seen": 1798538295.085736,
+    "ast_hash": "43c752284ff4bb78548fc31a436e0dfd",
+    "semantic_hash": ""
+  },
+  "crates/zgo-core/src/compounds.rs": {
+    "mtime": 1798213536.490429,
+    "seen": 1798538295.085737,
+    "ast_hash": "90f41c1d8fcf5db4c682a7ab532f25f0",
+    "semantic_hash": ""
+  },
+  "crates/zgo-core/src/config.rs": {
+    "mtime": 1798540649.3575556,
+    "seen": 1798542935.9649248,
+    "ast_hash": "c8884b48267ce64ec2b9292ffaa82cab",
+    "semantic_hash": ""
+  },
+  "crates/zgo-core/src/context.rs": {
+    "mtime": 1798214534.1681943,
+    "seen": 1798538295.085738,
+    "ast_hash": "901d80519d238726c06a552f69897fdd",
+    "semantic_hash": ""
+  },
+  "crates/zgo-core/src/convert.rs": {
+    "mtime": 1798447036.6044533,
+    "seen": 1798538295.085738,
+    "ast_hash": "2c72b3f45787317e717d35b43a7e076a",
+    "semantic_hash": ""
+  },
+  "crates/zgo-core/src/english_check.rs": {
+    "mtime": 1798192247.7949424,
+    "seen": 1798538295.085739,
+    "ast_hash": "5c702ce8cb922855b25fb77dd945e2db",
+    "semantic_hash": ""
+  },
+  "crates/zgo-core/src/error.rs": {
+    "mtime": 1798167576.8878822,
+    "seen": 1798538295.085739,
+    "ast_hash": "51d024acb402617133e1d6249c6a2b79",
+    "semantic_hash": ""
+  },
+  "crates/zgo-core/src/lexicon.rs": {
+    "mtime": 1798223563.4877796,
+    "seen": 1798538295.08574,
+    "ast_hash": "598b4de77c7b56253788f4ead50619d5",
+    "semantic_hash": ""
+  },
+  "crates/zgo-core/src/lib.rs": {
+    "mtime": 1798451819.7637959,
+    "seen": 1798538295.08574,
+    "ast_hash": "3ccdca3f98efa87a2f8a4d09e33f8737",
+    "semantic_hash": ""
+  },
+  "crates/zgo-core/src/session.rs": {
+    "mtime": 1798512990.274897,
+    "seen": 1798538295.085741,
+    "ast_hash": "8d0c5b5da91f492f0cd5626543d44f2b",
+    "semantic_hash": ""
+  },
+  "crates/zgo-core/src/smart.rs": {
+    "mtime": 1798426524.3061593,
+    "seen": 1798538295.085741,
+    "ast_hash": "785b1a7bed688e674cae72dd38d5b5c1",
+    "semantic_hash": ""
+  },
+  "crates/zgo-core/src/syllable.rs": {
+    "mtime": 1798221606.228445,
+    "seen": 1798538295.085742,
+    "ast_hash": "1d2ad8f20097128e68320cc5747db691",
+    "semantic_hash": ""
+  },
+  "crates/zgo-core/src/updater.rs": {
+    "mtime": 1798451907.9159162,
+    "seen": 1798538295.0857432,
+    "ast_hash": "c0c687651c6208df1b95cc01a2bab43a",
+    "semantic_hash": ""
+  },
+  "crates/zgo-core/tests/core_tests.rs": {
+    "mtime": 1798513067.896888,
+    "seen": 1798538295.0857432,
+    "ast_hash": "258a77be39a16c8f11751776449a2f8d",
+    "semantic_hash": ""
+  },
+  "crates/zgo-ffi/Cargo.toml": {
+    "mtime": 1798540940.218699,
+    "seen": 1798542935.96509,
+    "ast_hash": "b6f8b77fc8c6599cf80d0e71422e44aa",
+    "semantic_hash": ""
+  },
+  "crates/zgo-ffi/include/zgo_ffi.h": {
+    "mtime": 1798540966.414982,
+    "seen": 1798542935.965091,
+    "ast_hash": "ffa8014ad9d2d3a12aa5431bc5742fcb",
+    "semantic_hash": ""
+  },
+  "crates/zgo-ffi/src/host.rs": {
+    "mtime": 1798426229.5353203,
+    "seen": 1798538295.0857449,
+    "ast_hash": "df212e06fb86a60bb5eb8427ef92c3eb",
+    "semantic_hash": ""
+  },
+  "crates/zgo-ffi/src/lib.rs": {
+    "mtime": 1798542132.8489814,
+    "seen": 1798542935.965107,
+    "ast_hash": "f502df8b12f9a35e5b61dd2151bbeedb",
+    "semantic_hash": ""
+  },
+  "crates/zgo-search/Cargo.toml": {
+    "mtime": 1798192131.2095957,
+    "seen": 1798538295.0857458,
+    "ast_hash": "79e4dcace07e83e1a378b033ff918ca3",
+    "semantic_hash": ""
+  },
+  "crates/zgo-search/src/cache.rs": {
+    "mtime": 1798213640.8825681,
+    "seen": 1798538295.0857458,
+    "ast_hash": "9c222c9851ccf45dcf34da05710a897a",
+    "semantic_hash": ""
+  },
+  "crates/zgo-search/src/config.rs": {
+    "mtime": 1798192054.6277764,
+    "seen": 1798538295.085747,
+    "ast_hash": "fab6ed35a030ffd205962739df166e73",
+    "semantic_hash": ""
+  },
+  "crates/zgo-search/src/engine.rs": {
+    "mtime": 1798213640.9142709,
+    "seen": 1798538295.085747,
+    "ast_hash": "713988c26bf294f74683f4a22df02401",
+    "semantic_hash": ""
+  },
+  "crates/zgo-search/src/extract.rs": {
+    "mtime": 1798192260.3623753,
+    "seen": 1798538295.085748,
+    "ast_hash": "b9c352ba3e0dbba7e3e954d5599bd92c",
+    "semantic_hash": ""
+  },
+  "crates/zgo-search/src/filetypes.rs": {
+    "mtime": 1798191944.4032896,
+    "seen": 1798538295.085748,
+    "ast_hash": "42b2c71bdb31f164d7d39905409c1aba",
+    "semantic_hash": ""
+  },
+  "crates/zgo-search/src/lib.rs": {
+    "mtime": 1798213640.9153543,
+    "seen": 1798538295.085749,
+    "ast_hash": "94136870f689b252bd399044dd218bf6",
+    "semantic_hash": ""
+  },
+  "crates/zgo-search/src/query.rs": {
+    "mtime": 1798192260.3628366,
+    "seen": 1798538295.085749,
+    "ast_hash": "1200c224e6718433c0cdd92d8bf1dee1",
+    "semantic_hash": ""
+  },
+  "crates/zgo-search/src/table.rs": {
+    "mtime": 1798213641.1233947,
+    "seen": 1798538295.08575,
+    "ast_hash": "0602025082634002602a14ad9b76f44e",
+    "semantic_hash": ""
+  },
+  "crates/zgo-search/src/text.rs": {
+    "mtime": 1798192247.82989,
+    "seen": 1798538295.08575,
+    "ast_hash": "fe7a2ebcd837f80805a464d3703a6eec",
+    "semantic_hash": ""
+  },
+  "crates/zgo-search/src/usage.rs": {
+    "mtime": 1798192007.9701219,
+    "seen": 1798538295.085751,
+    "ast_hash": "10e93f7063ad17b1477dec432eb1f3f1",
+    "semantic_hash": ""
+  },
+  "crates/zgo-search/tests/search_tests.rs": {
+    "mtime": 1798213640.9161737,
+    "seen": 1798538295.085751,
+    "ast_hash": "d18f80245e5c25b1a3a811f284809d1c",
+    "semantic_hash": ""
+  },
+  "crates/zgo-translate/Cargo.toml": {
+    "mtime": 1798175145.5371065,
+    "seen": 1798538295.085752,
+    "ast_hash": "9220b3c0764c3c76a67361259d8255d7",
+    "semantic_hash": ""
+  },
+  "crates/zgo-translate/src/chunk.rs": {
+    "mtime": 1798214171.9861183,
+    "seen": 1798538295.085752,
+    "ast_hash": "f2986589fe73b34c16345b4e47d698a9",
+    "semantic_hash": ""
+  },
+  "crates/zgo-translate/src/config.rs": {
+    "mtime": 1798512612.9514532,
+    "seen": 1798538295.0857532,
+    "ast_hash": "37660d10f74711c4d2685a923dd5e99e",
+    "semantic_hash": ""
+  },
+  "crates/zgo-translate/src/crypto.rs": {
+    "mtime": 1798175145.8839319,
+    "seen": 1798538295.0857542,
+    "ast_hash": "823d2ef492cac47290c6e1bfb934ca51",
+    "semantic_hash": ""
+  },
+  "crates/zgo-translate/src/dispatch.rs": {
+    "mtime": 1798213781.3562646,
+    "seen": 1798538295.0857542,
+    "ast_hash": "3b6278d5d9b7e0a26c69bf213daed990",
+    "semantic_hash": ""
+  },
+  "crates/zgo-translate/src/engine.rs": {
+    "mtime": 1798213781.3998885,
+    "seen": 1798538295.0857549,
+    "ast_hash": "266a0f413523408ca1b709cb17152fea",
+    "semantic_hash": ""
+  },
+  "crates/zgo-translate/src/error.rs": {
+    "mtime": 1798175145.7156167,
+    "seen": 1798538295.0857549,
+    "ast_hash": "8e0b590a2932871bdde617333d1d99fe",
+    "semantic_hash": ""
+  },
+  "crates/zgo-translate/src/glossary.rs": {
+    "mtime": 1798214144.008205,
+    "seen": 1798538295.0857558,
+    "ast_hash": "17299d481c61deead6f5a27bc6bf8ea2",
+    "semantic_hash": ""
+  },
+  "crates/zgo-translate/src/language.rs": {
+    "mtime": 1798213781.4022214,
+    "seen": 1798538295.0857558,
+    "ast_hash": "a1fc3d286ccd77498df821799ff53464",
+    "semantic_hash": ""
+  },
+  "crates/zgo-translate/src/lib.rs": {
+    "mtime": 1798213781.403144,
+    "seen": 1798538295.085757,
+    "ast_hash": "eefb3e8bd1ba85eded1f6d9fd13f67e9",
+    "semantic_hash": ""
+  },
+  "crates/zgo-translate/src/preprocess.rs": {
+    "mtime": 1798213781.6651015,
+    "seen": 1798538295.085757,
+    "ast_hash": "0e1ade90053039a944b3e0264149cc3a",
+    "semantic_hash": ""
+  },
+  "crates/zgo-translate/src/providers.rs": {
+    "mtime": 1798213781.4039915,
+    "seen": 1798538295.085758,
+    "ast_hash": "063d306bf0b633635481e7e4766644fe",
+    "semantic_hash": ""
+  },
+  "crates/zgo-translate/tests/translate_tests.rs": {
+    "mtime": 1798214202.3817914,
+    "seen": 1798538295.085758,
+    "ast_hash": "668126a66c1da803c88ba1740c9ed24d",
+    "semantic_hash": ""
+  },
+  "crates/zgo-ui/Cargo.toml": {
+    "mtime": 1798167370.9981227,
+    "seen": 1798538295.085759,
+    "ast_hash": "c360572004b5b8ca2686fe1ba9b03686",
+    "semantic_hash": ""
+  },
+  "crates/zgo-ui/src/lib.rs": {
+    "mtime": 1798541312.4880338,
+    "seen": 1798542935.9655051,
+    "ast_hash": "d223777825d2ced40ce0633edc7d1bb6",
+    "semantic_hash": ""
+  },
+  "crates/zgo-windows/Cargo.toml": {
+    "mtime": 1798541138.7127545,
+    "seen": 1798542935.965506,
+    "ast_hash": "dfff8c410c7bb53a369009f55e50985b",
+    "semantic_hash": ""
+  },
+  "crates/zgo-windows/build.rs": {
+    "mtime": 1798542094.7417092,
+    "seen": 1798542935.965506,
+    "ast_hash": "9b26b72a427a9d3ff3ef8b4a9170aa48",
+    "semantic_hash": ""
+  },
+  "crates/zgo-windows/src/autostart.rs": {
+    "mtime": 1798174731.36767,
+    "seen": 1798538295.085761,
+    "ast_hash": "3585e8faf9157a909dc99b677d54a192",
+    "semantic_hash": ""
+  },
+  "crates/zgo-windows/src/cad_bridge.rs": {
+    "mtime": 1798189506.2903066,
+    "seen": 1798538295.085761,
+    "ast_hash": "fa865b67f8fbbeabfb83f8a136279edf",
+    "semantic_hash": ""
+  },
+  "crates/zgo-windows/src/capture.rs": {
+    "mtime": 1798541665.1974964,
+    "seen": 1798542935.965537,
+    "ast_hash": "a1643b36bfd4a8045eda8abb465b8938",
+    "semantic_hash": ""
+  },
+  "crates/zgo-windows/src/clipboard.rs": {
+    "mtime": 1798426524.3848934,
+    "seen": 1798538295.085762,
+    "ast_hash": "87ec1c8839f71eceef39cb5e7bc88bde",
+    "semantic_hash": ""
+  },
+  "crates/zgo-windows/src/diag.rs": {
+    "mtime": 1798180535.4889486,
+    "seen": 1798538295.085763,
+    "ast_hash": "63a409f0454bd5a272a6aa790128d7d1",
+    "semantic_hash": ""
+  },
+  "crates/zgo-windows/src/field_probe.rs": {
+    "mtime": 1798214691.2924988,
+    "seen": 1798538295.085763,
+    "ast_hash": "41a1133a115fec2d2d0bf0cd883571bc",
+    "semantic_hash": ""
+  },
+  "crates/zgo-windows/src/focus.rs": {
+    "mtime": 1798512612.9563406,
+    "seen": 1798538295.0857642,
+    "ast_hash": "b5efb94f2e1da944f8e6aced30a54cb5",
+    "semantic_hash": ""
+  },
+  "crates/zgo-windows/src/ghost_overlay.rs": {
+    "mtime": 1798512700.4888084,
+    "seen": 1798538295.0857642,
+    "ast_hash": "b17fd932db8ad7be1dcbc9a389f4a872",
+    "semantic_hash": ""
+  },
+  "crates/zgo-windows/src/hook.rs": {
+    "mtime": 1798541196.6905878,
+    "seen": 1798542935.965609,
+    "ast_hash": "ebf7d46733a4aca65e9de73869cbc31b",
+    "semantic_hash": ""
+  },
+  "crates/zgo-windows/src/main.rs": {
+    "mtime": 1798541227.412766,
+    "seen": 1798542935.965609,
+    "ast_hash": "5c4f93d0fd3f5f5df695df6c952f0d5c",
+    "semantic_hash": ""
+  },
+  "crates/zgo-windows/src/ocr.rs": {
+    "mtime": 1798542132.96688,
+    "seen": 1798542935.96561,
+    "ast_hash": "9788ca7e2fcb38df7484132c0d192183",
+    "semantic_hash": ""
+  },
+  "crates/zgo-windows/src/secrets.rs": {
+    "mtime": 1798175533.4961061,
+    "seen": 1798538295.0857658,
+    "ast_hash": "dac34708ca13dc314423af177c8bf019",
+    "semantic_hash": ""
+  },
+  "crates/zgo-windows/src/selection_icon.rs": {
+    "mtime": 1798512717.392763,
+    "seen": 1798538295.085767,
+    "ast_hash": "a06940021d6c7cc46523184689dbed03",
+    "semantic_hash": ""
+  },
+  "crates/zgo-windows/src/sender.rs": {
+    "mtime": 1798451860.310944,
+    "seen": 1798538295.085767,
+    "ast_hash": "5a9403dd1b9f829513ce4cc7c0ba476f",
+    "semantic_hash": ""
+  },
+  "crates/zgo-windows/src/smart_case.rs": {
+    "mtime": 1798512410.202298,
+    "seen": 1798538295.085768,
+    "ast_hash": "4bc065debacd2468785b011515ea9212",
+    "semantic_hash": ""
+  },
+  "crates/zgo-windows/src/state.rs": {
+    "mtime": 1798541196.6578178,
+    "seen": 1798542935.9656692,
+    "ast_hash": "c9bc8e681f81e7cfbe1b47ac176dea32",
+    "semantic_hash": ""
+  },
+  "crates/zgo-windows/src/translate_overlay.rs": {
+    "mtime": 1798455185.7462592,
+    "seen": 1798538295.085769,
+    "ast_hash": "7b3a13889be1fa48fdccbff5678e28a9",
+    "semantic_hash": ""
+  },
+  "crates/zgo-windows/src/translate_service.rs": {
+    "mtime": 1798542132.98986,
+    "seen": 1798542935.965684,
+    "ast_hash": "822381f4a87c13a44c870617e6f6599d",
+    "semantic_hash": ""
+  },
+  "crates/zgo-windows/src/tray.rs": {
+    "mtime": 1798541227.46231,
+    "seen": 1798542935.965684,
+    "ast_hash": "64878c4288fec05adec61e67baf8b329",
+    "semantic_hash": ""
+  },
+  "crates/zgo-windows/src/tts.rs": {
+    "mtime": 1798178053.9422114,
+    "seen": 1798538295.085771,
+    "ast_hash": "0f8048f76540e3fc7844e70f8db2dee6",
+    "semantic_hash": ""
+  },
+  "crates/zgo-windows/src/updater.rs": {
+    "mtime": 1798451908.0284863,
+    "seen": 1798538295.085771,
+    "ast_hash": "019128890f87e358fe49065fce102451",
+    "semantic_hash": ""
+  },
+  "crates/zgo-windows/src/webview.rs": {
+    "mtime": 1798542133.0363219,
+    "seen": 1798542935.965716,
+    "ast_hash": "f3075ebebc032479d0ac748ee07166e8",
+    "semantic_hash": ""
+  },
+  "platforms/macos/Sources/AppDelegate.swift": {
+    "mtime": 1798541440.1567476,
+    "seen": 1798542935.965717,
+    "ast_hash": "18957949e051bc94fb2d954476a81d20",
+    "semantic_hash": ""
+  },
+  "platforms/macos/Sources/CaptureService.swift": {
+    "mtime": 1798541425.307006,
+    "seen": 1798542935.965718,
+    "ast_hash": "9fcb3adcb332fbfd591f06b3ec1e457b",
+    "semantic_hash": ""
+  },
+  "platforms/macos/Sources/ClipboardService.swift": {
+    "mtime": 1798426469.4619396,
+    "seen": 1798538295.085773,
+    "ast_hash": "28c2b36a21b0b61b64454fb451c8bd9e",
+    "semantic_hash": ""
+  },
+  "platforms/macos/Sources/Concurrency.swift": {
+    "mtime": 1798215018.7804778,
+    "seen": 1798538295.0857742,
+    "ast_hash": "7e4df0145b7bad0bf98a46aa7618834b",
+    "semantic_hash": ""
+  },
+  "platforms/macos/Sources/FocusProbe.swift": {
+    "mtime": 1798222179.079145,
+    "seen": 1798538295.0857742,
+    "ast_hash": "73ffbff7ddc0dd2afb5237c6a3d67d7c",
+    "semantic_hash": ""
+  },
+  "platforms/macos/Sources/GhostOverlayController.swift": {
+    "mtime": 1798512468.9476523,
+    "seen": 1798538295.0857751,
+    "ast_hash": "2c363d3555328386b5328c399bf9030f",
+    "semantic_hash": ""
+  },
+  "platforms/macos/Sources/KeyboardTap.swift": {
+    "mtime": 1798541440.1090956,
+    "seen": 1798542935.9657779,
+    "ast_hash": "af4afb50bbd32d0ef3ae3fb2c5fbf843",
+    "semantic_hash": ""
+  },
+  "platforms/macos/Sources/MenuBarBadge.swift": {
+    "mtime": 1798217124.6311657,
+    "seen": 1798538295.0857759,
+    "ast_hash": "318d44edb6c14cbab921e57a3829992e",
+    "semantic_hash": ""
+  },
+  "platforms/macos/Sources/RustBridge.swift": {
+    "mtime": 1798541757.9239,
+    "seen": 1798542935.965795,
+    "ast_hash": "285e535a2db248cc6ae07e2b58926488",
+    "semantic_hash": ""
+  },
+  "platforms/macos/Sources/SelectionIconController.swift": {
+    "mtime": 1798512576.4859703,
+    "seen": 1798538295.0857768,
+    "ast_hash": "6262deab29651fcf9d19312b9e29c63a",
+    "semantic_hash": ""
+  },
+  "platforms/macos/Sources/SettingsWindowController.swift": {
+    "mtime": 1798542127.2906187,
+    "seen": 1798542935.965811,
+    "ast_hash": "a03a6d9f2ee4b1e6d6eda75a5ea961c3",
+    "semantic_hash": ""
+  },
+  "platforms/macos/Sources/TranslateOverlayController.swift": {
+    "mtime": 1798175648.3883784,
+    "seen": 1798538295.085778,
+    "ast_hash": "bab942be33c7e7c5674b0cabbef24d51",
+    "semantic_hash": ""
+  },
+  "platforms/macos/Sources/TranslateService.swift": {
+    "mtime": 1798512639.6482716,
+    "seen": 1798538295.085779,
+    "ast_hash": "c49bff0328515b028ec05effcc9b1eed",
+    "semantic_hash": ""
+  },
+  "platforms/macos/Sources/UpdateSignature.swift": {
+    "mtime": 1798217576.838799,
+    "seen": 1798538295.085779,
+    "ast_hash": "28a172be2323739172a5b60d702a04d7",
+    "semantic_hash": ""
+  },
+  "platforms/macos/Sources/Updater.swift": {
+    "mtime": 1798451882.5482583,
+    "seen": 1798538295.08578,
+    "ast_hash": "09c7b7c825ae7189f8ef7399eb9a8f17",
+    "semantic_hash": ""
+  },
+  "platforms/macos/Sources/ZgoConfig.swift": {
+    "mtime": 1798541463.301498,
+    "seen": 1798542935.9658701,
+    "ast_hash": "a936d737a125241abefcc271045a1673",
+    "semantic_hash": ""
+  },
+  "platforms/macos/Sources/main.swift": {
+    "mtime": 1798167947.3539152,
+    "seen": 1798538295.085781,
+    "ast_hash": "4101d162298b6cf498a162030c1fc66a",
+    "semantic_hash": ""
+  },
+  "scripts/build-macos.sh": {
+    "mtime": 1798541440.0062585,
+    "seen": 1798542935.965885,
+    "ast_hash": "df13daa9bfe0e707c852b1945efc91a4",
+    "semantic_hash": ""
+  },
+  "scripts/build-windows.sh": {
+    "mtime": 1798542094.743907,
+    "seen": 1798542935.9658859,
+    "ast_hash": "ef5d6c8dfd51c22eb606edad4b142544",
+    "semantic_hash": ""
+  },
+  "scripts/bump-version.sh": {
+    "mtime": 1798193813.7727146,
+    "seen": 1798538295.085783,
+    "ast_hash": "f177855d2882f4ad42de810260ca94fe",
+    "semantic_hash": ""
+  },
+  "scripts/release-macos.sh": {
+    "mtime": 1798381876.9659162,
+    "seen": 1798538295.085783,
+    "ast_hash": "b01260735c8471197df079a714347c4b",
+    "semantic_hash": ""
+  },
+  "scripts/release_scan.py": {
+    "mtime": 1798381876.9663062,
+    "seen": 1798538295.085784,
+    "ast_hash": "769be6bcfbc41ac83c8f3e3caf50180e",
+    "semantic_hash": ""
+  },
+  "scripts/setup-macos-signing.sh": {
+    "mtime": 1798218251.547635,
+    "seen": 1798538295.085784,
+    "ast_hash": "f0ddccdf60e919a981ef03515a7f4004",
+    "semantic_hash": ""
+  },
+  "scripts/sync_to_brain.sh": {
+    "mtime": 1798193865.9983099,
+    "seen": 1798538295.0857852,
+    "ast_hash": "e645d1fa7b22133babcc0f5f8f3334a0",
+    "semantic_hash": ""
+  },
+  "scripts/windows/zgo-diagnose.ps1": {
+    "mtime": 1798180541.678291,
+    "seen": 1798538295.0857852,
+    "ast_hash": "ffa1121d667e8cbf50874df05524b659",
+    "semantic_hash": ""
+  },
+  "tools/key-trace/main.swift": {
+    "mtime": 1798219759.3041403,
+    "seen": 1798538295.085786,
+    "ast_hash": "57e6673df9908f47141c20d82b03725c",
+    "semantic_hash": ""
+  },
+  "tools/key-trace/run.sh": {
+    "mtime": 1798218849.5549862,
+    "seen": 1798538295.085786,
+    "ast_hash": "b0b3356e6c929f76294e561c794985d2",
+    "semantic_hash": ""
+  },
+  "AGENTS.md": {
+    "mtime": 1798381876.9641013,
+    "seen": 1798538295.0857868,
+    "ast_hash": "1b5b8832cc0765ebc8d34ae3a41fc228",
+    "semantic_hash": ""
+  },
+  "GEMINI.md": {
+    "mtime": 1798381876.9648683,
+    "seen": 1798538295.0857868,
+    "ast_hash": "cae7ec0099479ce99666270f380d5d0c",
+    "semantic_hash": ""
+  },
+  "LICENSES/CC-BY-SA-4.0.txt": {
+    "mtime": 1798167362.0881743,
+    "seen": 1798538295.085788,
+    "ast_hash": "7130783469368ceb248a4f03e89ea4b8",
+    "semantic_hash": ""
+  },
+  "LICENSES/GPL-3.0-or-later.txt": {
+    "mtime": 1798167362.0889518,
+    "seen": 1798538295.085788,
+    "ast_hash": "e49f4652534af377a713df3d9dec60cb",
+    "semantic_hash": ""
+  },
+  "LICENSES/LGPL-2.1-or-later.txt": {
+    "mtime": 1798167362.0897036,
+    "seen": 1798538295.085789,
+    "ast_hash": "2a4f4fd2128ea2f65047ee63fbca9f68",
+    "semantic_hash": ""
+  },
+  "LICENSES/ODC-By-1.0.txt": {
+    "mtime": 1798167362.0903938,
+    "seen": 1798538295.085789,
+    "ast_hash": "3f2f9df7619f1e43eadba2b5c617542e",
+    "semantic_hash": ""
+  },
+  "MEMORY.md": {
+    "mtime": 1798542929.0191507,
+    "seen": 1798542935.966061,
+    "ast_hash": "e9e286687a05dde3c065e6466aa6443d",
+    "semantic_hash": ""
+  },
+  "README.md": {
+    "mtime": 1798542094.746961,
+    "seen": 1798542935.966062,
+    "ast_hash": "65e509e9d82a3c3665ee124030fe71a7",
+    "semantic_hash": ""
+  },
+  "assets/dictionaries/english-common.txt": {
+    "mtime": 1798167362.0672503,
+    "seen": 1798538295.0857909,
+    "ast_hash": "dc88c6af994fa7886da0d3d1082406b6",
+    "semantic_hash": ""
+  },
+  "assets/dictionaries/keep-words.txt": {
+    "mtime": 1798167362.0713763,
+    "seen": 1798538295.085792,
+    "ast_hash": "3b699eea60481178fcfa9cc9a6a9f150",
+    "semantic_hash": ""
+  },
+  "assets/dictionaries/vi-compounds.txt": {
+    "mtime": 1798213468.1380002,
+    "seen": 1798538295.085792,
+    "ast_hash": "277cf0bba2e3a0ad8e4b3a5453266fba",
+    "semantic_hash": ""
+  },
+  "crates/zgo-ui/assets/capture.html": {
+    "mtime": 1798541337.310059,
+    "seen": 1798542935.966103,
+    "ast_hash": "7a709ea4f6c3178c56d467f9044aa4fe",
+    "semantic_hash": ""
+  },
+  "crates/zgo-ui/assets/clipboard.html": {
+    "mtime": 1798426314.4523256,
+    "seen": 1798538295.085793,
+    "ast_hash": "0a81dcf714c854cbcc02d52baa0461c1",
+    "semantic_hash": ""
+  },
+  "crates/zgo-ui/assets/compact.html": {
+    "mtime": 1798542094.7445815,
+    "seen": 1798542935.9661188,
+    "ast_hash": "413b478eddbc6c5e4511bc17ab0694f3",
+    "semantic_hash": ""
+  },
+  "crates/zgo-ui/assets/index.html": {
+    "mtime": 1798542094.745807,
+    "seen": 1798542935.96612,
+    "ast_hash": "bbc28ca80c0cff6fcf5257c59018049e",
+    "semantic_hash": ""
+  },
+  "crates/zgo-ui/assets/permissions.html": {
+    "mtime": 1798275521.7895887,
+    "seen": 1798538295.0857952,
+    "ast_hash": "7a5c259c92b554059a4911d47d8595aa",
+    "semantic_hash": ""
+  },
+  "crates/zgo-ui/assets/search.html": {
+    "mtime": 1798275521.7130497,
+    "seen": 1798538295.0857952,
+    "ast_hash": "26c95c4aa20bb478a28a53dbdd2453ea",
+    "semantic_hash": ""
+  },
+  "crates/zgo-ui/assets/translate.html": {
+    "mtime": 1798275521.656977,
+    "seen": 1798538295.085796,
+    "ast_hash": "3af2592fcfc84c7c1313d54beeed40f0",
+    "semantic_hash": ""
+  },
+  "docs/ARCHITECTURE_DECISIONS.md": {
+    "mtime": 1798542908.1196003,
+    "seen": 1798542935.966165,
+    "ast_hash": "4d1b0262b68fe7ba6f72c37af6a23ef8",
+    "semantic_hash": ""
+  },
+  "docs/LESSONS_LEARNED.md": {
+    "mtime": 1798542908.118392,
+    "seen": 1798542935.966166,
+    "ast_hash": "573ab96fb142cf37ef5d9ab0951275a6",
+    "semantic_hash": ""
+  },
+  "docs/OCR_SCANNER_RESEARCH.md": {
+    "mtime": 1798538288.9016004,
+    "seen": 1798538295.0857978,
+    "ast_hash": "48ab413c4e904471e82316a051920f07",
+    "semantic_hash": ""
+  },
+  "docs/design/CANVAS_TRANSLATE_SEARCH.md": {
+    "mtime": 1798191944.2376997,
+    "seen": 1798538295.0857978,
+    "ast_hash": "e437e9713ed4ed438c1eb36059b18250",
+    "semantic_hash": ""
+  },
+  "docs/design/DESIGN.md": {
+    "mtime": 1798451819.771677,
+    "seen": 1798538295.085799,
+    "ast_hash": "62a6f0483b5c5e1fe378ac636fbf5a4f",
+    "semantic_hash": ""
+  },
+  "docs/design/PHILOSOPHY.md": {
+    "mtime": 1798170459.0380423,
+    "seen": 1798538295.085799,
+    "ast_hash": "19829a5ad05e752b02eef7539271b389",
+    "semantic_hash": ""
+  },
+  "docs/ocr-scanner-studio/SPEC.md": {
+    "mtime": 1798538288.8543043,
+    "seen": 1798538295.0858,
+    "ast_hash": "9bcbd4a967d0d59ef50411b9b8d1a89a",
+    "semantic_hash": ""
+  },
+  "docs/ocr-scanner-studio/TASKS.md": {
+    "mtime": 1798542908.1167786,
+    "seen": 1798542935.966232,
+    "ast_hash": "ef65a39a401527cff56f24b848d84028",
+    "semantic_hash": ""
+  },
+  "docs/upgrade-v0.0.7/HANDOFF_PROMPT.md": {
+    "mtime": 1798225318.1458967,
+    "seen": 1798538295.085801,
+    "ast_hash": "a8ceb0be57e29f80ad52c53a46135914",
+    "semantic_hash": ""
+  },
+  "docs/upgrade-v0.0.7/SPEC.md": {
+    "mtime": 1798214245.5611773,
+    "seen": 1798538295.085802,
+    "ast_hash": "cfa652923096ed4ec620888067b827c2",
+    "semantic_hash": ""
+  },
+  "docs/upgrade-v0.0.7/TASKS.md": {
+    "mtime": 1798225318.146527,
+    "seen": 1798538295.085802,
+    "ast_hash": "d31c3e95e248dcc377fe2d19eb88d734",
+    "semantic_hash": ""
+  },
+  "platforms/macos/signing-requirement.txt": {
+    "mtime": 1798217590.5759254,
+    "seen": 1798538295.085803,
+    "ast_hash": "7ccf1504cb9f502fc5fae8021c14d53f",
+    "semantic_hash": ""
+  },
+  "assets/brand/zgo-poster.png": {
+    "mtime": 1798167742.7984037,
+    "seen": 1798538295.085803,
+    "ast_hash": "4a2067897125a0bc16edf3d562c2f7f9",
+    "semantic_hash": ""
+  },
+  "assets/icons/zgo-icon-dark-flat.svg": {
+    "mtime": 1798262925.2344267,
+    "seen": 1798538295.085804,
+    "ast_hash": "a825f6004440ed835d034abf1dea9e57",
+    "semantic_hash": ""
+  },
+  "assets/icons/zgo-icon-dark.png": {
+    "mtime": 1798262950.4104981,
+    "seen": 1798538295.085804,
+    "ast_hash": "44347eb768c388118e9cfdc5be8b3783",
+    "semantic_hash": ""
+  },
+  "assets/icons/zgo-icon-dark.svg": {
+    "mtime": 1798262925.23418,
+    "seen": 1798538295.085805,
+    "ast_hash": "a8087143980adef7c0cf416fe0155669",
+    "semantic_hash": ""
+  },
+  "assets/icons/zgo-icon-light.png": {
+    "mtime": 1798262950.4024503,
+    "seen": 1798538295.085805,
+    "ast_hash": "0a505727d5284ece34238fa805bfca41",
+    "semantic_hash": ""
+  },
+  "assets/icons/zgo-icon-light.svg": {
+    "mtime": 1798262925.2339122,
+    "seen": 1798538295.0858061,
+    "ast_hash": "4b72fd1dbfde46fa3c6ca5fe38f330f7",
+    "semantic_hash": ""
+  },
+  "assets/icons/zgo-icon.png": {
+    "mtime": 1798262950.3895066,
+    "seen": 1798538295.085807,
+    "ast_hash": "c804d720bc09ca1e03720cda1447fd77",
+    "semantic_hash": ""
+  },
+  "assets/icons/zgo-logo-dark.png": {
+    "mtime": 1798262950.4270935,
+    "seen": 1798538295.085807,
+    "ast_hash": "834f3c33953ecc632a9337bfe945726d",
+    "semantic_hash": ""
+  },
+  "assets/icons/zgo-logo-dark.svg": {
+    "mtime": 1798262925.2333398,
+    "seen": 1798538295.085808,
+    "ast_hash": "e55a88e6416a9bfd00471a461133959a",
+    "semantic_hash": ""
+  },
+  "assets/icons/zgo-logo-light.png": {
+    "mtime": 1798262950.4247997,
+    "seen": 1798538295.085808,
+    "ast_hash": "38438d9cedbea6beff853b39dd3fab6c",
+    "semantic_hash": ""
+  },
+  "assets/icons/zgo-logo-light.svg": {
+    "mtime": 1798262925.2330601,
+    "seen": 1798538295.085809,
+    "ast_hash": "9e89f04c779e975d5559adaf026327cb",
+    "semantic_hash": ""
+  },
+  "assets/icons/zgo-logo-mono-white.svg": {
+    "mtime": 1798262925.2336423,
+    "seen": 1798538295.085809,
+    "ast_hash": "57d0a52e6cf6a5ff6424cba83ca7e5f4",
+    "semantic_hash": ""
+  },
+  "assets/icons/zgo-logo.svg": {
+    "mtime": 1798262925.2326849,
+    "seen": 1798538295.08581,
+    "ast_hash": "ab738bc37accf46b9da73cddcd8f3d76",
+    "semantic_hash": ""
+  },
+  "crates/zgo-ffi/src/ocr.rs": {
+    "mtime": 1798542132.851706,
+    "seen": 1798542935.965108,
+    "ast_hash": "e021559d574b36b641f7f0bb4e8d1fd2",
+    "semantic_hash": ""
+  },
+  "crates/zgo-ocr/Cargo.toml": {
+    "mtime": 1798540644.2514768,
+    "seen": 1798542935.965109,
+    "ast_hash": "9df0e11f0eb8176a667fbc72830fcbec",
+    "semantic_hash": ""
+  },
+  "crates/zgo-ocr/src/checkpoint.rs": {
+    "mtime": 1798542132.859492,
+    "seen": 1798542935.96511,
+    "ast_hash": "b029378aad243d783bfec4ce0085278b",
+    "semantic_hash": ""
+  },
+  "crates/zgo-ocr/src/chunker.rs": {
+    "mtime": 1798542132.8603673,
+    "seen": 1798542935.965111,
+    "ast_hash": "f7a3df83ce4e95e391e56ff4b73a9df5",
+    "semantic_hash": ""
+  },
+  "crates/zgo-ocr/src/cli_bridge.rs": {
+    "mtime": 1798542132.8620377,
+    "seen": 1798542935.965111,
+    "ast_hash": "10af634dd269d5fcf23c8b3b5cac7285",
+    "semantic_hash": ""
+  },
+  "crates/zgo-ocr/src/export_docx.rs": {
+    "mtime": 1798542132.8654437,
+    "seen": 1798542935.965112,
+    "ast_hash": "623e32e31c506c9f606045cabdb2495b",
+    "semantic_hash": ""
+  },
+  "crates/zgo-ocr/src/export_md.rs": {
+    "mtime": 1798542132.8678644,
+    "seen": 1798542935.9651132,
+    "ast_hash": "80608fc373141eb1995c138e996255dd",
+    "semantic_hash": ""
+  },
+  "crates/zgo-ocr/src/export_pdf.rs": {
+    "mtime": 1798541150.6134975,
+    "seen": 1798542935.9651132,
+    "ast_hash": "fca0ce1820e0f10b809229de63aa3f25",
+    "semantic_hash": ""
+  },
+  "crates/zgo-ocr/src/export_xlsx.rs": {
+    "mtime": 1798542132.8757298,
+    "seen": 1798542935.965114,
+    "ast_hash": "2d72cedbb14aed51ef201be1605b62d6",
+    "semantic_hash": ""
+  },
+  "crates/zgo-ocr/src/filters.rs": {
+    "mtime": 1798542132.8770018,
+    "seen": 1798542935.9651148,
+    "ast_hash": "dd273521d5dccdbc0700767af286adc1",
+    "semantic_hash": ""
+  },
+  "crates/zgo-ocr/src/ir.rs": {
+    "mtime": 1798542132.8778758,
+    "seen": 1798542935.9651148,
+    "ast_hash": "72f0bf2f9aecc0b6e0f08738909cbf19",
+    "semantic_hash": ""
+  },
+  "crates/zgo-ocr/src/jdeskew.rs": {
+    "mtime": 1798540700.0818179,
+    "seen": 1798542935.9651158,
+    "ast_hash": "28124f1dd18d465237d6678525734ef6",
+    "semantic_hash": ""
+  },
+  "crates/zgo-ocr/src/lib.rs": {
+    "mtime": 1798541665.1957643,
+    "seen": 1798542935.965117,
+    "ast_hash": "ba61bf2d9b196b90c4247a925170fc44",
+    "semantic_hash": ""
+  },
+  "crates/zgo-ocr/src/pdf_text.rs": {
+    "mtime": 1798542132.8795204,
+    "seen": 1798542935.965117,
+    "ast_hash": "4b2527f4434e8fd181b0148eb39642b4",
+    "semantic_hash": ""
+  },
+  "crates/zgo-ocr/src/perspective.rs": {
+    "mtime": 1798542132.8807979,
+    "seen": 1798542935.965118,
+    "ast_hash": "0035cecd95aa9dafa9e6f014839cdd88",
+    "semantic_hash": ""
+  },
+  "crates/zgo-ocr/src/privacy.rs": {
+    "mtime": 1798542132.8816273,
+    "seen": 1798542935.965119,
+    "ast_hash": "270f4ab753ab428869462499f90625e9",
+    "semantic_hash": ""
+  },
+  "crates/zgo-ocr/src/providers.rs": {
+    "mtime": 1798542132.8831885,
+    "seen": 1798542935.965119,
+    "ast_hash": "b067b032b198eddabd7c057afe702d59",
+    "semantic_hash": ""
+  },
+  "crates/zgo-ocr/src/quad_detect.rs": {
+    "mtime": 1798542132.884149,
+    "seen": 1798542935.96512,
+    "ast_hash": "075762627a7620bb53b7cc47b6489969",
+    "semantic_hash": ""
+  },
+  "crates/zgo-ocr/src/recipe.rs": {
+    "mtime": 1798542132.8848894,
+    "seen": 1798542935.965121,
+    "ast_hash": "d5db5ebe7dea8944e3f073196b48e0d2",
+    "semantic_hash": ""
+  },
+  "crates/zgo-ocr/src/schema.rs": {
+    "mtime": 1798542132.8860447,
+    "seen": 1798542935.965121,
+    "ast_hash": "1948b022cd99d8d36cf693121a0aaaa9",
+    "semantic_hash": ""
+  },
+  "crates/zgo-ocr/src/spread_split.rs": {
+    "mtime": 1798542132.8869755,
+    "seen": 1798542935.965122,
+    "ast_hash": "b154d21984b02b1196e47186192d8597",
+    "semantic_hash": ""
+  },
+  "crates/zgo-ocr/src/table_heuristic.rs": {
+    "mtime": 1798542132.8891184,
+    "seen": 1798542935.9651241,
+    "ast_hash": "50a177a9bcb6780e10b92aa3aab0a269",
+    "semantic_hash": ""
+  },
+  "crates/zgo-ocr/src/verify.rs": {
+    "mtime": 1798542132.891298,
+    "seen": 1798542935.965125,
+    "ast_hash": "5b56aff0e413b4a00fa941091799f82d",
+    "semantic_hash": ""
+  },
+  "crates/zgo-ocr/tests/export_and_extract_tests.rs": {
+    "mtime": 1798542132.893583,
+    "seen": 1798542935.965125,
+    "ast_hash": "650f4a863c107392b3c1ce6df3a2eb07",
+    "semantic_hash": ""
+  },
+  "crates/zgo-ocr/tests/scanner_tests.rs": {
+    "mtime": 1798542132.8947053,
+    "seen": 1798542935.9651258,
+    "ast_hash": "354f421780116fd5397717312931dc21",
+    "semantic_hash": ""
+  },
+  "crates/zgo-windows/src/scanner_service.rs": {
+    "mtime": 1798542132.9726212,
+    "seen": 1798542935.965611,
+    "ast_hash": "0e2a6a4c680ffce55e0b7d8e8fe29f41",
+    "semantic_hash": ""
+  },
+  "platforms/macos/Sources/HttpTransport.swift": {
+    "mtime": 1798541425.4034832,
+    "seen": 1798542935.965777,
+    "ast_hash": "c7d0279b3d55bbdceb6c97327416a258",
+    "semantic_hash": ""
+  },
+  "platforms/macos/Sources/OcrService.swift": {
+    "mtime": 1798541757.9246778,
+    "seen": 1798542935.965794,
+    "ast_hash": "738d289dfeb0de3d6b38243a9e264676",
+    "semantic_hash": ""
+  },
+  "platforms/macos/Sources/SecretStore.swift": {
+    "mtime": 1798541425.353841,
+    "seen": 1798542935.965796,
+    "ast_hash": "4f7f062072343a0f740e436ee3720aaf",
+    "semantic_hash": ""
+  },
+  "crates/zgo-ui/assets/scanner.html": {
+    "mtime": 1798541908.1055179,
+    "seen": 1798542935.966135,
+    "ast_hash": "8c2d820f9b0c2ab67ab97964a68eeb16",
+    "semantic_hash": ""
+  }
+}

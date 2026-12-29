@@ -27,6 +27,9 @@ pub const CAPTURE_HTML: &str = include_str!("../assets/capture.html");
 /// Standalone Super Clipboard manager HTML (`820x560`).
 pub const CLIPBOARD_HTML: &str = include_str!("../assets/clipboard.html");
 
+/// Standalone Document Scanner, OCR & AI Extraction Studio HTML (`1080x700`).
+pub const SCANNER_HTML: &str = include_str!("../assets/scanner.html");
+
 /// Official vector brand glyph (`#1B6B5A` lacquer jade + `#F7F6F3` geometric folded-ribbon mark).
 pub const APP_ICON_SVG: &str = include_str!("../../../assets/icons/zgo-logo.svg");
 
@@ -169,6 +172,20 @@ pub enum UiCommand {
     OpenCaptureFolder,
     /// Opens the standalone Super Clipboard window.
     OpenClipboard,
+    /// Opens the standalone Document Scanner & OCR Studio window.
+    OpenScanner,
+    /// Sends the current capture image into the scanner studio.
+    SendCaptureToScanner { data_base64: String },
+    /// Sends a scanned image path back into capture studio for annotation.
+    SendScannerToCapture { path: String },
+    /// Queries scanner studio backend readiness & privacy mode.
+    ScannerStatus,
+    /// Sets fail-closed per-session privacy mode (`local_only` | `cloud_allowed`).
+    ScannerSetPrivacyMode { mode: String },
+    /// Opens native multi-file dialog for PDF/image ingestion.
+    ScannerPickFiles,
+    /// Ingests explicit native paths into scanner studio.
+    ScannerAddPaths { paths: Vec<String> },
     /// Queries local Super Clipboard history.
     ClipboardQuery {
         query: String,
@@ -338,6 +355,10 @@ fn default_clipboard_hotkey() -> String {
 
 fn default_clipboard_stack_hotkey() -> String {
     "ctrl_shift_b".to_string()
+}
+
+fn default_scanner_hotkey() -> String {
+    "alt_shift_s".to_string()
 }
 
 /// Non-secret metadata for a single translation provider shown in UI.
@@ -599,6 +620,8 @@ pub struct UiSnapshot {
     pub clipboard_hotkey: String,
     #[serde(default = "default_clipboard_stack_hotkey")]
     pub clipboard_stack_hotkey: String,
+    #[serde(default = "default_scanner_hotkey")]
+    pub scanner_hotkey: String,
     #[serde(default = "default_true")]
     pub auto_learn_enabled: bool,
     #[serde(default = "default_true")]
@@ -681,6 +704,7 @@ impl Default for UiSnapshot {
             clipboard_history_enabled: true,
             clipboard_hotkey: default_clipboard_hotkey(),
             clipboard_stack_hotkey: default_clipboard_stack_hotkey(),
+            scanner_hotkey: default_scanner_hotkey(),
             auto_learn_enabled: true,
             smart_enter_enabled: true,
             accel_backspace_enabled: true,
@@ -1166,6 +1190,53 @@ mod tests {
             !SETTINGS_HTML.contains("id=\"sel-toggle-hotkey\""),
             "SETTINGS_HTML must replace preset hotkey dropdowns with inline recorders"
         );
+    }
+
+    #[test]
+    fn scanner_html_satisfies_invariants() {
+        assert_common_design_invariants("SCANNER_HTML", SCANNER_HTML);
+        let lower = SCANNER_HTML.to_ascii_lowercase();
+        for forbidden in [
+            "camscanner",
+            "google lens",
+            "mineru",
+            "docling",
+            "paddleocr",
+            "openai",
+            "gemini",
+            "claude",
+            "ollama",
+            "openrouter",
+            "codex",
+            "tesseract",
+            "vietocr",
+        ] {
+            assert!(
+                !lower.contains(forbidden),
+                "SCANNER_HTML contains forbidden third-party reference: {forbidden}"
+            );
+        }
+        for needle in [
+            "scanner_status",
+            "scanner_set_privacy_mode",
+            "scanner_pick_files",
+            "scanner_page_preview",
+            "scanner_apply_recipe",
+            "scanner_auto_quad",
+            "scanner_auto_deskew",
+            "scanner_run_ocr",
+            "scanner_export_document",
+            "scanner_compile_schema",
+            "scanner_run_extraction",
+            "scanner_export_extract_xlsx",
+            "send_scanner_to_capture",
+            "files_dropped",
+        ] {
+            assert!(
+                SCANNER_HTML.contains(needle),
+                "SCANNER_HTML missing IPC hook: {needle}"
+            );
+        }
     }
 
     #[test]

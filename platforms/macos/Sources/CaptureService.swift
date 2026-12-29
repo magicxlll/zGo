@@ -155,6 +155,12 @@ final class CaptureService: NSObject, AVCaptureFileOutputRecordingDelegate {
             }
             request.recognitionLevel = .accurate
             request.usesLanguageCorrection = true
+            let supported = (try? request.supportedRecognitionLanguages()) ?? []
+            let preferred = ["vi-VN", "vi-VT", "en-US"]
+            let picked = preferred.filter { supported.contains($0) }
+            if !picked.isEmpty {
+                request.recognitionLanguages = picked
+            }
             let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
             try? handler.perform([request])
         }

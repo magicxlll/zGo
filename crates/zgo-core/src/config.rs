@@ -415,6 +415,10 @@ fn default_clipboard_stack_hotkey() -> String {
     "ctrl_shift_b".to_string()
 }
 
+fn default_scanner_hotkey() -> String {
+    "alt_shift_s".to_string()
+}
+
 /// Persistent application configuration for zGo v2.
 ///
 /// Every field carries a serde default so older or partial JSON files load safely.
@@ -542,6 +546,8 @@ pub struct AppConfig {
     pub clipboard_hotkey: String,
     #[serde(default = "default_clipboard_stack_hotkey")]
     pub clipboard_stack_hotkey: String,
+    #[serde(default = "default_scanner_hotkey")]
+    pub scanner_hotkey: String,
     /// Built-in list migration marker; absent (`0`) in files written before v0.0.7.
     #[serde(default = "schema_unversioned")]
     pub schema_version: u32,
@@ -610,6 +616,7 @@ impl Default for AppConfig {
             clipboard_history_enabled: true,
             clipboard_hotkey: default_clipboard_hotkey(),
             clipboard_stack_hotkey: default_clipboard_stack_hotkey(),
+            scanner_hotkey: default_scanner_hotkey(),
             schema_version: CONFIG_SCHEMA_VERSION,
         }
     }
@@ -862,6 +869,11 @@ impl AppConfig {
             &mut self.clipboard_stack_hotkey,
             CLIPBOARD_STACK_HOTKEY_PRESETS,
             default_clipboard_stack_hotkey,
+        );
+        sanitize_hotkey(
+            &mut self.scanner_hotkey,
+            &["alt_shift_s", "none"],
+            default_scanner_hotkey,
         );
         let mut cleaned = BTreeMap::new();
         for (k, v) in &self.vn_word_overrides {

@@ -496,6 +496,33 @@ char* zgo_clipboard_mutate_json(ZgoClipboard* cb, const char* op_json);
 /** Atomically saves clipboard history to disk. Returns false on NULL or I/O error. */
 bool zgo_clipboard_save(const ZgoClipboard* cb);
 
+/* ---- OCR, CamScanner Studio & AI Extraction -> 3-Sheet Excel ---- */
+
+typedef struct ZgoOcrSession ZgoOcrSession;
+
+ZgoOcrSession* zgo_ocr_session_new(const char* jobs_dir_utf8);
+void           zgo_ocr_session_free(ZgoOcrSession* session);
+
+bool    zgo_ocr_set_privacy_mode(ZgoOcrSession* session, const char* mode_utf8);
+char*   zgo_ocr_list_cli_agents_json(void);
+char*   zgo_ocr_probe_pdf_json(const char* path_utf8);
+char*   zgo_ocr_extract_digital_pdf_json(const char* path_utf8, const char* pages_json);
+
+char*   zgo_ocr_detect_quad_json(const uint8_t* rgba, uint32_t w, uint32_t h);
+float   zgo_ocr_estimate_skew_deg(const uint8_t* rgba, uint32_t w, uint32_t h);
+int32_t zgo_ocr_detect_spread_split(const uint8_t* rgba, uint32_t w, uint32_t h);
+char*   zgo_ocr_apply_recipe_file_json(const char* src_path, const char* dst_path, const char* recipe_json);
+
+char*   zgo_ocr_build_doc_ir_json(const char* pages_json, const char* mode_utf8, const char* ignore_regions_json);
+char*   zgo_ocr_export_json(const char* doc_ir_json, const char* format_utf8, const char* out_path_utf8, const char* options_json);
+
+char*   zgo_ocr_preset_schemas_json(void);
+char*   zgo_ocr_plan_schema_request_json(const ZgoOcrSession* session, const char* prompt_utf8, const char* provider_json);
+char*   zgo_ocr_plan_extract_request_json(const ZgoOcrSession* session, const char* job_json, const char* chunk_json, const char* provider_json);
+char*   zgo_ocr_commit_extract_response_json(const ZgoOcrSession* session, const char* job_id, const char* chunk_id, const char* raw_body_utf8, const char* schema_json, const char* evidence_text_utf8);
+char*   zgo_ocr_run_cli_extract_json(const ZgoOcrSession* session, const char* agent_id, const char* staged_paths_json, const char* prompt_utf8, const char* schema_json, uint32_t timeout_ms);
+char*   zgo_ocr_export_extract_xlsx_json(const ZgoOcrSession* session, const char* job_id, const char* schema_json, const char* out_path_utf8);
+
 #ifdef __cplusplus
 }
 #endif

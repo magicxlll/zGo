@@ -74,6 +74,7 @@ final class RustBridge {
     let translateService = TranslateService()
     let captureService = CaptureService()
     let clipboardService = ClipboardService()
+    let ocrService = OcrService()
     private var lastExternalApp: NSRunningApplication?
 
     private(set) var config: ZgoConfig {
@@ -98,6 +99,8 @@ final class RustBridge {
     var onOpenSearch: (() -> Void)?
     var onOpenCapture: (() -> Void)?
     var onOpenClipboard: (() -> Void)?
+    var onOpenScanner: (() -> Void)?
+    var onCaptureOcrResult: ((String) -> Void)?
     var onCaptureReady: (([String: Any]) -> Void)?
     var onRecordingState: (([String: Any]) -> Void)?
     var onClipboardResults: ((String) -> Void)?
@@ -170,7 +173,7 @@ final class RustBridge {
             self?.onRecordingState?(payload)
         }
         self.captureService.onOcrText = { [weak self] text in
-            self?.onOpenTranslateWithText?(text)
+            self?.onCaptureOcrResult?(text)
         }
         self.clipboardService.isEnabled = { [weak self] in
             self?.config.clipboard_history_enabled ?? true
@@ -237,6 +240,8 @@ final class RustBridge {
                 self.onOpenClipboard?()
             case .pasteStackNext:
                 self.popClipboardStackAndPaste()
+            case .openScanner:
+                self.onOpenScanner?()
             }
         }
         keyboard.onLineCompleted = { [weak self] line in
@@ -826,6 +831,7 @@ final class RustBridge {
             "clipboard_history_enabled": config.clipboard_history_enabled,
             "clipboard_hotkey": config.clipboard_hotkey,
             "clipboard_stack_hotkey": config.clipboard_stack_hotkey,
+            "scanner_hotkey": config.scanner_hotkey,
             "auto_learn_enabled": config.auto_learn_enabled,
             "smart_enter_enabled": config.smart_enter_enabled,
             "accel_backspace_enabled": config.accel_backspace_enabled,
@@ -945,6 +951,7 @@ final class RustBridge {
                 captureRecordHotkey: config.capture_record_hotkey,
                 clipboardHotkey: config.clipboard_hotkey,
                 clipboardStackHotkey: config.clipboard_stack_hotkey,
+                scannerHotkey: config.scanner_hotkey,
                 translateHotkeys: translateService.hotkeys,
                 accelBackspace: config.accel_backspace_enabled,
                 terminalPaceMs: config.terminal_pace_ms,

@@ -527,3 +527,31 @@ Người dùng gõ thật 407 phím với `tools/key-trace` và báo ba lỗi:
   - `./scripts/build-macos.sh && codesign --verify --deep --strict dist/macos/zGo.app`: **PASS** (ký chứng chỉ cố định zGo)
   - `./scripts/build-windows.sh`: **PASS** (`zgo-x64.exe` **20 MB**, `zgo-arm64.exe` **17 MB**)
   - `python3 scripts/release_scan.py dist/macos/zGo.app dist/windows`: **PASS** (`exit=0`, `files=17`, `block=0`, `errors=0`, `warn=15`, `partial=2`)
+
+
+---
+
+## 31. Tích hợp OCR & Document Scanner Studio Phase 1 MVP (`v0.0.24`, `2026-12-29`)
+
+1. **Lõi thuần Rust `crates/zgo-ocr` (0 C `-sys`, 0 `tokio`/`reqwest`):**
+   - CamScanner thuần Rust: homography `8×8` DLT (`perspective.rs`), `jdeskew` 2D FFT (`rustfft`), 5 bộ lọc (Gốc / Magic Color / Clean Doc / Sauvola BW / Xám in), dò 4 góc (`quad_detect.rs`), tách đôi trang sách (`spread_split.rs`).
+   - Đọc & xuất giữ bố cục: `pdf_oxide` (`default-features=false`) đọc PDF số tiếng Việt + bbox, `lopdf` phát hiện chữ ký số `/Sig`/`/ByteRange` (chặn ghi đè), `pdf-writer` tạo Searchable PDF (`3 Tr` + `/ToUnicode` UTF-16BE), OOXML thuần Rust xuất `.docx`, `.md`, bảng `.xlsx` (`rust_xlsxwriter`).
+   - AI Extraction → Excel 3 Sheet: 5 mẫu VN, bộ tách `lopdf` giữ `open_table_state`, multimodal request planner (Gemini, Claude, OpenAI-compat, Local VLM loopback), SAP-lite JSON repair & verifier số tiền/MST/ngày VN, `checkpoint.jsonl`, `export_extraction_xlsx_3sheet` (`Tong_Hop` `=SUMIF`/`Chenh_Lech`/`=SUM` + Conditional Formatting `#FEF3C7`/`#FEE2E2`, `Chi_Tiet`, `Nhat_Ky_Kiem_Tra`).
+   - Bảo mật ToS 2026: fail-closed `PrivacyMode::LocalOnly` trong lõi Rust; read-only CLI Agent bridge (`claude -p`, `gemini -p`, `codex exec`, `opencode run`) qua `argv` trực tiếp trong thư mục tạm cô lập (0 cào token, 0 cờ `--yolo`).
+2. **Hợp đồng FFI & Host Windows/macOS:**
+   - `crates/zgo-ffi/src/ocr.rs` & `include/zgo_ffi.h`: 18 hàm `zgo_ocr_*` (`unsafe extern "C"`, `catch_unwind`, `// SAFETY:`), khớp 1:1.
+   - Windows (`crates/zgo-windows`): thêm `scanner_service.rs`, `Data_Pdf` rasterize, OCR bbox `vi-VN`, `WinHttpTransport` receive timeout `180s`, `WindowMode::Scanner`, `with_drag_drop_handler`, `zgo-local` custom protocol, `IFileOpenDialog`/`IFileSaveDialog`, `scanner_hotkey = "alt_shift_s"`, inline `capture_ocr_result`.
+   - macOS (`platforms/macos`): sửa `vi-VN` trong `CaptureService.swift`, thêm `OcrService.swift` (`PDFKit`/`Vision` + `NSLock` + PDF→PNG cho `local_vlm`/`cli:codex` + HTTP `compileSchema`), `SecretStore.swift` (`0600`), `HttpTransport.swift` (`180s`), `DropAwareWebView`, `scannerSlot`, `WKURLSchemeHandler` `zgo-local://`, thay `allowedFileTypes` bằng `allowedContentTypes` (0 cảnh báo Swift).
+3. **Giao diện `scanner.html` & Chrome DevTools Visual QA (Hallmark + Impeccable):**
+   - Cửa sổ độc lập 3 cột (`1080×700`, min `840×540`), kính lúp 3×, vùng bỏ qua, lens overlay, công tắc `Cục bộ 100%` ↔ `AI Tăng cường`, phím tắt (`Ctrl/Cmd+O`, `Ctrl/Cmd+Enter`, `R`, `+`/`-`, `Esc`), handoff 1 chạm với `capture.html`, nút topbar `compact.html`, hotkey `index.html`.
+   - Visual QA phát hiện & sửa triệt để: `.stage-empty[hidden] { display: none; }`, `notice-bar` đè header, cân đối lưới 5 bộ lọc, rút gọn tab (`Quét & Lọc` / `Xuất tệp` / `Trích xuất`) & dock (`378/378` ở `840×540`), `accent-color` checkbox, SVG strokes đọc CSS tokens sống, bỏ khoảng trống ngoặc `Xóa vùng bỏ qua (0)`, `name`/`aria-label` (0 console message), tránh dock che đáy ảnh, `nowrap` bảng xem trước. `compact.html` `380×444` giữ `scrollHeight 442` (0 scroll dọc).
+- **Kiểm chứng (`v0.0.24`):**
+  - `cc -std=c99 -fsyntax-only -Wall -Wextra -Werror crates/zgo-ffi/include/zgo_ffi.h`: **PASS**
+  - `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`: **PASS (0 cảnh báo)**
+  - `cargo test --workspace` & `cargo test --workspace --locked`: **123/123 PASS** (`zgo-clipboard` 4, `zgo-core` 11+50, `zgo-ffi` 16, `zgo-ocr` 2+3+4, `zgo-search` 5, `zgo-translate` 1+19, `zgo-ui` 8)
+  - `node` JS syntax check (`scanner.html`, `compact.html`, `capture.html`, `index.html`): **4/4 PASS**
+  - `cargo xwin clippy` x64 & arm64 `-- -D warnings`: **PASS (0 cảnh báo)**
+  - `./scripts/build-windows.sh`: **PASS** (`zgo-x64.exe` **37.99 MiB** / `39,830,528` B, `zgo-arm64.exe` **32.00 MiB** / `33,550,848` B; cả hai `Subsystem=2`, `vcruntime140.dll=False`)
+  - `ZGO_REQUIRE_FIXED_SIGNATURE=1 ./scripts/build-macos.sh` + `codesign --verify --deep --strict -R=...`: **PASS** (`dist/macos/zGo.app` **61M**, 0 Swift warnings)
+  - Round-trip C-ABI + Apple `PDFKit`: `PDFKIT_VI_OK=true` (`Cộng hòa Xã hội Chủ nghĩa Việt Nam | Tổng thanh toán: 14.418.000 đ`), `.docx` ZIP 5 entry giữ nguyên UTF-8 tiếng Việt, `.xlsx` ZIP hợp lệ (`Tong_Hop` + `Nhat_Ky_Kiem_Tra`, và `Chi_Tiet` trong `export_and_extract_tests`)
+  - `python3 scripts/release_scan.py dist/macos/zGo.app dist/windows`: **PASS** (`exit=0`, `files=18`, `block=0`, `errors=0`, `warn=15`, `partial=2`)

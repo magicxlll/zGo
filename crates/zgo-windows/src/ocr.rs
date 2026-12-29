@@ -384,10 +384,32 @@ pub fn capture_region_bmp(rc: RECT) -> Result<Vec<u8>, String> {
     Ok(bmp)
 }
 
-/// Runs native WinRT `Windows.Media.Ocr.OcrEngine` on a BMP byte buffer (must run off the UI thread).
-pub fn recognize_bmp(bmp_bytes: &[u8], source_lang_code: &str) -> Result<String, String> {
+/// Checks whether the Windows OCR language pack for Vietnamese (`vi-VN` / `vi`) is installed.
+pub fn check_vi_ocr_pack_installed() -> bool {
     let com_ok = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
-    let result = (|| -> Result<String, String> {
+    let ok = ["vi-VN", "vi"].iter().any(|tag| {
+        Language::CreateLanguage(&HSTRING::from(*tag))
+            .ok()
+            .and_then(|lang| OcrEngine::IsLanguageSupported(&lang).ok())
+            .unwrap_or(false)
+    });
+    if com_ok {
+        unsafe {
+            CoUninitialize();
+        }
+    }
+    ok
+}
+
+/// Runs native WinRT `Windows.Media.Ocr` on encoded image bytes and returns structured word/line bboxes
+/// normalized to `[0.0, 1.0]` with top-left origin.
+pub fn recognize_image_structured(
+    image_bytes: &[u8],
+    source_lang_code: &str,
+    page_index: u32,
+) -> Result<zgo_ocr::OcrPageRaw, String> {
+    let com_ok = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
+    let result = (|| -> Result<zgo_ocr::OcrPageRaw, String> {
         let engine = os_bcp47_tag(source_lang_code)
             .and_then(|tag| Language::CreateLanguage(&HSTRING::from(tag)).ok())
             .and_then(|lang| OcrEngine::TryCreateFromLanguage(&lang).ok())
@@ -401,7 +423,7 @@ pub fn recognize_bmp(bmp_bytes: &[u8], source_lang_code: &str) -> Result<String,
         let writer = DataWriter::CreateDataWriter(&stream)
             .map_err(|e| format!("Không ghi được ảnh vào bộ nhớ OCR: {e}"))?;
         writer
-            .WriteBytes(bmp_bytes)
+            .WriteBytes(image_bytes)
             .map_err(|e| format!("Lỗi nạp dữ liệu ảnh OCR: {e}"))?;
         writer
             .StoreAsync()
@@ -430,30 +452,83 @@ pub fn recognize_bmp(bmp_bytes: &[u8], source_lang_code: &str) -> Result<String,
                 .map_err(|e| format!("Lỗi chuyển đổi định dạng màu OCR: {e}"))?
         };
 
+        let img_w = bitmap.PixelWidth().unwrap_or(1).max(1) as f32;
+        let img_h = bitmap.PixelHeight().unwrap_or(1).max(1) as f32;
+
         let ocr_result = engine
             .RecognizeAsync(&bitmap)
             .and_then(|op| op.get())
             .map_err(|e| format!("Nhận diện văn bản OCR thất bại: {e}"))?;
+        let angle_deg = ocr_result
+            .TextAngle()
+            .ok()
+            .and_then(|v| v.Value().ok())
+            .unwrap_or(0.0) as f32;
         let lines = ocr_result
             .Lines()
             .map_err(|e| format!("Không đọc được kết quả dòng OCR: {e}"))?;
         let count = lines.Size().unwrap_or(0);
-        let mut out = Vec::with_capacity(count as usize);
+        let mut out_lines = Vec::with_capacity(count as usize);
+
         for i in 0..count {
-            if let Ok(line) = lines.GetAt(i)
-                && let Ok(text) = line.Text()
-            {
-                let s = text.to_string();
-                if !s.trim().is_empty() {
-                    out.push(s);
+            if let Ok(line) = lines.GetAt(i) {
+                let text = line.Text().map(|t| t.to_string()).unwrap_or_default();
+                if text.trim().is_empty() {
+                    continue;
                 }
+                let mut words_ir = Vec::new();
+                let mut line_bbox: Option<zgo_ocr::BBox> = None;
+                if let Ok(words) = line.Words() {
+                    for wi in 0..words.Size().unwrap_or(0) {
+                        if let Ok(w) = words.GetAt(wi) {
+                            let wt = w.Text().map(|t| t.to_string()).unwrap_or_default();
+                            if wt.trim().is_empty() {
+                                continue;
+                            }
+                            let wb = w
+                                .BoundingRect()
+                                .map(|r| {
+                                    zgo_ocr::BBox::from_pixels(
+                                        r.X, r.Y, r.Width, r.Height, img_w, img_h,
+                                    )
+                                })
+                                .unwrap_or_default();
+                            line_bbox = Some(match line_bbox {
+                                Some(b) => b.union(&wb),
+                                None => wb,
+                            });
+                            words_ir.push(zgo_ocr::WordIr {
+                                bbox: wb,
+                                text: wt,
+                                confidence: Some(0.9),
+                            });
+                        }
+                    }
+                }
+                out_lines.push(zgo_ocr::LineIr {
+                    bbox: line_bbox.unwrap_or_default(),
+                    text,
+                    words: words_ir,
+                });
             }
         }
-        let joined = out.join("\n");
-        if joined.trim().is_empty() {
-            return Err("Không nhận diện được chữ nào trong vùng đã chọn.".into());
+
+        let mut warnings = Vec::new();
+        if !check_vi_ocr_pack_installed() {
+            warnings.push("missing_vi_ocr_pack".to_string());
         }
-        Ok(joined)
+
+        Ok(zgo_ocr::OcrPageRaw {
+            page_index,
+            width_px: img_w as u32,
+            height_px: img_h as u32,
+            rotation_deg: 0,
+            engine_used: "winrt".to_string(),
+            angle_deg,
+            warnings,
+            lines: out_lines,
+            native_tables: Vec::new(),
+        })
     })();
 
     if com_ok {
@@ -462,4 +537,19 @@ pub fn recognize_bmp(bmp_bytes: &[u8], source_lang_code: &str) -> Result<String,
         }
     }
     result
+}
+
+/// Runs native WinRT `Windows.Media.Ocr.OcrEngine` on a BMP byte buffer (must run off the UI thread).
+pub fn recognize_bmp(bmp_bytes: &[u8], source_lang_code: &str) -> Result<String, String> {
+    let page = recognize_image_structured(bmp_bytes, source_lang_code, 0)?;
+    let joined = page
+        .lines
+        .iter()
+        .map(|l| l.text.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    if joined.trim().is_empty() {
+        return Err("Không nhận diện được chữ nào trong vùng đã chọn.".into());
+    }
+    Ok(joined)
 }

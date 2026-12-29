@@ -558,7 +558,8 @@
         <button type="button" class="icon-btn is-active" id="btn-auto-copy" title="Tự động chép ảnh chụp vào Clipboard">Tự chép</button>
         <button type="button" class="icon-btn is-primary" id="btn-copy-img" title="Chép ảnh (Ctrl+C)" disabled>Chép ảnh</button>
         <button type="button" class="icon-btn" id="btn-save-img" title="Lưu ảnh (Ctrl+S)" disabled>Lưu</button>
-        <button type="button" class="icon-btn" id="btn-ocr-img" title="OCR &amp; Dịch" disabled>OCR</button>
+        <button type="button" class="icon-btn" id="btn-ocr-img" title="OCR tại chỗ" disabled>OCR</button>
+        <button type="button" class="icon-btn" id="btn-send-scanner" title="Đẩy sang Tài liệu &amp; OCR" disabled>Quét &amp; OCR →</button>
         <button type="button" class="icon-btn" id="btn-open-folder" title="Mở thư mục lưu">
           <svg class="icon" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
         </button>
@@ -750,6 +751,7 @@
         $("btn-copy-img").disabled = !hasImg;
         $("btn-save-img").disabled = !hasImg;
         $("btn-ocr-img").disabled = !hasImg;
+        $("btn-send-scanner").disabled = !hasImg;
         $("btn-reset-shot").disabled = !hasImg;
         $("btn-undo").disabled = !s || s.undo.length === 0;
         $("btn-redo").disabled = !s || s.redo.length === 0;
@@ -1288,6 +1290,9 @@
           loadImageFromDataUrl(msg.data.data_url, Boolean(msg.data.auto_copied));
         } else if (msg.type === "capture_saved" && msg.data) {
           showToast(msg.data.ok ? `Đã lưu: ${msg.data.path}` : (msg.data.message || "Lưu thất bại"), !msg.data.ok);
+        } else if (msg.type === "capture_ocr_result" && msg.data && msg.data.text) {
+          post({ cmd: "copy_text", text: msg.data.text });
+          showToast("Đã nhận diện & chép văn bản OCR");
         } else if (msg.type === "recording_state" && msg.data) {
           setRecordingUi(Boolean(msg.data.recording));
           if (!msg.data.recording && msg.data.path) {
@@ -1303,6 +1308,15 @@
           }
         }
       };
+
+      $("btn-send-scanner").addEventListener("click", () => {
+        const s = activeShot();
+        if (!s) return;
+        const dataUrl = exportCompositeDataUrl("png");
+        if (!dataUrl) return;
+        const b64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : dataUrl;
+        post({ cmd: "send_capture_to_scanner", data_base64: b64 });
+      });
 
       syncActionButtons();
       post({ cmd: "ready" });

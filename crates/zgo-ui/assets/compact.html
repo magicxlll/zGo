@@ -870,6 +870,15 @@
       </div>
 
       <div class="top-actions">
+        <button type="button" class="util-btn" id="btn-top-scanner" aria-label="Mở Tài liệu &amp; OCR" data-tip-static="Alt+Shift+S" data-tip-scope="Global">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+            <polyline points="14 2 14 8 20 8"/>
+            <line x1="8" y1="13" x2="16" y2="13"/>
+            <line x1="8" y1="17" x2="13" y2="17"/>
+          </svg>
+        </button>
+
         <button type="button" class="util-btn" id="btn-top-translate" aria-label="Mở trình dịch thuật" data-tip-key="tr_panel" data-tip-scope="Global">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M4 6h10M9 4v2M6 6c0 4 3 7 6 9M12 6c-1 3-3 6-6 9"/>
@@ -1046,7 +1055,7 @@
       <span class="inline-status" id="inline-status" role="status" aria-live="polite">Ctrl+Shift+Z</span>
       <button type="button" class="ota-btn" id="btn-check-ota" aria-label="Kiểm tra cập nhật" data-tip-static="Kiểm tra cập nhật · Ctrl+U" data-tip-scope="Local">
         <span class="ota-dot is-ok" id="ota-dot" aria-hidden="true"></span>
-        <span id="compact-ver">v0.0.23</span>
+        <span id="compact-ver">v0.0.24</span>
       </button>
     </footer>
   </main>
@@ -1101,7 +1110,7 @@
         },
         ota: {
           state: "idle",
-          current_version: "0.0.23",
+          current_version: "0.0.24",
           latest_version: "",
           update_available: false,
           message: "",
@@ -1109,7 +1118,7 @@
         },
         status: {
           engine: "zGo Core",
-          version: "0.0.23",
+          version: "0.0.24",
           hook_active: false,
           focused_app: "",
           app_profile: "normal",
@@ -1200,7 +1209,7 @@
             state.ota = { ...state.ota, state: "checking", message: "Đang kiểm tra…" };
             renderOta();
             window.setTimeout(() => {
-              state.ota = { ...state.ota, state: "up_to_date", current_version: "0.0.23", update_available: false, message: "Mới nhất" };
+              state.ota = { ...state.ota, state: "up_to_date", current_version: "0.0.24", update_available: false, message: "Mới nhất" };
               renderOta();
               setInlineStatus("Đã mới nhất", "success");
             }, 420);
@@ -1257,7 +1266,7 @@
       function renderOta() {
         const ota = state.ota || {};
         const st = state.status || {};
-        const curVer = ota.current_version || st.version || "0.0.23";
+        const curVer = ota.current_version || st.version || "0.0.24";
         const btn = $("btn-check-ota");
         const dot = $("ota-dot");
         const verEl = $("compact-ver");
@@ -1370,6 +1379,7 @@
       });
 
       $("btn-open-advanced").addEventListener("click", () => post({ cmd: "open_advanced" }));
+      $("btn-top-scanner").addEventListener("click", () => post({ cmd: "open_scanner" }));
       $("btn-top-translate").addEventListener("click", () => post({ cmd: "open_translate" }));
       $("btn-vi").addEventListener("click", () => patchConfig({ vietnamese: true }));
       $("btn-en").addEventListener("click", () => patchConfig({ vietnamese: false }));

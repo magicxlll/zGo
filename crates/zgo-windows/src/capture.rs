@@ -17,9 +17,7 @@ use std::{
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use flate2::{Compression, write::ZlibEncoder};
 use windows::{
-    Globalization::Language,
     Graphics::Imaging::{BitmapDecoder, BitmapEncoder, BitmapPixelFormat, SoftwareBitmap},
-    Media::Ocr::OcrEngine,
     Storage::Streams::{DataReader, DataWriter, InMemoryRandomAccessStream},
     Win32::{
         Foundation::RECT,
@@ -34,7 +32,6 @@ use windows::{
             SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
         },
     },
-    core::HSTRING,
 };
 
 use crate::{
@@ -361,68 +358,9 @@ pub fn save_capture_file(
     Ok(target.to_string_lossy().into_owned())
 }
 
-/// Runs native offline WinRT OCR on arbitrary PNG/image bytes.
+/// Runs native offline WinRT OCR on arbitrary PNG/image bytes (delegates to shared `ocr` module).
 pub fn ocr_image_bytes(image_bytes: &[u8], lang_code: &str) -> Result<String, String> {
-    let com_ok = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
-    let result = (|| -> Result<String, String> {
-        let engine = zgo_translate::language::os_bcp47_tag(lang_code)
-            .and_then(|tag| Language::CreateLanguage(&HSTRING::from(tag)).ok())
-            .and_then(|lang| OcrEngine::TryCreateFromLanguage(&lang).ok())
-            .or_else(|| OcrEngine::TryCreateFromUserProfileLanguages().ok())
-            .ok_or_else(|| "Không tìm thấy gói OCR phù hợp trên Windows.".to_string())?;
-        let stream = InMemoryRandomAccessStream::new().map_err(|e| e.to_string())?;
-        let writer = DataWriter::CreateDataWriter(&stream).map_err(|e| e.to_string())?;
-        writer.WriteBytes(image_bytes).map_err(|e| e.to_string())?;
-        writer
-            .StoreAsync()
-            .and_then(|o| o.get())
-            .map_err(|e| e.to_string())?;
-        writer
-            .FlushAsync()
-            .and_then(|o| o.get())
-            .map_err(|e| e.to_string())?;
-        let _ = writer.DetachStream();
-        stream.Seek(0).map_err(|e| e.to_string())?;
-        let decoder = BitmapDecoder::CreateAsync(&stream)
-            .and_then(|o| o.get())
-            .map_err(|e| e.to_string())?;
-        let raw = decoder
-            .GetSoftwareBitmapAsync()
-            .and_then(|o| o.get())
-            .map_err(|e| e.to_string())?;
-        let bmp = if raw.BitmapPixelFormat().ok() == Some(BitmapPixelFormat::Bgra8) {
-            raw
-        } else {
-            SoftwareBitmap::Convert(&raw, BitmapPixelFormat::Bgra8).map_err(|e| e.to_string())?
-        };
-        let ocr_res = engine
-            .RecognizeAsync(&bmp)
-            .and_then(|o| o.get())
-            .map_err(|e| e.to_string())?;
-        let lines = ocr_res.Lines().map_err(|e| e.to_string())?;
-        let mut out = Vec::new();
-        for i in 0..lines.Size().unwrap_or(0) {
-            if let Ok(line) = lines.GetAt(i)
-                && let Ok(txt) = line.Text()
-            {
-                let s = txt.to_string();
-                if !s.trim().is_empty() {
-                    out.push(s);
-                }
-            }
-        }
-        let joined = out.join("\n");
-        if joined.trim().is_empty() {
-            return Err("Không nhận diện được chữ nào trong ảnh.".into());
-        }
-        Ok(joined)
-    })();
-    if com_ok {
-        unsafe {
-            CoUninitialize();
-        }
-    }
-    result
+    crate::ocr::recognize_bmp(image_bytes, lang_code)
 }
 
 // ---- Screen Recording (`ffmpeg` primary, pure-Rust MJPEG AVI fallback) ----

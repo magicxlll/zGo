@@ -14,5 +14,6 @@ zgo-core.workspace = true
 zgo-clipboard.workspace = true
 zgo-search.workspace = true
 zgo-translate.workspace = true
+zgo-ocr.workspace = true
 serde.workspace = true
 serde_json.workspace = true

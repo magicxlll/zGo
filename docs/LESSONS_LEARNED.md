@@ -135,3 +135,17 @@
 34. **Loại bỏ hiệu ứng quét highlight khi xoay Smart Case (`v0.0.23`) [GLOBAL:uiux]:**
     - Việc tái bôi đen bằng `Shift+Left` sau mỗi lần `Ctrl+Shift+A` gây hiệu ứng quét chữ giật mắt trên cả Windows và macOS.
     - Quy tắc: Với văn bản đơn dòng `<= 120` ký tự, dán lần đầu im lặng không bôi đen lại; những lần xoay tiếp theo thay tại chỗ qua `minimal_char_diff` (hoặc thay trực tiếp vùng `AXSelectedTextRange` rồi thu con trỏ về cuối trên macOS).
+
+35. **Tách riêng `Windows.Data.Pdf` (chỉ rasterize) với `pdf_oxide` (trích chữ Unicode) & ghi nhận tăng dung lượng pure-Rust (`v0.0.24`):**
+    - `Windows.Data.Pdf` không có API đọc text layer; phải dùng `pdf_oxide` (`default-features = false`, `PdfDocument::from_bytes`) để lấy chữ tiếng Việt Unicode + bbox + ảnh nhúng trong thuần Rust (0 C `-sys`), còn `Data_Pdf` trên Windows / `PDFKit` trên macOS lo rasterize.
+    - Chia sẻ `pub use image;` từ `zgo-ocr` để host Windows không phải lặp dep `image`. Lưu ý: bộ pure-Rust PDF/ảnh/Excel (`pdf_oxide`, `lopdf`, `image`, `rust_xlsxwriter`, `rustfft`) làm `zgo-x64.exe` tăng lên `37.99 MiB` (`zgo-arm64.exe` `32.00 MiB`) nhưng vẫn giữ `0` DLL động (`vcruntime140.dll=False`).
+
+36. **Bảo mật AI Extraction & CLI Agent Subprocess Bridge (`v0.0.24`) [GLOBAL:security]:**
+    - Tuyệt đối không đọc/cào OAuth token từ `~/.claude`, `~/.gemini`, `~/.codex`, `~/.config/opencode` và cấm cờ `--yolo`/`--dangerously-skip-permissions`.
+    - Mọi lời gọi CLI agent (`claude -p`, `gemini -p`, `codex exec`, `opencode run`) phải đi qua `argv` trực tiếp (không shell), cô lập trong thư mục stage tạm có `Drop` guard xóa sạch, và chặn cứng ở lõi Rust khi `PrivacyMode::LocalOnly` bật.
+
+37. **Lỗi CSS `[hidden]` bị ghi đè bởi `display: flex`, khác biệt origin custom protocol, và SVG token động (`v0.0.24`) [GLOBAL:uiux]:**
+    - `.stage-empty { display: flex; }` ghi đè thuộc tính user-agent `[hidden] { display: none; }` khiến màn hình rỗng đè thẳng lên trang tài liệu đang mở. Luôn khai báo `.foo[hidden] { display: none; }` tường minh cho mọi container `flex`/`grid`.
+    - Custom protocol `zgo-local` có URL khác nhau trên WebView2 (`http://zgo-local.localhost/preview/<token>`) và WKWebView (`zgo-local://preview/<token>`), nên host phải dựng và truyền đủ `preview_url` trong JSON thay vì hardcode `http://` trong HTML.
+    - Mọi nét vẽ SVG overlay tạo bằng JS phải đọc CSS variable sống (`getComputedStyle(document.documentElement).getPropertyValue("--accent")`) và re-render khi đổi `snapshot` theme để Dark Mode tự chuyển sang `#45B59B`/`#E5B454`.
+    - `clippy::not_unsafe_ptr_arg_deref` trên Rust 1.100 bắt buộc mọi `pub extern "C" fn` nhận con trỏ thô phải gắn `pub unsafe extern "C" fn` + `// SAFETY:`.

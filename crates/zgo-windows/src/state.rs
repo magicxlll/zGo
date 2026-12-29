@@ -61,6 +61,7 @@ pub const WM_APP_CAPTURE_RECORD_TOGGLE: u32 = WM_APP + 18;
 pub const WM_APP_OPEN_CAPTURE: u32 = WM_APP + 19;
 pub const WM_APP_OPEN_CLIPBOARD: u32 = WM_APP + 20;
 pub const WM_APP_PASTE_STACK_NEXT: u32 = WM_APP + 21;
+pub const WM_APP_OPEN_SCANNER: u32 = WM_APP + 22;
 
 /// Distinct non-zero reply returned by `WM_APP_PING` so newer builds can identify
 /// and take over from older or wedged instances that return `0` via `DefWindowProcW`.
@@ -78,6 +79,7 @@ pub enum WindowMode {
     Search = 3,
     Capture = 4,
     Clipboard = 5,
+    Scanner = 6,
 }
 
 #[derive(Debug, Clone)]
@@ -147,6 +149,9 @@ pub enum WebviewEvent {
     OpenSearch,
     OpenCapture,
     OpenClipboard,
+    OpenScanner,
+    OpenScannerWithPaths(Vec<std::path::PathBuf>),
+    FilesDropped(Vec<std::path::PathBuf>),
     CaptureImageReady {
         data_url: String,
         width: u32,
@@ -183,6 +188,8 @@ pub struct SharedApp {
     pub search_engine: Arc<Mutex<SearchEngine>>,
     /// Persistent Super Clipboard history store.
     pub clipboard_store: Mutex<zgo_clipboard::ClipboardStore>,
+    /// Document Scanner, OCR & AI Extraction -> Excel service.
+    pub scanner_service: Arc<crate::scanner_service::ScannerService>,
     /// Last non-zGo foreground HWND (used to restore focus before Super Clipboard paste).
     pub last_external_hwnd: AtomicIsize,
     /// Suppresses auto-clipboard triggers while zGo itself writes clipboard.
@@ -236,6 +243,7 @@ pub struct SharedApp {
     pub capture_record_hotkey_packed: AtomicU32,
     pub clipboard_hotkey_packed: AtomicU32,
     pub clipboard_stack_hotkey_packed: AtomicU32,
+    pub scanner_hotkey_packed: AtomicU32,
     pub maybe_has_selection: AtomicBool,
     pub is_field_protected: AtomicBool,
     pub search_indexing: AtomicBool,
@@ -284,6 +292,7 @@ impl SharedApp {
         let cap_rec_hk = encode_hotkey_preset(&config.capture_record_hotkey);
         let cb_hk = encode_hotkey_preset(&config.clipboard_hotkey);
         let cb_stack_hk = encode_hotkey_preset(&config.clipboard_stack_hotkey);
+        let scanner_hk = encode_hotkey_preset(&config.scanner_hotkey);
         let clipboard_store = zgo_clipboard::ClipboardStore::load_from_dir(
             zgo_clipboard::ClipboardStore::default_dir(),
         );
@@ -307,6 +316,7 @@ impl SharedApp {
             secrets: Mutex::new(secrets),
             search_engine,
             clipboard_store: Mutex::new(clipboard_store),
+            scanner_service: Arc::new(crate::scanner_service::ScannerService::new()),
             last_external_hwnd: AtomicIsize::new(0),
             clipboard_ignore_until_ms,
             sender_tx,
@@ -350,6 +360,7 @@ impl SharedApp {
             capture_record_hotkey_packed: AtomicU32::new(cap_rec_hk),
             clipboard_hotkey_packed: AtomicU32::new(cb_hk),
             clipboard_stack_hotkey_packed: AtomicU32::new(cb_stack_hk),
+            scanner_hotkey_packed: AtomicU32::new(scanner_hk),
             maybe_has_selection: AtomicBool::new(false),
             is_field_protected: AtomicBool::new(false),
             search_indexing: AtomicBool::new(false),
@@ -436,6 +447,10 @@ impl SharedApp {
         );
         self.clipboard_stack_hotkey_packed.store(
             encode_hotkey_preset(&config.clipboard_stack_hotkey),
+            Ordering::Release,
+        );
+        self.scanner_hotkey_packed.store(
+            encode_hotkey_preset(&config.scanner_hotkey),
             Ordering::Release,
         );
         self.terminal_pace_ms
@@ -781,6 +796,7 @@ impl SharedApp {
             clipboard_history_enabled: config.clipboard_history_enabled,
             clipboard_hotkey: config.clipboard_hotkey,
             clipboard_stack_hotkey: config.clipboard_stack_hotkey,
+            scanner_hotkey: config.scanner_hotkey,
             auto_learn_enabled: config.auto_learn_enabled,
             smart_enter_enabled: config.smart_enter_enabled,
             accel_backspace_enabled: config.accel_backspace_enabled,

@@ -74,6 +74,7 @@ const IDM_OPEN_TRANSLATE: usize = 1029;
 const IDM_OPEN_SEARCH: usize = 1030;
 const IDM_OPEN_CAPTURE: usize = 1031;
 const IDM_OPEN_CLIPBOARD: usize = 1032;
+const IDM_OPEN_SCANNER: usize = 1033;
 const IDM_OPEN_COMPACT: usize = 1021;
 const IDM_OPEN_ADVANCED: usize = 1022;
 const IDM_REINSTALL_HOOK: usize = 1023;
@@ -289,6 +290,11 @@ fn show_context_menu(hwnd: HWND, shared: &Arc<SharedApp>) {
         "Siêu Clipboard (Ctrl+Shift+V)...",
         MF_STRING,
     );
+    append(
+        IDM_OPEN_SCANNER,
+        "Tài liệu & OCR (Alt+Shift+S)...",
+        MF_STRING,
+    );
     sep();
     append(
         IDM_CONVERT_CLIPBOARD,
@@ -491,6 +497,9 @@ fn handle_menu_command(hwnd: HWND, shared: &Arc<SharedApp>, id: usize) {
         }
         IDM_OPEN_CLIPBOARD => {
             shared.send_webview_event(WebviewEvent::OpenClipboard);
+        }
+        IDM_OPEN_SCANNER => {
+            shared.send_webview_event(WebviewEvent::OpenScanner);
         }
         IDM_REINSTALL_HOOK => {
             shared.post_hook_thread(WM_THREAD_REINSTALL_HOOK);
@@ -798,6 +807,10 @@ extern "system" fn tray_wnd_proc(
             }
             crate::state::WM_APP_OPEN_CLIPBOARD => {
                 shared.send_webview_event(WebviewEvent::OpenClipboard);
+                Some(windows::Win32::Foundation::LRESULT(0))
+            }
+            crate::state::WM_APP_OPEN_SCANNER => {
+                shared.send_webview_event(WebviewEvent::OpenScanner);
                 Some(windows::Win32::Foundation::LRESULT(0))
             }
             crate::state::WM_APP_CAPTURE_REGION => {

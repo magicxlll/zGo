@@ -143,6 +143,7 @@ final class KeyboardTap {
         var captureRecordHotkey = "alt_shift_r"
         var clipboardHotkey = "ctrl_shift_v"
         var clipboardStackHotkey = "ctrl_shift_b"
+        var scannerHotkey = "alt_shift_s"
         var translateHotkeys = TranslateHotkeys()
         var accelBackspace = true
         var terminalPaceMs = 0
@@ -176,6 +177,7 @@ final class KeyboardTap {
         case captureRecordToggle
         case openClipboard
         case pasteStackNext
+        case openScanner
     }
 
     /// Subset of the core `InputPolicy` the tap needs.
@@ -532,6 +534,10 @@ final class KeyboardTap {
         }
         if matchesExtraHotkey(config.clipboardStackHotkey, keyCode: keyCode, mods: mods) {
             send(.pasteStackNext)
+            return nil
+        }
+        if matchesExtraHotkey(config.scannerHotkey, keyCode: keyCode, mods: mods) {
+            send(.openScanner)
             return nil
         }
 

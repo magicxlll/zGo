@@ -88,6 +88,7 @@ struct ZgoConfig: Decodable {
     let clipboard_history_enabled: Bool
     let clipboard_hotkey: String
     let clipboard_stack_hotkey: String
+    let scanner_hotkey: String
 
     private enum CodingKeys: String, CodingKey {
         case enabled, input_method, modern_tone, free_tone, restore_non_vn, fix_swapped_keys, w2u, brackets
@@ -100,7 +101,7 @@ struct ZgoConfig: Decodable {
         case ghost_in_terminal, private_mode, banking_strip_accents
         case process_remote_keys, tray_click_toggle, smart_brackets_enabled, auto_space_punctuation
         case capture_auto_copy, capture_region_hotkey, capture_fullscreen_hotkey, capture_record_hotkey
-        case clipboard_history_enabled, clipboard_hotkey, clipboard_stack_hotkey
+        case clipboard_history_enabled, clipboard_hotkey, clipboard_stack_hotkey, scanner_hotkey
     }
 
     /// Names used by the settings page for settings the core calls differently.

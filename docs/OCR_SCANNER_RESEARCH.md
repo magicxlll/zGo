@@ -1,137 +1,73 @@
-# Nghiên cứu & Kiến trúc tích hợp OCR, Lens Overlay, Xuất Office & Document Scanner cho zGo
+# Nghiên cứu & Khảo sát Mã nguồn mở: OCR, CamScanner, Lens & AI Extraction (2025–2026)
 
-> Tài liệu nghiên cứu kỹ thuật cho **zGo** (`rust+webview`, *Warm Paper & Matte Ink*, chính sách 0đ & gọn nhẹ, ưu tiên xử lý cục bộ/offline).  
-> Tham chiếu trực tiếp: [`opendatalab/MinerU`](https://github.com/opendatalab/MinerU) và [`ossappscollective/OSS-DocumentScanner`](https://github.com/ossappscollective/OSS-DocumentScanner).
-
----
-
-## 1. Đánh giá toàn cảnh mã nguồn mở OCR, Document Parsing & Lens Overlay (2025–2026)
-
-### 1.1. Bảng so sánh tổng hợp
-
-| Công cụ / Dự án | Nhóm | Ngôn ngữ / Runtime | Tiếng Việt & Bảng biểu | Giấy phép | Đánh giá cho zGo |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **Apple Vision (`VNRecognizeTextRequest`)** | Native OS OCR | Swift / macOS built-in | Rất tốt (`vi-VN`, `en-US`), trả **bounding box từng dòng/từ**; chưa tự nhận cấu trúc bảng | Hệ điều hành | **0 MB**, cực nhanh trên Apple Silicon. Lõi mặc định Phase 1 trên macOS |
-| **WinRT `Windows.Media.Ocr`** | Native OS OCR | Rust `windows` crate / built-in | Tốt với gói ngôn ngữ Windows (`vi`, `en`), trả `OcrLine` + `OcrWord` + `BoundingRect` | Hệ điều hành | **0 MB**, offline. Lõi mặc định Phase 1 trên Windows |
-| **`GreatV/oar-ocr`** (`oar-ocr`, `oar-ocr-core`) | Rust + ONNX OCR | **Thuần Rust** + `ort` (ONNX Runtime) | Hỗ trợ **PP-OCRv3..v6**, phân tích bố cục, nhận bảng; có thể ghép recognizer tiếng Việt fine-tuned (`VietOCR`/PP-OCRv5-vi) | Apache-2.0 | **Ứng viên số 1 cho Phase 2** (0 Python/PyTorch, RAM thấp, chạy CPU/Metal/CUDA) |
-| **`ocrs` + `RTen`** | Rust ML OCR | **Thuần Rust** (không cần C++ Tesseract) | Nhẹ, nhận diện văn bản Latin tốt; tiếng Việt dấu phức tạp kém hơn PP-OCRv5 | MIT/Apache-2.0 | Tốt để tham khảo pipeline phát hiện dòng thuần Rust |
-| **`PaddleOCR` / `PP-StructureV3` / `RapidOCR` / `RapidTable`** | OCR & Table Engine | Python / C++ / ONNX export | Chuẩn công nghiệp >100 ngôn ngữ; `PP-StructureV3` & `RapidTable` xuất lưới bảng HTML/Excel chuẩn | Apache-2.0 | **Tận dụng model ONNX** cho `oar-ocr` ở Phase 2 |
-| **`opendatalab/MinerU` (MinerU 2.5)** | Heavy Document Parser | Python + DocLayout-YOLO + VLM 1.2B | **Đứng đầu** tài liệu học thuật, công thức toán ($\LaTeX$), bảng phức tạp gộp ô, đa cột, CJK/đa ngôn ngữ | *MinerU Open Source License* (Apache-2.0 có điều kiện: <100M MAU, <$20M/tháng, yêu cầu attribution khi làm dịch vụ online) | Quá nặng để nhúng trực tiếp vào binary 17–24 MB. **Học kiến trúc *Middle JSON* + cung cấp cầu nối cục bộ tùy chọn (Phase 3)** |
-| **IBM `Docling`** | Document Parser | Python (DocLayNet + TableFormer) | Chạy ổn trên **CPU laptop**, hỗ trợ PDF/DOCX/PPTX/ảnh, xuất Markdown/JSON | **MIT** | Rất hợp làm backend tùy chọn Phase 3 trên máy văn phòng không có GPU |
-| **`Marker` / `Surya`** | Fast PDF → MD | Python / PyTorch | Rất nhanh trên GPU, hỗ trợ đa ngôn ngữ | GPL-3.0 (mã) + **RAIL-M** (weights có điều kiện doanh thu) | **Cẩn trọng giấy phép weights**; không ưu tiên nhúng |
-| **`Hon-Lu/OverTranslate`** | Screen Overlay Translator | Windows desktop | OCR màn hình theo vùng, **dịch tại chỗ (in-place)** và overlay game/truyện | Mã nguồn mở (GitHub) | Tham khảo luồng UX chọn vùng & thay text trực tiếp trên màn hình |
-| **`Umi-OCR` / `NormCap`** | Desktop Screen OCR | Python / PySide / PaddleOCR / Tesseract | Offline, chụp vùng copy text nhanh, xử lý hàng loạt | MIT / GPL-3.0 | Tham khảo UX batch OCR & lọc nhiễu |
-| **`zyddnys/manga-image-translator`** | Image Inpainting & Typesetting | Python + LaMa / Paddle | Xóa text cũ + inpaint nền phức tạp + auto-fit cỡ chữ bản dịch vào khung | GPL-3.0 | Học kỹ thuật **lấy màu nền/vá nền + auto-fit cỡ chữ**; dùng bản nhẹ không cần LaMa 200 MB cho Phase 1 |
-| **`ossappscollective/OSS-DocumentScanner`** | Mobile Scanner | NativeScript + **C++ OpenCV** + Tesseract | Tự bắt 4 góc giấy, kéo lưới perspective warp, bộ lọc Magic Color / Adaptive Threshold, searchable PDF | **MIT** | **Không nhúng OpenCV C++ (40–80 MB)**; chuyển thể thuật toán sang **thuần Rust + Canvas/JS** |
+> **Lưu ý:** Đây là tài liệu **khảo sát & đối chiếu nền tảng** (đã rà soát và đính chính toàn bộ điểm sai/lỗi thời theo mã nguồn `zGo v0.0.23` và cộng đồng 2025–2026).  
+> **Đặc tả triển khai chính thức:** xem [`docs/ocr-scanner-studio/SPEC.md`](ocr-scanner-studio/SPEC.md) và checklist [`docs/ocr-scanner-studio/TASKS.md`](ocr-scanner-studio/TASKS.md).
 
 ---
 
-## 2. Phân tích chuyên sâu 2 repo tham chiếu
+## 1. Các đính chính quan trọng so với bản khảo sát đầu
 
-### 2.1. `opendatalab/MinerU` (Học kiến trúc *Middle JSON* & Pipeline)
-MinerU tách bài toán đọc tài liệu phức tạp thành **5 tầng độc lập**:
-1. **Tier Routing:** phân loại PDF điện tử (text vector), PDF scan, ảnh chụp, hay file Office (`.docx`, `.xlsx`, `.pptx`) để đi đường nhanh hay đường OCR/VLM.
-2. **Layout Detection (DocLayout-YOLO):** tách các khối `title`, `text`, `header`, `footer`, `table`, `figure`, `formula`, loại bỏ chồng lấn (NMS) và đánh số thứ tự đọc (**Reading Order Reconstruction**) cho bố cục 2–3 cột.
-3. **Specialized Extraction:**
-   - Văn bản → OCR đa ngôn ngữ.
-   - Bảng biểu → mô hình cấu trúc bảng (trả ma trận ô kèm `rowspan`/`colspan` dạng HTML `<table>` hoặc JSON).
-   - Công thức → $\LaTeX$.
-4. **Intermediate Representation (*Middle JSON*):** toàn bộ kết quả được chuẩn hóa vào **một cấu trúc JSON trung gian duy nhất** chứa tọa độ `bbox`, `type`, `lines/spans`, `table_cells`, `reading_order`.
-5. **Multi-target Serialization:** từ *Middle JSON*, xuất đồng thời ra **Markdown**, **HTML**, **Excel**, **Word** mà không phải OCR lại.
-
-**Bài học áp dụng trực tiếp cho zGo:**
-- Thay vì mỗi định dạng xuất viết một pipeline riêng, zGo thiết kế **`DocumentIr` (Middle JSON rút gọn)** ngay trong `crates/zgo-ocr`.
-- **Giấy phép:** `zGo` là `GPL-3.0-or-later`; khi chỉ gọi MinerU như công cụ **bên ngoài do người dùng tự cài đặt cục bộ** (HTTP loopback hoặc CLI subprocess), zGo giữ nguyên binary gọn nhẹ và sạch giấy phép.
-
-### 2.2. `ossappscollective/OSS-DocumentScanner` (MIT — Chuyển thể thuần Rust)
-Repo dùng OpenCV C++ (quá nặng để nhúng vào zGo 1 file portable) với 4 bước cốt lõi:
-1. **Tiền xử lý & tìm cạnh:** grayscale → Gaussian blur → Canny edge → `findContours` → chọn tứ giác lồi có diện tích lớn nhất & tỉ lệ cạnh hợp lý (tự gợi ý 4 góc tờ giấy).
-2. **Kéo lưới 4 góc (Manual Quad Adjustment):** người dùng kéo 4 chốt góc trên UI (có kính lúp zoom góc để canh chuẩn mép giấy).
-3. **Biến đổi phối cảnh (Perspective Warp / Homography):** tính ma trận homography $3 \times 3$ từ 4 điểm nguồn $(x_i, y_i)$ về hình chữ nhật đích $(W \times H)$ (`getPerspectiveTransform` + `warpPerspective` nội suy song tuyến tính).
-4. **Bộ lọc quét nâng cao (Scan Filters):**
-   - *Original* (gốc đã nắn phẳng)
-   - *Magic Color* (khử bóng đổ bằng chia nền làm mờ cục bộ + kéo dãn tương phản + tăng bão hòa nhẹ)
-   - *Document / Whiteboard* (tăng trắng nền, làm đậm chữ)
-   - *B&W Adaptive Threshold* (ngưỡng hóa cục bộ **Bradley/Sauvola** — giữ chữ đen sắc nét ngay cả khi một góc ảnh bị bóng tối)
-   - *Clean Grayscale* (đen trắng mượt để in/OCR)
-
-**Lợi thế thuần Rust cho zGo:** toàn bộ homography $8 \times 8$ (Gaussian elimination DLT), bilinear sampling, tự tìm biên giấy đơn giản và 5 bộ lọc màu trên chỉ cần ~400–600 dòng Rust dùng crate `image` (0 C/OpenCV deps, <300 KB vào binary, xử lý ảnh 2K trong <40 ms!).
+1. **`Windows.Data.Pdf` KHÔNG đọc được text layer:** Kiểm chứng trên `windows-0.58.0` và Microsoft Docs — API này **chỉ render PDF ra bitmap** (`RenderToStreamAsync`). Trên Windows muốn đọc vector text tiếng Việt + `bbox` mà không nhúng `pdfium` (C++), phải dùng crate thuần Rust như **`pdf_oxide`** / **`oxidize-pdf`**. (`Windows.Media.Ocr` cũng là *print-only*, không đọc chữ viết tay và phụ thuộc gói `Language.OCR~~~vi-VN`.)
+2. **`VietOCR` KHÔNG thể cắm thẳng vào `oar-ocr`:** `oar-ocr` classic dùng recognizer **CTC** (`PP-OCRv3..v6` / `SVTRv2`), còn `VietOCR` là **CNN+Transformer autoregressive** (phải tách `encoder.onnx` + `decoder.onnx` kèm decode loop riêng).
+3. **Xung đột CRT `/MT` vs `/MD` với `ort`:** `zgo-windows` build với `-C target-feature=+crt-static` (`/MT`), nên khi tích hợp ONNX Runtime (Phase 2) bắt buộc dùng `ort` feature **`load-dynamic`** (`ORT_DYLIB_PATH`), không link tĩnh prebuilt `/MD`.
+4. **Cập nhật 2026 về `PP-OCRv6` & `oar-ocr-vl`:** `PP-OCRv6` (06/2026) gộp **50 ngôn ngữ (gồm tiếng Việt)** vào 1 model duy nhất. Đặc biệt **`oar-ocr-vl`** (thuần Rust `candle`, CPU/Metal/CUDA, **0 Python / 0 ONNX Runtime**) chạy được các VLM 0.6B–1B SOTA (**`PaddleOCR-VL-1.8`**, **`GLM-OCR`**, **`LightOnOCR-3`**, **`MonkeyOCRv2`**).
+5. **macOS 26+ có `RecognizeDocumentsRequest`:** Nhận diện trực tiếp bảng, đoạn văn, danh sách ngay trong OS (0 MB). Bản `VNRecognizeTextRequest` cần macOS 14+ cho `vi-VN` (và cần sửa lỗi thiếu `recognitionLanguages` ở `CaptureService.swift:141-159`).
+6. **Bất nhất Phase 1 về cắt hình minh họa:** Native OS OCR chỉ trả `bbox` chữ; Phase 1 chỉ cắt được hình từ Digital PDF / VLM `bbox` / chọn tay. Cắt hình tự động trên ảnh scan cần `PP-DocLayoutV4` ở Phase 2.
+7. **Cập nhật giấy phép:** Mã nguồn `Marker`/`Surya`/`Chandra` hiện là **Apache-2.0**, nhưng **weights vẫn là Modified Open RAIL-M** (không nhúng). `Nanonets-OCR` kế thừa Qwen Research License. `DocTr`/`DocScanner` hạn chế thương mại. `Mistral OCR`, `PixPin`, `OwlOCR` là phần mềm đóng. `MuPDF` là `AGPL-3.0`.
+8. **Ràng buộc thực tế của `zGo`:** `webview.rs:1443` tắt drag-and-drop trên `tao` (phải gắn `wry::with_drag_drop_handler`), Windows `WinHttpTransport` đang kẹp trần timeout `30s` (`translate_service.rs:153`), và `crates/zgo-ui/src/lib.rs` cấm URL/CDN/emoji/tên thương hiệu bên thứ ba trên UI.
 
 ---
 
-## 3. Kiến trúc mục tiêu đề xuất cho zGo (`crates/zgo-ocr` + `capture.html`)
+## 2. Top Mã nguồn mở OCR & Document Parsing (2025–2026)
 
-```mermaid
-flowchart LR
-    subgraph Input["Nguồn đầu vào"]
-        S1["Chụp màn hình / Vùng chọn"]
-        S2["Ảnh (PNG/JPG/WebP)"]
-        S3["PDF (Native / Scan)"]
-    end
-
-    subgraph Pre["Chỉnh sửa kiểu CamScanner (thuần Rust)"]
-        P1["Tự bắt 4 góc / Kéo lưới + Kính lúp"]
-        P2["Homography Perspective Warp (8×8 DLT)"]
-        P3["Bộ lọc: Gốc / Magic Color / Tài liệu / Đen trắng thích nghi / Xám"]
-    end
-
-    subgraph Engine["Lõi OCR (3 tầng)"]
-        E1["Phase 1: Native OS OCR (Vision / WinRT) — 0 MB"]
-        E2["Phase 2: oar-ocr + PP-OCRv5/RapidTable (ONNX tải rời)"]
-        E3["Phase 3: Cầu nối MinerU / Docling cục bộ (tùy chọn)"]
-    end
-
-    IR["DocumentIr (Middle JSON học từ MinerU)\nblocks · lines · words · bbox · tables(rowspan/colspan)"]
-
-    subgraph Output["Trải nghiệm & Xuất file"]
-        O1["Lens Overlay: copy trực tiếp & dịch thay thế chữ trên ảnh gốc"]
-        O2["Xuất .xlsx (rust_xlsxwriter, giữ merge cell)"]
-        O3["Xuất .docx (docx-rs, giữ heading/đoạn/bảng)"]
-        O4["Xuất .md (GFM / HTML table)"]
-    end
-
-    Input --> Pre --> Engine --> IR --> Output
-```
-
-### 3.1. Chế độ Google Lens trực tiếp trên ảnh (`capture.html`)
-- **Giữ nguyên 100% nền ảnh chụp**, đặt một lớp DOM trong suốt khớp tọa độ `1:1` với ảnh (`position: absolute; left/top/width/height` quy đổi theo `%` từ `bbox`).
-- Người dùng **bôi đen/sao chép trực tiếp** từng từ hoặc cả đoạn ngay trên ảnh.
-- Khi bấm **Dịch trên ảnh**:
-  1. Lấy màu nền cục bộ bằng cách tính **median RGB** trên dải viền 2–3 px quanh mỗi `bbox` (chống nhiễu chữ, xử lý tốt cả nền sáng, nền tối và nền có màu).
-  2. Phủ `div` vá nền bo góc mềm đè lên đúng vùng text gốc (không làm mất bố cục ảnh, bảng, logo).
-  3. Gọi `zgo-translate` dịch theo lô (batch để giữ ngữ cảnh câu) và vẽ bản dịch đè lên bằng **auto-fit font size** (tìm cỡ chữ lớn nhất vừa `bbox`, tương phản WCAG tự động chọn mực sáng/tối theo độ sáng nền).
-  4. Cho phép chuyển nhanh **Bản gốc / Bản dịch / Song song** hoặc **Lưu ảnh đã dịch (PNG)**.
-  - *Mở rộng Phase 2:* tùy chọn inpainting nâng cao cho nền ảnh phức tạp/gradient (LaMa ONNX nhỏ tải theo nhu cầu).
-
-### 3.2. Xuất giữ nguyên định dạng (`.xlsx`, `.docx`, `.md`)
-- **Nguồn PDF có text layer (digital PDF):** đọc trực tiếp vector text + tọa độ bằng API gốc (`PDFKit` trên macOS / `Windows.Data.Pdf` hoặc `pdfium-render` khi cần) — chính xác 100%, không cần OCR.
-- **Nguồn PDF scan / ảnh chụp:**
-  - *Phase 1 (0 MB):* dựng bảng heuristic thuần Rust từ tọa độ `word.bbox` (gom dòng theo tâm `y`, phát hiện cột bằng chiếu dọc X / vertical gap histogram, nhận diện ô gộp cơ bản) — hoạt động tốt với hóa đơn, bảng giá, bảng biểu rõ cột.
-  - *Phase 2 (ONNX Pack):* dùng **`oar-ocr` + `RapidTable` / `PP-StructureV3` ONNX** cho bảng mất kẻ lưới, ô gộp phức tạp (`rowspan`/`colspan`), và tiếng Việt độ chính xác cao.
-- **Trình xuất thuần Rust (0 phụ thuộc Python/Excel/Word):**
-  - **Excel (`.xlsx`):** `rust_xlsxwriter` — hỗ trợ độ rộng cột tự động, header đậm, kẻ viền, `merge_range` cho `rowspan`/`colspan`, giữ kiểu số/ngày tháng.
-  - **Word (`.docx`):** `docx-rs` — giữ cấu trúc heading, căn lề, đoạn văn, bảng biểu kèm viền & merge cell, và nhúng lại hình minh họa đã cắt.
-  - **Markdown (`.md`):** bảng đơn giản xuất GFM (`| ... |`), bảng có `rowspan`/`colspan` xuất HTML `<table>` theo chuẩn MinerU.
-
-### 3.3. Chỉnh sửa ảnh kiểu CamScanner tích hợp `capture.html`
-- Thêm chế độ **Quét tài liệu** (bên cạnh 11 công cụ ghi chú hiện có trong `capture.html`):
-  - Canvas hiển thị **lưới tứ giác 4 điểm kéo thả** + lưới chia 3×3 giúp canh thẳng hàng chữ + **kính lúp (loupe)** góc khi đang kéo một chốt.
-  - Thanh chọn nhanh 5 bộ lọc (*Gốc*, *Magic Color*, *Tài liệu*, *Đen trắng*, *Xám*) + thanh trượt độ tương phản/sáng + xoay 90°.
-  - Mọi thao tác **áp dụng trực tiếp trên ảnh độ phân giải gốc** ở phía Rust (hoặc preview nhanh bằng WebGL/Canvas và commit bằng Rust khi xuất/OCR để không bao giờ vỡ nét).
+| Công cụ / Dự án | Stars (ước tính) | Giấy phép | Runtime / Đặc điểm | Đánh giá cho zGo |
+| :--- | :--- | :--- | :--- | :--- |
+| **`PaddlePaddle/PaddleOCR`** (`PP-OCRv6`, `PP-DocLayoutV4`, `PP-StructureV3`, `PaddleOCR-VL-1.8`) | ~95k | **Apache-2.0** | OmniDocBench đầu bảng (~96–97%); `PP-OCRv6` 50 ngôn ngữ gồm VN; cắt `bbox` hình/bảng chuẩn | **Lõi số 1 cho Pack B** thông qua `oar-ocr` / `oar-ocr-vl` |
+| **`GreatV/oar-ocr` + `oar-ocr-vl`** | Rust SOTA | **Apache-2.0** | `ort` (`load-dynamic`) cho `PP-OCRv6` + `candle` (CPU/Metal/CUDA) cho VLM 0.6B–1B, **0 Python** | **Xương sống offline Phase 2** |
+| **`zai-org/GLM-OCR` · `LightOnOCR-3` · `MonkeyOCRv2`** | 7.6k / HF / 6.7k | **MIT / Apache-2.0** | VLM siêu gọn **0.6B–1B**; `LightOnOCR-3` mạnh chữ viết tay + `bbox` grounding; chạy được trên `oar-ocr-vl` | Tải rời Pack B (rất hợp Apple Silicon Metal) |
+| **`opendatalab/MinerU`** (`2.5`–`4.x`) | ~84k | MinerU Open Source License *(Apache-2.0 có điều kiện)* | Đỉnh cao tài liệu học thuật, LaTeX, bảng phức tạp, kiến trúc **Middle JSON** | Học kiến trúc `DocumentIr` + loopback bridge Phase 3 |
+| **`docling-project/docling`** (`Granite-Docling`) | ~73k | **MIT / Apache-2.0** | Chạy CPU văn phòng ổn định (`TableFormer`), sạch giấy phép | Loopback bridge CPU Phase 3 |
+| **`Qwen3-VL` · `Vintern-1B` · `DeepSeek-OCR`** | 24k–50k+ | **Apache-2.0 / MIT** | `Qwen3-VL` & `Vintern-1B` (fine-tune Việt) đọc toàn trang **chữ viết tay tiếng Việt** rất tốt | Chạy qua Local VLM (Ollama / LM Studio / `llama-server`) |
+| **`pbcquoc/vietocr`** | ~840 | **Apache-2.0** | Fine-tune UIT-HWDB đạt CER ~3.2–5.1% trên dòng viết tay VN | Tùy chọn runner 2-stage ONNX (`encoder`+`decoder`) riêng |
+| **`pdf_oxide` / `oxidize-pdf` / `hayro` / `pdf-writer`** | Thuần Rust | **MIT / Apache-2.0** | Đọc digital PDF Windows (`pdf_oxide`), render dự phòng (`hayro`), ghi Searchable PDF (`pdf-writer`) | **Bộ công cụ 100% pure-Rust Phase 1** |
+| **`rust_xlsxwriter` / `docx-rs` / `umya-spreadsheet`** | Thuần Rust | **MIT / Apache-2.0** | Xuất `.xlsx` (`autofit`, `SUMIF`, CF), `.docx`, và append template `.xlsx` (Phase 2) | Xuất Office 0 Python, kiểm soát 0 C deps |
+| **Apple `PDFKit` + `Vision`** | OS built-in | Hệ điều hành | **0 MB**; `PDFKit` đọc text+bbox+ảnh; macOS 26+ `RecognizeDocumentsRequest` nhận bảng gốc | Lõi mặc định Phase 1 trên macOS |
+| **`Windows.Data.Pdf` + `Windows.Media.Ocr`** | OS built-in | Hệ điều hành | **0 MB**; `Data.Pdf` **chỉ rasterize**; `Media.Ocr` **print-only**, cần gói `vi-VN` | Render + OCR chữ in dự phòng Phase 1 trên Windows |
+| *Tránh nhúng:* `Marker`/`Surya`/`Chandra`, `MuPDF`, `Nanonets-OCR`, `Mistral OCR`, `Tesseract` | — | RAIL-M / AGPL / Research / Closed / C++ | Vướng giấy phép weights, copyleft nặng, hoặc chất lượng yếu trên chữ viết tay VN | Chỉ tham khảo ý tưởng |
 
 ---
 
-## 4. Lộ trình triển khai 3 giai đoạn (tối ưu dung lượng & chính sách 0đ)
+## 3. Chữ viết tay tiếng Việt (Chiến lược 3 tầng)
 
-| Giai đoạn | Phạm vi | Dung lượng tăng thêm | Phụ thuộc mới |
+- **Tầng 1 (Phase 1 tốt nhất):** AI Cloud VLM / CLI Agent chính chủ / Local VLM (`Qwen3-VL`, `Vintern-1B`) — tận dụng ngữ cảnh câu để giữ dấu ghép chồng tầng (*ă, â, đ, ê, ô, ơ, ư* + 5 dấu thanh).
+- **Tầng 2 (Phase 2 offline):** `oar-ocr-vl` (`LightOnOCR-3` 0.8B/1B hoặc `PaddleOCR-VL-1.8` 0.9B), `PP-OCRv6` fine-tune CTC tiếng Việt, hoặc runner ONNX 2-stage `VietOCR`.
+- **Tầng 3 (Phase 1 0 MB fallback):** macOS `Vision` (trung bình trên chữ thảo); Windows `Windows.Media.Ocr` (print-only — cảnh báo rõ trên UI).
+
+---
+
+## 4. CamScanner, Page Restoration & Desktop Lens UX (2025–2026)
+
+| Dự án | Stars (ước tính) | Giấy phép | Kỹ thuật / UX áp dụng cho zGo |
 | :--- | :--- | :--- | :--- |
-| **Phase 1 (Ưu tiên cao nhất)** | `crates/zgo-ocr` (`DocumentIr`, perspective warp 8×8 DLT, 5 bộ lọc quét, bảng heuristic), nâng cấp Vision/WinRT trả `bbox` từng dòng/từ, lớp **Lens Overlay** + dịch thay thế text + xuất `.md`/`.xlsx`/`.docx` ngay trong `capture.html` | **~1–2 MB** (giữ binary portable) | `image` (default-features tắt, chỉ PNG/JPG/WebP), `rust_xlsxwriter`, `docx-rs` |
-| **Phase 2 (Gói mở rộng tải rời)** | Tích hợp **`oar-ocr` + `ort`** (tải model theo yêu cầu vào thư mục dữ liệu người dùng, kiểm SHA-256 như OTA): **PP-OCRv5** (+ fine-tuned tiếng Việt) & **`RapidTable` / `PP-StructureV3`** | **0 MB** trên bản cài gốc (model pack ~40–90 MB tải khi người dùng bật) | `oar-ocr` (optional Cargo feature) |
-| **Phase 3 (Power User / Tài liệu học thuật)** | Cầu nối tùy chọn tới **`MinerU 2.5`** hoặc **IBM `Docling`** người dùng tự chạy cục bộ (`http://127.0.0.1:...`) để xử lý PDF khoa học, công thức $\LaTeX$, bảng lồng biểu đồ | **0 MB** | HTTP loopback client có sẵn |
+| **`ossappscollective/OSS-DocumentScanner`** | ~2.8k | **MIT** | Kéo 4 góc + kính lúp + khử bóng morphological + 5 bộ lọc → **port thuần Rust (`< 800 KB`)** |
+| **`DocsaidLab/DocAligner`** + **`PP-LCNet_x1_0_doc_ori`** | ~140 / Paddle | **Apache-2.0** | **4.8 MB** (bắt 4 góc trên giấy trắng/bàn trắng/có ngón tay) + **6.8 MB** (tự xoay 0/90/180/270°) → **Pack A** |
+| **`tanguymagne/UVDoc`** | ~270 | **MIT** | **~16 MB FP16** — nắn phẳng sách cong/nhăn giữ nguyên độ nét ảnh gốc → **Pack A** |
+| **`phamquiluan/jdeskew`** + **`ScanTailor Advanced`** + **`unpaper`** | ~180 / ~1.7k / ~1.2k | **MIT / GPL** | Port thuần Rust **2D FFT deskew (`rustfft`)**, tách trang sách đôi, xóa viền đen |
+| **`ocrmypdf/OCRmyPDF`** | ~35.6k | **MPL-2.0** | Chuẩn vàng **Searchable PDF** (`3 Tr` + `/ToUnicode` CMap UTF-8 VN) → tái hiện bằng `pdf-writer` |
+| **`Umi-OCR` · `Stirling-PDF` · `NAPS2` · `Paperless-ngx`** | 5k–90k | **MIT / GPL** | **Ignore Area** (vẽ vùng bỏ header/footer cho cả batch), lưới thumbnail trang, bảo vệ PDF ký số |
+| **`eSearch` · `TRex` · `NormCap` · `BallonsTranslator` · `manga-image-translator`** | 2k–16k | **MIT / GPL** | Pin-to-Screen Lens, Quick OCR, vector text chỉnh sửa tay, auto-fit cỡ chữ, `MI-GAN` (~30 MB) thay `LaMa` (200 MB) |
 
 ---
 
-## 5. Khuyến nghị bước triển khai đầu tiên
-1. Mở rộng `ocr.rs` (Windows WinRT) và `TranslateService.swift` (macOS Vision) thêm API trả JSON `OcrDocument { width, height, blocks: [{ text, bbox, words: [...] }] }` (giữ nguyên hàm cũ trả plain text).
-2. Khởi tạo `crates/zgo-ocr` thuần Rust (không đụng `zgo-core` hot path): `ir.rs`, `perspective.rs`, `filters.rs`, `table_heuristic.rs`, `export_md.rs`, `export_xlsx.rs`, `export_docx.rs`.
-3. Thêm chế độ **Lens / Quét tài liệu** vào `crates/zgo-ui/assets/capture.html` theo đúng design tokens *Warm Paper & Matte Ink* (0 CDN, 0 emoji, 0 tên bên thứ ba trên bề mặt UI).
+## 5. AI Trích xuất Dữ liệu → Excel & AI Agent Auth / ToS 2026
+
+### 5.1. Pattern Trích xuất → Excel (`.xlsx`)
+- **Học từ mã nguồn mở:** Google **`langextract`** (source grounding `_evidence`), **`ExtractThinker`** (schema contract & splitter), **`DocETL`** (map-reduce & entity resolution theo MST), **`Instructor`** (validation retry loop max 2 lần), **`BAML`** (SAP-lite JSON repair không tốn thêm lượt LLM).
+- **Quy trình chuẩn trong `crates/zgo-ocr`:** 5 Template VN + Prompt tiếng Việt → Schema Compiler + Xem/Sửa cột trước khi chạy → `lopdf` chunking `8–10` trang + `carry_over_context` → Deterministic Rust Verifier (kiểm toán `SL × ĐG`, VAT, MST 10/13 số, ngày) → `rust_xlsxwriter` **3 sheet** (`Tong_Hop` có `=SUMIF`/`Chenh_Lech`, `Chi_Tiet`, `Nhat_Ky_Kiem_Tra`) + Conditional Formatting (`#FEF3C7` / `#FEE2E2`) + `autofit()`.
+
+### 5.2. AI API Key & AI Agent Auth (Quy tắc đỏ ToS 2026)
+- **CẢNH BÁO ĐỎ:** Từ đầu năm 2026, **Anthropic** chặn cứng việc ứng dụng bên thứ ba trích xuất/chuyển tiếp OAuth token gói Claude Pro/Max (`04/04/2026`) và **Google** đã khóa hàng loạt tài khoản nối trái phép OAuth của Gemini CLI / Antigravity (`02–03/2026`). **zGo TUYỆT ĐỐI KHÔNG đọc token từ `~/.claude`, `~/.gemini`, `~/.codex`, `~/.config/opencode` hay cookie trình duyệt.**
+- **Các con đường 100% hợp lệ:**
+  1. **Phase 1 — BYOK API Key & Local VLM:** Gemini API (native PDF tới 1.000 trang), Claude API (`document` block 100–600 trang), OpenAI (`input_file` 100 trang), Ollama / LM Studio (offline, loopback).
+  2. **Phase 1 — CLI Agent Subprocess Bridge (Read-Only):** Gọi trực tiếp binary chính chủ qua `argv` trong thư mục tạm cô lập (`claude -p --json-schema --allowedTools Read`, `gemini -p --output-format json @file`, `codex exec --output-schema --sandbox read-only --image`, `opencode run --format json --file`), cấm `--yolo`.
+  3. **Phase 3 — OAuth chính thức & ACP:** **OpenRouter OAuth PKCE** (`127.0.0.1`), **OpenAI "Sign in with ChatGPT" PKCE** (`chatgpt.tokens.use.direct`), và **ACP Client** (`agent-client-protocol` Rust crate) giữ warm session cho batch lớn.

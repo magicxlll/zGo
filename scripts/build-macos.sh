@@ -18,6 +18,7 @@ TRANSLATE_HTML_SRC="${ROOT_DIR}/crates/zgo-ui/assets/translate.html"
 SEARCH_HTML_SRC="${ROOT_DIR}/crates/zgo-ui/assets/search.html"
 CAPTURE_HTML_SRC="${ROOT_DIR}/crates/zgo-ui/assets/capture.html"
 CLIPBOARD_HTML_SRC="${ROOT_DIR}/crates/zgo-ui/assets/clipboard.html"
+SCANNER_HTML_SRC="${ROOT_DIR}/crates/zgo-ui/assets/scanner.html"
 PERMISSIONS_HTML_SRC="${ROOT_DIR}/crates/zgo-ui/assets/permissions.html"
 PLIST_SRC="${MACOS_DIR}/Info.plist"
 LIB_FFI="${ROOT_DIR}/target/release/libzgo_ffi.a"
@@ -71,6 +72,7 @@ cp "${TRANSLATE_HTML_SRC}" "${RESOURCES_DIR}/translate.html"
 cp "${SEARCH_HTML_SRC}" "${RESOURCES_DIR}/search.html"
 cp "${CAPTURE_HTML_SRC}" "${RESOURCES_DIR}/capture.html"
 cp "${CLIPBOARD_HTML_SRC}" "${RESOURCES_DIR}/clipboard.html"
+cp "${SCANNER_HTML_SRC}" "${RESOURCES_DIR}/scanner.html"
 cp "${PERMISSIONS_HTML_SRC}" "${RESOURCES_DIR}/permissions.html"
 cp "${ICON_ICNS}" "${RESOURCES_DIR}/AppIcon.icns"
 
@@ -87,6 +89,7 @@ swiftc -O -swift-version 5 \
   -framework Carbon \
   -framework CoreGraphics \
   -framework Foundation \
+  -framework PDFKit \
   -framework Vision
 
 # One fixed certificate keeps the permissions users granted; see scripts/setup-macos-signing.sh.

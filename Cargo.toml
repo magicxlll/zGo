@@ -5,13 +5,14 @@ members = [
     "crates/zgo-clipboard",
     "crates/zgo-search",
     "crates/zgo-translate",
+    "crates/zgo-ocr",
     "crates/zgo-ui",
     "crates/zgo-ffi",
     "crates/zgo-windows",
 ]
 
 [workspace.package]
-version = "0.0.23"
+version = "0.0.24"
 edition = "2024"
 rust-version = "1.88"
 license = "GPL-3.0-or-later"
@@ -21,6 +22,7 @@ zgo-core = { path = "crates/zgo-core" }
 zgo-clipboard = { path = "crates/zgo-clipboard" }
 zgo-search = { path = "crates/zgo-search" }
 zgo-translate = { path = "crates/zgo-translate" }
+zgo-ocr = { path = "crates/zgo-ocr" }
 zgo-ui = { path = "crates/zgo-ui" }
 ngosen-bamboo = { git = "https://github.com/ngosen/ngosen", rev = "644bd81247ac061d266f2b3eec988d3f783fac91" }
 serde = { version = "1", features = ["derive"] }

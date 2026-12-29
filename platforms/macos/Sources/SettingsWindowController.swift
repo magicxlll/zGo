@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import Foundation
+import UniformTypeIdentifiers
 import WebKit
 
 /// Weak proxy breaks the strong retain cycle between `WKUserContentController` and `SettingsWindowController`.
@@ -13,6 +14,33 @@ private final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         target?.userContentController(userContentController, didReceive: message)
+    }
+}
+
+/// Subclass intercepting Finder file drops so `WKWebView` never navigates away to open a PDF/image.
+private final class DropAwareWebView: WKWebView {
+    var onFilesDropped: (([String]) -> Void)?
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        if onFilesDropped != nil,
+           let urls = sender.draggingPasteboard.readObjects(forClasses: [NSURL.self]) as? [URL],
+           !urls.isEmpty {
+            return .copy
+        }
+        return super.draggingEntered(sender)
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        if let cb = onFilesDropped,
+           let urls = sender.draggingPasteboard.readObjects(forClasses: [NSURL.self]) as? [URL],
+           !urls.isEmpty {
+            let paths = urls.filter(\.isFileURL).map(\.path)
+            if !paths.isEmpty {
+                cb(paths)
+                return true
+            }
+        }
+        return super.performDragOperation(sender)
     }
 }
 
@@ -51,6 +79,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
     private let searchSlot = ManagedWebWindow()
     private let captureSlot = ManagedWebWindow()
     private let clipboardSlot = ManagedWebWindow()
+    private let scannerSlot = ManagedWebWindow()
     private let permissionsSlot = ManagedWebWindow()
     private var pendingTranslatePrefill: String?
     private var pendingCapturePayload: [String: Any]?
@@ -86,6 +115,17 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
             self?.bridge.rememberLastExternalApp(NSWorkspace.shared.frontmostApplication)
             self?.showClipboard()
         }
+        self.bridge.onOpenScanner = { [weak self] in
+            self?.showScanner()
+        }
+        self.bridge.onCaptureOcrResult = { [weak self] text in
+            guard let self = self else { return }
+            self.pushObject(["type": "capture_ocr_result", "data": ["ok": true, "text": text]], to: self.captureSlot)
+        }
+        self.bridge.ocrService.onEvent = { [weak self] payload in
+            guard let self = self else { return }
+            self.pushObject(payload, to: self.scannerSlot)
+        }
         self.bridge.onCaptureReady = { [weak self] payload in
             self?.showCapture(initialPayload: payload)
         }
@@ -103,7 +143,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
     }
 
     var isAnyOpen: Bool {
-        compactSlot.isOpen || advancedSlot.isOpen || translateSlot.isOpen || searchSlot.isOpen || captureSlot.isOpen || clipboardSlot.isOpen || permissionsSlot.isOpen
+        compactSlot.isOpen || advancedSlot.isOpen || translateSlot.isOpen || searchSlot.isOpen || captureSlot.isOpen || clipboardSlot.isOpen || scannerSlot.isOpen || permissionsSlot.isOpen
     }
 
     private func positionWindow(_ win: NSWindow, centeredOn reference: NSWindow?) {
@@ -258,6 +298,33 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
         )
     }
 
+    func showScanner(initialPaths: [String]? = nil) {
+        if let existing = scannerSlot.window {
+            applyThemeAppearance(bridge.config.theme)
+            existing.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            pushSnapshot(to: scannerSlot)
+            pushObject(["type": "scanner_status", "data": bridge.ocrService.statusPayload()], to: scannerSlot)
+            if let paths = initialPaths, !paths.isEmpty {
+                bridge.ocrService.ingestPaths(paths)
+            }
+            return
+        }
+        openWindow(
+            slot: scannerSlot,
+            title: "zGo — Tài liệu & OCR",
+            resourceName: "scanner",
+            size: NSSize(width: 1080, height: 700),
+            minSize: NSSize(width: 840, height: 540),
+            resizable: true
+        )
+        if let paths = initialPaths, !paths.isEmpty {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                self?.bridge.ocrService.ingestPaths(paths)
+            }
+        }
+    }
+
     func showCapture(initialPayload: [String: Any]? = nil) {
         if let existing = captureSlot.window {
             applyThemeAppearance(bridge.config.theme)
@@ -378,6 +445,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
         searchSlot.window?.appearance = appearance
         captureSlot.window?.appearance = appearance
         clipboardSlot.window?.appearance = appearance
+        scannerSlot.window?.appearance = appearance
         permissionsSlot.window?.appearance = appearance
         applySurfaceStyle(bridge.config.ui_style, theme: theme)
         bridge.applyOverlayTheme(theme)
@@ -385,7 +453,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
 
     private func applySurfaceStyle(_ style: String, theme: String) {
         let isLiquid = (style == "liquid")
-        let allSlots = [compactSlot, advancedSlot, translateSlot, searchSlot, captureSlot, clipboardSlot, permissionsSlot]
+        let allSlots = [compactSlot, advancedSlot, translateSlot, searchSlot, captureSlot, clipboardSlot, scannerSlot, permissionsSlot]
         for slot in allSlots {
             guard let win = slot.window, let wv = slot.webView, let fx = slot.effectView else { continue }
             if isLiquid {
@@ -430,6 +498,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
         wkConfig.userContentController = contentController
         wkConfig.preferences.javaScriptCanOpenWindowsAutomatically = false
         wkConfig.suppressesIncrementalRendering = false
+        if resourceName == "scanner" {
+            wkConfig.setURLSchemeHandler(bridge.ocrService, forURLScheme: "zgo-local")
+        }
 
         let frame = NSRect(origin: .zero, size: size)
         let fx = NSVisualEffectView(frame: frame)
@@ -438,7 +509,17 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
         fx.material = .popover
         fx.state = .inactive
 
-        let wv = WKWebView(frame: fx.bounds, configuration: wkConfig)
+        let wv: WKWebView
+        if resourceName == "scanner" {
+            let dwv = DropAwareWebView(frame: fx.bounds, configuration: wkConfig)
+            dwv.registerForDraggedTypes([.fileURL])
+            dwv.onFilesDropped = { [weak self] paths in
+                self?.pushObject(["type": "files_dropped", "data": ["paths": paths]], to: slot)
+            }
+            wv = dwv
+        } else {
+            wv = WKWebView(frame: fx.bounds, configuration: wkConfig)
+        }
         wv.autoresizingMask = [.width, .height]
         wv.navigationDelegate = self
         if #available(macOS 13.3, *) {
@@ -509,6 +590,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
         if searchSlot.window === window { return searchSlot }
         if captureSlot.window === window { return captureSlot }
         if clipboardSlot.window === window { return clipboardSlot }
+        if scannerSlot.window === window { return scannerSlot }
         if permissionsSlot.window === window { return permissionsSlot }
         return nil
     }
@@ -521,6 +603,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
         if searchSlot.webView === webView { return searchSlot }
         if captureSlot.webView === webView { return captureSlot }
         if clipboardSlot.webView === webView { return clipboardSlot }
+        if scannerSlot.webView === webView { return scannerSlot }
         if permissionsSlot.webView === webView { return permissionsSlot }
         return nil
     }
@@ -704,6 +787,108 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, WKScriptMessag
 
         case "open_clipboard":
             showClipboard()
+
+        case "open_scanner":
+            showScanner()
+
+        case "send_capture_to_scanner":
+            if let b64 = payload["data_base64"] as? String,
+               let url = bridge.ocrService.saveCaptureTemp(base64: b64) {
+                showScanner(initialPaths: [url.path])
+            }
+
+        case "send_scanner_to_capture":
+            if let p = payload["path"] as? String,
+               let data = try? Data(contentsOf: URL(fileURLWithPath: p)) {
+                let dataUrl = "data:image/png;base64,\(data.base64EncodedString())"
+                showCapture(initialPayload: ["data_url": dataUrl, "width": 0, "height": 0, "auto_copied": false])
+            }
+
+        case "scanner_status":
+            pushObject(["type": "scanner_status", "data": bridge.ocrService.statusPayload()], to: senderSlot ?? scannerSlot)
+
+        case "scanner_set_privacy_mode":
+            let m = (payload["mode"] as? String) ?? "local_only"
+            bridge.ocrService.setPrivacyMode(m)
+
+        case "scanner_pick_files":
+            let panel = NSOpenPanel()
+            panel.allowsMultipleSelection = true
+            panel.canChooseFiles = true
+            panel.canChooseDirectories = false
+            panel.allowedContentTypes = [.pdf, .png, .jpeg, .bmp] + [UTType(filenameExtension: "webp")].compactMap { $0 }
+            if panel.runModal() == .OK {
+                let paths = panel.urls.map(\.path)
+                if !paths.isEmpty {
+                    bridge.ocrService.ingestPaths(paths)
+                }
+            }
+
+        case "scanner_add_paths":
+            let paths = (payload["paths"] as? [String]) ?? []
+            if !paths.isEmpty {
+                bridge.ocrService.ingestPaths(paths)
+            }
+
+        case "scanner_page_preview":
+            let p = (payload["path"] as? String) ?? ""
+            let pi = (payload["page_index"] as? Int) ?? 0
+            bridge.ocrService.pagePreview(path: p, pageIndex: pi)
+
+        case "scanner_apply_recipe":
+            let p = (payload["path"] as? String) ?? ""
+            let pi = (payload["page_index"] as? Int) ?? 0
+            let rec = (payload["recipe"] as? [String: Any]) ?? [:]
+            bridge.ocrService.applyRecipe(path: p, pageIndex: pi, recipe: rec)
+
+        case "scanner_auto_quad":
+            let p = (payload["path"] as? String) ?? ""
+            let pi = (payload["page_index"] as? Int) ?? 0
+            bridge.ocrService.autoQuad(path: p, pageIndex: pi)
+
+        case "scanner_auto_deskew":
+            let p = (payload["path"] as? String) ?? ""
+            let pi = (payload["page_index"] as? Int) ?? 0
+            bridge.ocrService.autoDeskew(path: p, pageIndex: pi)
+
+        case "scanner_run_ocr":
+            let p = (payload["path"] as? String) ?? ""
+            let pages = (payload["pages"] as? [Int]) ?? []
+            let mode = (payload["mode"] as? String) ?? "natural"
+            let ignore = (payload["ignore_regions"] as? [[String: Any]]) ?? []
+            bridge.ocrService.runOcr(path: p, pages: pages, mode: mode, ignoreRegions: ignore)
+
+        case "scanner_export_document":
+            let fmt = (payload["format"] as? String) ?? "pdf"
+            let base = (payload["default_name"] as? String) ?? "zgo-document"
+            let ext = fmt == "docx" ? "docx" : (fmt == "md" ? "md" : (fmt == "xlsx" ? "xlsx" : "pdf"))
+            let panel = NSSavePanel()
+            panel.nameFieldStringValue = "\(base).\(ext)"
+            if panel.runModal() == .OK, let url = panel.url {
+                bridge.ocrService.exportDocument(format: fmt, outPath: url.path, docIrOverride: payload["doc_ir"] as? [String: Any])
+            }
+
+        case "scanner_compile_schema":
+            let prompt = (payload["prompt"] as? String) ?? ""
+            let prov = (payload["provider"] as? String) ?? "os_native"
+            bridge.ocrService.compileSchema(prompt: prompt, provider: prov)
+
+        case "scanner_run_extraction":
+            let jid = (payload["job_id"] as? String) ?? "job_default"
+            let paths = (payload["paths"] as? [String]) ?? []
+            let prompt = (payload["prompt"] as? String) ?? "Trích xuất dữ liệu"
+            let prov = (payload["provider"] as? String) ?? "cloud_fast"
+            let schema = (payload["schema"] as? [String: Any]) ?? [:]
+            bridge.ocrService.runExtraction(jobId: jid, paths: paths, prompt: prompt, providerId: prov, schema: schema)
+
+        case "scanner_export_extract_xlsx":
+            let jid = (payload["job_id"] as? String) ?? "job_default"
+            let schema = (payload["schema"] as? [String: Any]) ?? [:]
+            let panel = NSSavePanel()
+            panel.nameFieldStringValue = "zgo-tong-hop.xlsx"
+            if panel.runModal() == .OK, let url = panel.url {
+                bridge.ocrService.exportExtractXlsx(jobId: jid, schema: schema, outPath: url.path)
+            }
 
         case "clipboard_query":
             let qObj: [String: Any] = [

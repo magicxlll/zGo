@@ -1,8 +1,10 @@
 //! C ABI bridge exposing `zgo-core` typing sessions, habits, OTA verification, and charset conversion.
 
 mod host;
+mod ocr;
 
 pub use host::*;
+pub use ocr::*;
 
 use std::collections::HashMap;
 use std::ffi::{CStr, CString, c_char};
@@ -2257,6 +2259,109 @@ mod tests {
             assert!(pin_res.contains("\"pinned\":true"));
             assert!(zgo_clipboard_save(cb));
             zgo_clipboard_free(cb);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ocr_ffi_round_trip_and_null_safety() {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("zgo_ocr_ffi_{}_{nonce}", std::process::id()));
+        let dir_c = CString::new(dir.display().to_string()).unwrap();
+        let local_c = CString::new("local_only").unwrap();
+        let cloud_c = CString::new("cloud_allowed").unwrap();
+        let bad_c = CString::new("invalid_mode").unwrap();
+        let rgba = vec![240u8; 64 * 64 * 4];
+
+        // SAFETY: Valid pointers and explicit null checks.
+        unsafe {
+            assert!(!zgo_ocr_set_privacy_mode(ptr::null_mut(), local_c.as_ptr()));
+            assert!(zgo_ocr_probe_pdf_json(ptr::null()).is_null());
+            assert!(zgo_ocr_detect_quad_json(ptr::null(), 10, 10).is_null());
+            assert_eq!(zgo_ocr_estimate_skew_deg(ptr::null(), 10, 10), 0.0);
+            assert_eq!(zgo_ocr_detect_spread_split(ptr::null(), 10, 10), -1);
+            assert!(
+                zgo_ocr_apply_recipe_file_json(ptr::null(), ptr::null(), ptr::null()).is_null()
+            );
+            assert!(zgo_ocr_build_doc_ir_json(ptr::null(), ptr::null(), ptr::null()).is_null());
+            assert!(
+                zgo_ocr_export_json(ptr::null(), ptr::null(), ptr::null(), ptr::null()).is_null()
+            );
+            assert!(
+                zgo_ocr_plan_schema_request_json(ptr::null(), ptr::null(), ptr::null()).is_null()
+            );
+            assert!(
+                zgo_ocr_plan_extract_request_json(
+                    ptr::null(),
+                    ptr::null(),
+                    ptr::null(),
+                    ptr::null()
+                )
+                .is_null()
+            );
+            assert!(
+                zgo_ocr_commit_extract_response_json(
+                    ptr::null(),
+                    ptr::null(),
+                    ptr::null(),
+                    ptr::null(),
+                    ptr::null(),
+                    ptr::null()
+                )
+                .is_null()
+            );
+            assert!(
+                zgo_ocr_run_cli_extract_json(
+                    ptr::null(),
+                    ptr::null(),
+                    ptr::null(),
+                    ptr::null(),
+                    ptr::null(),
+                    1000
+                )
+                .is_null()
+            );
+            assert!(
+                zgo_ocr_export_extract_xlsx_json(
+                    ptr::null(),
+                    ptr::null(),
+                    ptr::null(),
+                    ptr::null()
+                )
+                .is_null()
+            );
+            zgo_ocr_session_free(ptr::null_mut());
+        }
+
+        let presets = take_c_string(zgo_ocr_preset_schemas_json());
+        assert!(presets.contains("invoice_vat"));
+        let agents = take_c_string(zgo_ocr_list_cli_agents_json());
+        assert!(agents.contains("claude"));
+
+        // SAFETY: Valid C strings, RGBA buffer, and session pointer freed before exit.
+        unsafe {
+            let sess = zgo_ocr_session_new(dir_c.as_ptr());
+            assert!(!sess.is_null());
+            assert!(zgo_ocr_set_privacy_mode(sess, local_c.as_ptr()));
+            assert!(!zgo_ocr_set_privacy_mode(sess, bad_c.as_ptr()));
+            assert!(zgo_ocr_set_privacy_mode(sess, cloud_c.as_ptr()));
+
+            let quad = take_c_string(zgo_ocr_detect_quad_json(rgba.as_ptr(), 64, 64));
+            assert!(quad.contains("quad"));
+            let _skew = zgo_ocr_estimate_skew_deg(rgba.as_ptr(), 64, 64);
+
+            let pages_c = CString::new(r#"[{"page_index":0,"width_px":100,"height_px":100,"lines":[{"bbox":{"x":0.1,"y":0.1,"w":0.5,"h":0.05},"text":"Xin chào","words":[]}]}]"#).unwrap();
+            let ir = take_c_string(zgo_ocr_build_doc_ir_json(
+                pages_c.as_ptr(),
+                ptr::null(),
+                ptr::null(),
+            ));
+            assert!(ir.contains("Xin chào"));
+
+            zgo_ocr_session_free(sess);
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -79,158 +79,167 @@ fn http_session() -> Option<*mut c_void> {
     (raw != 0).then_some(raw as *mut c_void)
 }
 
+/// Shared WinHTTP raw sender supporting binary payloads and long receive timeouts (for AI vision/PDF).
+pub fn send_http_raw(
+    is_post: bool,
+    url: &str,
+    headers: &[(String, String)],
+    body_bytes: Option<&[u8]>,
+    connect_timeout_ms: u32,
+    receive_timeout_ms: u32,
+    max_response_bytes: usize,
+) -> Result<(u16, Vec<u8>), String> {
+    validate_endpoint_url(url).map_err(|e| e.to_string())?;
+    let wide = to_wide_null(url);
+    let mut host_buf = vec![0u16; 512];
+    let mut path_buf = vec![0u16; wide.len()];
+    let mut extra_buf = vec![0u16; wide.len()];
+    let mut parts = URL_COMPONENTS {
+        dwStructSize: size_of::<URL_COMPONENTS>() as u32,
+        lpszHostName: PWSTR(host_buf.as_mut_ptr()),
+        dwHostNameLength: host_buf.len() as u32,
+        lpszUrlPath: PWSTR(path_buf.as_mut_ptr()),
+        dwUrlPathLength: path_buf.len() as u32,
+        lpszExtraInfo: PWSTR(extra_buf.as_mut_ptr()),
+        dwExtraInfoLength: extra_buf.len() as u32,
+        ..Default::default()
+    };
+
+    unsafe {
+        WinHttpCrackUrl(&wide[..wide.len() - 1], 0, &mut parts).map_err(|e| e.to_string())?;
+    }
+    let is_https = parts.nScheme.0 == INTERNET_SCHEME_HTTPS;
+    let host = wide_slice_to_string(&host_buf[..parts.dwHostNameLength as usize]);
+    let path = wide_slice_to_string(&path_buf[..parts.dwUrlPathLength as usize]);
+    let extra = wide_slice_to_string(&extra_buf[..parts.dwExtraInfoLength as usize]);
+    let mut path_and_query = String::with_capacity(path.len() + extra.len() + 1);
+    if path.is_empty() {
+        path_and_query.push('/');
+    } else {
+        path_and_query.push_str(&path);
+    }
+    path_and_query.push_str(&extra);
+
+    let session = http_session().ok_or_else(|| "Không khởi tạo được kết nối mạng.".to_string())?;
+    let host_w = to_wide_null(&host);
+    let conn_ptr = unsafe { WinHttpConnect(session, PCWSTR(host_w.as_ptr()), parts.nPort, 0) };
+    if conn_ptr.is_null() {
+        return Err("Không kết nối được tới máy chủ.".into());
+    }
+    let conn = HInternetGuard(conn_ptr);
+
+    let verb = if is_post { w!("POST") } else { w!("GET") };
+    let path_w = to_wide_null(&path_and_query);
+    let flags = if is_https {
+        WINHTTP_FLAG_SECURE
+    } else {
+        Default::default()
+    };
+    let req_ptr = unsafe {
+        WinHttpOpenRequest(
+            conn.0,
+            verb,
+            PCWSTR(path_w.as_ptr()),
+            None,
+            None,
+            std::ptr::null(),
+            flags,
+        )
+    };
+    if req_ptr.is_null() {
+        return Err("Không tạo được yêu cầu HTTP.".into());
+    }
+    let req = HInternetGuard(req_ptr);
+    let c_to = connect_timeout_ms.clamp(2_000, 30_000) as i32;
+    let r_to = receive_timeout_ms.clamp(2_000, 300_000) as i32;
+    unsafe {
+        let _ = WinHttpSetTimeouts(req.0, c_to, c_to, c_to, r_to);
+    }
+
+    if is_https {
+        let policy: u32 = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
+        unsafe {
+            let _ = WinHttpSetOption(
+                Some(req.0),
+                WINHTTP_OPTION_REDIRECT_POLICY,
+                Some(&policy.to_ne_bytes()),
+            );
+        }
+    }
+
+    let header_block: String = headers
+        .iter()
+        .map(|(k, v)| format!("{k}: {v}\r\n"))
+        .collect();
+    let headers_w = (!header_block.is_empty()).then(|| to_wide_null(&header_block));
+    let headers_slice = headers_w.as_ref().map(|h| &h[..h.len() - 1]);
+    let body_len = body_bytes.map_or(0, |b| b.len() as u32);
+    let body_ptr = body_bytes.map(|b| b.as_ptr().cast::<c_void>());
+
+    unsafe {
+        WinHttpSendRequest(req.0, headers_slice, body_ptr, body_len, body_len, 0)
+            .map_err(|e| e.to_string())?;
+        WinHttpReceiveResponse(req.0, std::ptr::null_mut()).map_err(|e| e.to_string())?;
+    }
+
+    let mut status: u32 = 0;
+    let mut status_sz: u32 = size_of::<u32>() as u32;
+    unsafe {
+        WinHttpQueryHeaders(
+            req.0,
+            WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+            None,
+            Some((&raw mut status).cast()),
+            &mut status_sz,
+            std::ptr::null_mut(),
+        )
+        .map_err(|e| e.to_string())?;
+    }
+
+    let mut out = Vec::new();
+    loop {
+        let mut avail: u32 = 0;
+        unsafe {
+            WinHttpQueryDataAvailable(req.0, &mut avail).map_err(|e| e.to_string())?;
+        }
+        if avail == 0 {
+            break;
+        }
+        let chunk_len = (avail as usize).min(64 * 1024);
+        if out.len().saturating_add(chunk_len) > max_response_bytes {
+            return Err("Phản hồi máy chủ vượt giới hạn an toàn.".into());
+        }
+        let mut buf = vec![0u8; chunk_len];
+        let mut read: u32 = 0;
+        unsafe {
+            WinHttpReadData(req.0, buf.as_mut_ptr().cast(), chunk_len as u32, &mut read)
+                .map_err(|e| e.to_string())?;
+        }
+        if read == 0 {
+            break;
+        }
+        out.extend_from_slice(&buf[..read as usize]);
+    }
+    Ok((status as u16, out))
+}
+
 pub struct WinHttpTransport;
 
 impl HttpTransport for WinHttpTransport {
     fn send(&self, request: &HttpRequest) -> Result<HttpResponse, TranslateError> {
-        validate_endpoint_url(&request.url)?;
-        let wide = to_wide_null(&request.url);
-        let mut host_buf = vec![0u16; 512];
-        let mut path_buf = vec![0u16; wide.len()];
-        let mut extra_buf = vec![0u16; wide.len()];
-        let mut parts = URL_COMPONENTS {
-            dwStructSize: size_of::<URL_COMPONENTS>() as u32,
-            lpszHostName: PWSTR(host_buf.as_mut_ptr()),
-            dwHostNameLength: host_buf.len() as u32,
-            lpszUrlPath: PWSTR(path_buf.as_mut_ptr()),
-            dwUrlPathLength: path_buf.len() as u32,
-            lpszExtraInfo: PWSTR(extra_buf.as_mut_ptr()),
-            dwExtraInfoLength: extra_buf.len() as u32,
-            ..Default::default()
-        };
-
-        unsafe {
-            WinHttpCrackUrl(&wide[..wide.len() - 1], 0, &mut parts)
-                .map_err(|e| TranslateError::InvalidUrl(e.to_string()))?;
-        }
-        let is_https = parts.nScheme.0 == INTERNET_SCHEME_HTTPS;
-        let host = wide_slice_to_string(&host_buf[..parts.dwHostNameLength as usize]);
-        let path = wide_slice_to_string(&path_buf[..parts.dwUrlPathLength as usize]);
-        let extra = wide_slice_to_string(&extra_buf[..parts.dwExtraInfoLength as usize]);
-        let mut path_and_query = String::with_capacity(path.len() + extra.len() + 1);
-        if path.is_empty() {
-            path_and_query.push('/');
-        } else {
-            path_and_query.push_str(&path);
-        }
-        path_and_query.push_str(&extra);
-
-        let session = http_session()
-            .ok_or_else(|| TranslateError::Transport("Không khởi tạo được kết nối mạng.".into()))?;
-        let host_w = to_wide_null(&host);
-        let conn_ptr = unsafe { WinHttpConnect(session, PCWSTR(host_w.as_ptr()), parts.nPort, 0) };
-        if conn_ptr.is_null() {
-            return Err(TranslateError::Transport(
-                "Không kết nối được tới máy chủ dịch.".into(),
-            ));
-        }
-        let conn = HInternetGuard(conn_ptr);
-
-        let verb = match request.method {
-            HttpMethod::Get => w!("GET"),
-            HttpMethod::Post => w!("POST"),
-        };
-        let path_w = to_wide_null(&path_and_query);
-        let flags = if is_https {
-            WINHTTP_FLAG_SECURE
-        } else {
-            Default::default()
-        };
-        let req_ptr = unsafe {
-            WinHttpOpenRequest(
-                conn.0,
-                verb,
-                PCWSTR(path_w.as_ptr()),
-                None,
-                None,
-                std::ptr::null(),
-                flags,
-            )
-        };
-        if req_ptr.is_null() {
-            return Err(TranslateError::Transport(
-                "Không tạo được yêu cầu HTTP.".into(),
-            ));
-        }
-        let req = HInternetGuard(req_ptr);
-        let timeout = request.timeout_ms.clamp(2_000, 30_000) as i32;
-        unsafe {
-            let _ = WinHttpSetTimeouts(req.0, timeout, timeout, timeout, timeout);
-        }
-
-        if is_https {
-            let policy: u32 = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
-            unsafe {
-                let _ = WinHttpSetOption(
-                    Some(req.0),
-                    WINHTTP_OPTION_REDIRECT_POLICY,
-                    Some(&policy.to_ne_bytes()),
-                );
-            }
-        }
-
-        let header_block: String = request
-            .headers
-            .iter()
-            .map(|(k, v)| format!("{k}: {v}\r\n"))
-            .collect();
-        let headers_w = (!header_block.is_empty()).then(|| to_wide_null(&header_block));
-        let headers_slice = headers_w.as_ref().map(|h| &h[..h.len() - 1]);
-        let body_bytes = request.body.as_deref().map(str::as_bytes);
-        let body_len = body_bytes.map_or(0, |b| b.len() as u32);
-        let body_ptr = body_bytes.map(|b| b.as_ptr().cast::<c_void>());
-
-        unsafe {
-            WinHttpSendRequest(req.0, headers_slice, body_ptr, body_len, body_len, 0)
-                .map_err(|e| TranslateError::Transport(e.to_string()))?;
-            WinHttpReceiveResponse(req.0, std::ptr::null_mut())
-                .map_err(|e| TranslateError::Transport(e.to_string()))?;
-        }
-
-        let mut status: u32 = 0;
-        let mut status_sz: u32 = size_of::<u32>() as u32;
-        unsafe {
-            WinHttpQueryHeaders(
-                req.0,
-                WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-                None,
-                Some((&raw mut status).cast()),
-                &mut status_sz,
-                std::ptr::null_mut(),
-            )
-            .map_err(|e| TranslateError::Transport(e.to_string()))?;
-        }
-
-        let mut out = Vec::new();
-        loop {
-            let mut avail: u32 = 0;
-            unsafe {
-                WinHttpQueryDataAvailable(req.0, &mut avail)
-                    .map_err(|e| TranslateError::Transport(e.to_string()))?;
-            }
-            if avail == 0 {
-                break;
-            }
-            let chunk_len = (avail as usize).min(64 * 1024);
-            if out.len().saturating_add(chunk_len) > MAX_RESPONSE_BYTES {
-                return Err(TranslateError::Transport(
-                    "Phản hồi máy chủ dịch vượt giới hạn an toàn.".into(),
-                ));
-            }
-            let mut buf = vec![0u8; chunk_len];
-            let mut read: u32 = 0;
-            unsafe {
-                WinHttpReadData(req.0, buf.as_mut_ptr().cast(), chunk_len as u32, &mut read)
-                    .map_err(|e| TranslateError::Transport(e.to_string()))?;
-            }
-            if read == 0 {
-                break;
-            }
-            out.extend_from_slice(&buf[..read as usize]);
-        }
-
+        let timeout = request.timeout_ms.clamp(2_000, 30_000);
+        let (status, out) = send_http_raw(
+            matches!(request.method, HttpMethod::Post),
+            &request.url,
+            &request.headers,
+            request.body.as_deref().map(str::as_bytes),
+            timeout,
+            timeout,
+            MAX_RESPONSE_BYTES,
+        )
+        .map_err(TranslateError::Transport)?;
         Ok(HttpResponse {
-            status: status as u16,
+            status,
             body: String::from_utf8_lossy(&out).into_owned(),
         })
     }

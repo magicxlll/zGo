@@ -21,6 +21,8 @@ mod hook;
 #[cfg(windows)]
 mod ocr;
 #[cfg(windows)]
+mod scanner_service;
+#[cfg(windows)]
 mod secrets;
 #[cfg(windows)]
 mod selection_icon;

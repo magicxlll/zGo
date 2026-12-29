@@ -702,6 +702,17 @@ fn handle_keyboard(n_code: i32, w_param: WPARAM, l_param: LPARAM) -> Option<LRES
         shared.post_tray(crate::state::WM_APP_PASTE_STACK_NEXT);
         return consume_key(vk);
     }
+    if matches_translate_hotkey(
+        shared.scanner_hotkey_packed.load(Ordering::Relaxed),
+        ctrl,
+        shift,
+        alt,
+        win,
+        vk,
+    ) {
+        shared.post_tray(crate::state::WM_APP_OPEN_SCANNER);
+        return consume_key(vk);
+    }
 
     // Toggle hotkey: Alt+Z (when no custom recorded toggle hotkey is active).
     if alt

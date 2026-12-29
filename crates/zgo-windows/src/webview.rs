@@ -1,7 +1,7 @@
 use std::{
     env, fs,
     panic::{AssertUnwindSafe, catch_unwind},
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{Arc, OnceLock, atomic::Ordering, mpsc},
     thread,
     time::Duration,
@@ -184,6 +184,15 @@ fn mode_spec(mode: WindowMode) -> (&'static str, f64, f64, f64, f64, bool, &'sta
             true,
             zgo_ui::CLIPBOARD_HTML,
         ),
+        WindowMode::Scanner => (
+            "zGo — Tài liệu & OCR",
+            1080.0,
+            700.0,
+            840.0,
+            540.0,
+            true,
+            zgo_ui::SCANNER_HTML,
+        ),
     }
 }
 
@@ -305,6 +314,7 @@ fn build_webview_with_dir(
     initial_html: &str,
     theme: ThemeMode,
     proxy: &EventLoopProxy<WebviewEvent>,
+    shared: &Arc<SharedApp>,
 ) -> Result<(WebContext, WebView), String> {
     let mut web_context = WebContext::new(data_dir);
     let bg_color = if resolve_is_dark(theme) {
@@ -314,6 +324,8 @@ fn build_webview_with_dir(
     };
     let ipc_proxy = proxy.clone();
     let page_proxy = proxy.clone();
+    let drop_proxy = proxy.clone();
+    let proto_scanner = Arc::clone(&shared.scanner_service);
     // Keep the child WebView2 marked visible while the parent HWND is hidden so Chromium starts
     // compositing immediately instead of stalling on a white frame after reveal.
     let webview = WebViewBuilder::new_with_web_context(&mut web_context)
@@ -323,6 +335,39 @@ fn build_webview_with_dir(
         .with_visible(true)
         .with_browser_accelerator_keys(cfg!(debug_assertions))
         .with_devtools(cfg!(debug_assertions))
+        .with_custom_protocol("zgo-local".into(), move |_id, request| {
+            let path = request.uri().path();
+            let token = path
+                .trim_start_matches('/')
+                .strip_prefix("preview/")
+                .unwrap_or("");
+            if let Some((bytes, mime)) = proto_scanner.resolve_preview_token(token) {
+                wry::http::Response::builder()
+                    .status(200)
+                    .header("Content-Type", mime)
+                    .header("Cache-Control", "no-store")
+                    .body(std::borrow::Cow::Owned(bytes))
+                    .unwrap_or_else(|_| {
+                        wry::http::Response::builder()
+                            .status(500)
+                            .body(std::borrow::Cow::Borrowed(b"" as &[u8]))
+                            .expect("static response")
+                    })
+            } else {
+                wry::http::Response::builder()
+                    .status(404)
+                    .body(std::borrow::Cow::Borrowed(b"not found" as &[u8]))
+                    .expect("static response")
+            }
+        })
+        .with_drag_drop_handler(move |ev| {
+            if let wry::DragDropEvent::Drop { paths, .. } = ev
+                && !paths.is_empty()
+            {
+                let _ = drop_proxy.send_event(WebviewEvent::FilesDropped(paths));
+            }
+            false
+        })
         .with_on_page_load_handler(move |ev, _url| {
             if matches!(ev, PageLoadEvent::Finished) {
                 let _ = page_proxy.send_event(WebviewEvent::PageLoaded);
@@ -620,6 +665,368 @@ fn handle_ipc_command(
         "open_clipboard" => {
             return IpcOutcome::SwitchMode(WindowMode::Clipboard);
         }
+        "open_scanner" => {
+            return IpcOutcome::SwitchMode(WindowMode::Scanner);
+        }
+        "send_capture_to_scanner" => {
+            let b64 = value
+                .get("data_base64")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            if let Ok(path) = crate::scanner_service::write_capture_b64_to_temp(b64) {
+                shared.send_webview_event(WebviewEvent::OpenScannerWithPaths(vec![path]));
+            }
+        }
+        "send_scanner_to_capture" => {
+            let path_s = value.get("path").and_then(|v| v.as_str()).unwrap_or("");
+            if !path_s.is_empty()
+                && let Ok(bytes) = fs::read(path_s)
+            {
+                use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
+                let data_url = format!("data:image/png;base64,{}", BASE64.encode(&bytes));
+                shared.send_webview_event(WebviewEvent::CaptureImageReady {
+                    data_url,
+                    width: 0,
+                    height: 0,
+                    auto_copied: false,
+                });
+            }
+        }
+        "scanner_status" => {
+            let payload = serde_json::json!({
+                "type": "scanner_status",
+                "data": shared.scanner_service.status_payload(),
+            });
+            push_json(webview, &payload.to_string());
+        }
+        "scanner_set_privacy_mode" => {
+            let mode = value
+                .get("mode")
+                .and_then(|v| v.as_str())
+                .unwrap_or("local_only");
+            let applied = shared.scanner_service.set_privacy_mode(mode);
+            let payload = serde_json::json!({
+                "type": "scanner_privacy",
+                "data": { "privacy_mode": applied },
+            });
+            push_json(webview, &payload.to_string());
+        }
+        "scanner_pick_files" => {
+            let hwnd = HWND(shared.settings_hwnd.load(Ordering::Acquire) as *mut _);
+            let paths = crate::scanner_service::pick_open_files_dialog(hwnd);
+            if !paths.is_empty() {
+                let s = Arc::clone(shared);
+                let _ = thread::Builder::new()
+                    .name("zgo-scan-ingest".to_string())
+                    .spawn(move || {
+                        let docs = s.scanner_service.ingest_paths(&paths);
+                        let payload = serde_json::json!({
+                            "type": "scanner_docs_added",
+                            "data": { "docs": docs },
+                        });
+                        s.send_webview_event(WebviewEvent::PushJson(payload.to_string()));
+                    });
+            }
+        }
+        "scanner_add_paths" => {
+            let paths: Vec<PathBuf> = value
+                .get("paths")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|p| p.as_str().map(PathBuf::from))
+                        .collect()
+                })
+                .unwrap_or_default();
+            if !paths.is_empty() {
+                let s = Arc::clone(shared);
+                let _ = thread::Builder::new()
+                    .name("zgo-scan-ingest".to_string())
+                    .spawn(move || {
+                        let docs = s.scanner_service.ingest_paths(&paths);
+                        let payload = serde_json::json!({
+                            "type": "scanner_docs_added",
+                            "data": { "docs": docs },
+                        });
+                        s.send_webview_event(WebviewEvent::PushJson(payload.to_string()));
+                    });
+            }
+        }
+        "scanner_page_preview" => {
+            let path = PathBuf::from(value.get("path").and_then(|v| v.as_str()).unwrap_or(""));
+            let page_index = value
+                .get("page_index")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0) as u32;
+            let s = Arc::clone(shared);
+            let _ = thread::Builder::new()
+                .name("zgo-scan-prev".to_string())
+                .spawn(move || {
+                    let msg = match s.scanner_service.get_page_preview_url(&path, page_index, 1400) {
+                        Ok(url) => serde_json::json!({
+                            "type": "scanner_page_preview",
+                            "data": { "ok": true, "path": path.to_string_lossy(), "page_index": page_index, "preview_url": url }
+                        }),
+                        Err(e) => serde_json::json!({
+                            "type": "scanner_page_preview",
+                            "data": { "ok": false, "error": e }
+                        }),
+                    };
+                    s.send_webview_event(WebviewEvent::PushJson(msg.to_string()));
+                });
+        }
+        "scanner_apply_recipe" => {
+            let path = PathBuf::from(value.get("path").and_then(|v| v.as_str()).unwrap_or(""));
+            let page_index = value
+                .get("page_index")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0) as u32;
+            let recipe: zgo_ocr::PageEditRecipe = value
+                .get("recipe")
+                .and_then(|v| serde_json::from_value(v.clone()).ok())
+                .unwrap_or_default();
+            let s = Arc::clone(shared);
+            let _ = thread::Builder::new()
+                .name("zgo-scan-recipe".to_string())
+                .spawn(move || {
+                    let msg = match s.scanner_service.apply_recipe_preview(&path, page_index, &recipe) {
+                        Ok(data) => serde_json::json!({ "type": "scanner_recipe_result", "data": data }),
+                        Err(e) => serde_json::json!({ "type": "scanner_recipe_result", "data": { "ok": false, "error": e } }),
+                    };
+                    s.send_webview_event(WebviewEvent::PushJson(msg.to_string()));
+                });
+        }
+        "scanner_auto_quad" => {
+            let path = PathBuf::from(value.get("path").and_then(|v| v.as_str()).unwrap_or(""));
+            let page_index = value
+                .get("page_index")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0) as u32;
+            let s = Arc::clone(shared);
+            let _ = thread::Builder::new()
+                .name("zgo-scan-quad".to_string())
+                .spawn(move || {
+                    let data = s
+                        .scanner_service
+                        .auto_quad(&path, page_index)
+                        .unwrap_or_else(|e| serde_json::json!({ "ok": false, "error": e }));
+                    let msg = serde_json::json!({ "type": "scanner_auto_quad", "data": data });
+                    s.send_webview_event(WebviewEvent::PushJson(msg.to_string()));
+                });
+        }
+        "scanner_auto_deskew" => {
+            let path = PathBuf::from(value.get("path").and_then(|v| v.as_str()).unwrap_or(""));
+            let page_index = value
+                .get("page_index")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0) as u32;
+            let s = Arc::clone(shared);
+            let _ = thread::Builder::new()
+                .name("zgo-scan-skew".to_string())
+                .spawn(move || {
+                    let data = s
+                        .scanner_service
+                        .auto_deskew(&path, page_index)
+                        .unwrap_or_else(|e| serde_json::json!({ "ok": false, "error": e }));
+                    let msg = serde_json::json!({ "type": "scanner_auto_deskew", "data": data });
+                    s.send_webview_event(WebviewEvent::PushJson(msg.to_string()));
+                });
+        }
+        "scanner_run_ocr" => {
+            let path = PathBuf::from(value.get("path").and_then(|v| v.as_str()).unwrap_or(""));
+            let pages: Vec<u32> = value
+                .get("pages")
+                .and_then(|v| v.as_array())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|x| x.as_u64().map(|n| n as u32))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let mode_s = value
+                .get("mode")
+                .and_then(|v| v.as_str())
+                .unwrap_or("natural")
+                .to_string();
+            let ignore: Vec<zgo_ocr::BBox> = value
+                .get("ignore_regions")
+                .and_then(|v| serde_json::from_value(v.clone()).ok())
+                .unwrap_or_default();
+            let recipe: Option<zgo_ocr::PageEditRecipe> = value
+                .get("recipe")
+                .and_then(|v| serde_json::from_value(v.clone()).ok());
+            let s = Arc::clone(shared);
+            let _ = thread::Builder::new()
+                .name("zgo-scan-ocr".to_string())
+                .spawn(move || {
+                    let msg = match s.scanner_service.run_ocr_document(
+                        &path,
+                        &pages,
+                        &mode_s,
+                        &ignore,
+                        recipe.as_ref(),
+                    ) {
+                        Ok(ir) => serde_json::json!({
+                            "type": "scanner_ocr_result",
+                            "data": { "ok": true, "doc_ir": ir, "plain_text": ir.plain_text() }
+                        }),
+                        Err(e) => serde_json::json!({
+                            "type": "scanner_ocr_result",
+                            "data": { "ok": false, "error": e }
+                        }),
+                    };
+                    s.send_webview_event(WebviewEvent::PushJson(msg.to_string()));
+                });
+        }
+        "scanner_export_document" => {
+            let format = value
+                .get("format")
+                .and_then(|v| v.as_str())
+                .unwrap_or("pdf")
+                .to_string();
+            let default_name = value
+                .get("default_name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("zgo-document");
+            let hwnd = HWND(shared.settings_hwnd.load(Ordering::Acquire) as *mut _);
+            let ext = match format.as_str() {
+                "docx" => "docx",
+                "md" | "markdown" => "md",
+                "xlsx" => "xlsx",
+                _ => "pdf",
+            };
+            let Some(out_path) = crate::scanner_service::pick_save_file_dialog(
+                hwnd,
+                &format!("{default_name}.{ext}"),
+                ext,
+            ) else {
+                return IpcOutcome::Continue;
+            };
+            let doc_ir_opt: Option<zgo_ocr::DocumentIr> = value
+                .get("doc_ir")
+                .and_then(|v| serde_json::from_value(v.clone()).ok())
+                .or_else(|| shared.scanner_service.last_ir());
+            let Some(doc_ir) = doc_ir_opt else {
+                let msg = serde_json::json!({ "type": "scanner_export_result", "data": { "ok": false, "error": "Hãy chạy nhận diện chữ trước khi xuất." } });
+                push_json(webview, &msg.to_string());
+                return IpcOutcome::Continue;
+            };
+            let s = Arc::clone(shared);
+            let _ = thread::Builder::new()
+                .name("zgo-scan-export".to_string())
+                .spawn(move || {
+                    let mut imgs = Vec::new();
+                    if matches!(format.as_str(), "pdf" | "searchable_pdf") {
+                        let sp = Path::new(&doc_ir.source_path);
+                        for p in &doc_ir.pages {
+                            let img_path = if sp.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("pdf")) {
+                                crate::scanner_service::render_pdf_page_to_file(sp, p.page_index, 1600).ok()
+                            } else {
+                                Some(sp.to_path_buf())
+                            };
+                            if let Some(ip) = img_path
+                                && let Ok(img) = zgo_ocr::image::open(&ip)
+                            {
+                                imgs.push(img);
+                            }
+                        }
+                    }
+                    let msg = match s.scanner_service.export_document(&doc_ir, &format, &out_path, &imgs) {
+                        Ok(()) => serde_json::json!({ "type": "scanner_export_result", "data": { "ok": true, "path": out_path.to_string_lossy() } }),
+                        Err(e) => serde_json::json!({ "type": "scanner_export_result", "data": { "ok": false, "error": e } }),
+                    };
+                    s.send_webview_event(WebviewEvent::PushJson(msg.to_string()));
+                });
+        }
+        "scanner_compile_schema" => {
+            let prompt = value
+                .get("prompt")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let provider = value
+                .get("provider")
+                .and_then(|v| v.as_str())
+                .unwrap_or("os_native")
+                .to_string();
+            let s = Arc::clone(shared);
+            let _ = thread::Builder::new()
+                .name("zgo-scan-schema".to_string())
+                .spawn(move || {
+                    let schema = s.scanner_service.compile_schema(&s, &prompt, &provider);
+                    let msg = serde_json::json!({ "type": "scanner_schema_ready", "data": { "ok": true, "schema": schema } });
+                    s.send_webview_event(WebviewEvent::PushJson(msg.to_string()));
+                });
+        }
+        "scanner_run_extraction" => {
+            let job_id = value
+                .get("job_id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("job_default")
+                .to_string();
+            let paths: Vec<PathBuf> = value
+                .get("paths")
+                .and_then(|v| v.as_array())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|x| x.as_str().map(PathBuf::from))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let prompt = value
+                .get("prompt")
+                .and_then(|v| v.as_str())
+                .unwrap_or("Trích xuất dữ liệu")
+                .to_string();
+            let provider = value
+                .get("provider")
+                .and_then(|v| v.as_str())
+                .unwrap_or("cloud_fast")
+                .to_string();
+            let schema_opt: Option<zgo_ocr::schema::ExtractionSchema> = value
+                .get("schema")
+                .and_then(|v| serde_json::from_value(v.clone()).ok());
+            if let Some(schema) = schema_opt {
+                let s = Arc::clone(shared);
+                let _ = thread::Builder::new()
+                    .name("zgo-scan-extract".to_string())
+                    .spawn(move || {
+                        let msg = match s.scanner_service.run_extraction_batch(&s, &job_id, &paths, &prompt, &schema, &provider) {
+                            Ok(res) => serde_json::json!({ "type": "scanner_extract_result", "data": { "ok": true, "result": res } }),
+                            Err(e) => serde_json::json!({ "type": "scanner_extract_result", "data": { "ok": false, "error": e } }),
+                        };
+                        s.send_webview_event(WebviewEvent::PushJson(msg.to_string()));
+                    });
+            }
+        }
+        "scanner_export_extract_xlsx" => {
+            let job_id = value
+                .get("job_id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("job_default")
+                .to_string();
+            let schema_opt: Option<zgo_ocr::schema::ExtractionSchema> = value
+                .get("schema")
+                .and_then(|v| serde_json::from_value(v.clone()).ok());
+            let hwnd = HWND(shared.settings_hwnd.load(Ordering::Acquire) as *mut _);
+            if let (Some(schema), Some(out_path)) = (
+                schema_opt,
+                crate::scanner_service::pick_save_file_dialog(hwnd, "zgo-tong-hop.xlsx", "xlsx"),
+            ) {
+                let msg = match shared
+                    .scanner_service
+                    .export_job_xlsx(&job_id, &schema, &out_path)
+                {
+                    Ok(()) => {
+                        serde_json::json!({ "type": "scanner_export_result", "data": { "ok": true, "path": out_path.to_string_lossy() } })
+                    }
+                    Err(e) => {
+                        serde_json::json!({ "type": "scanner_export_result", "data": { "ok": false, "error": e } })
+                    }
+                };
+                push_json(webview, &msg.to_string());
+            }
+        }
         "capture_region" => {
             crate::capture::spawn_capture_region(Arc::clone(shared));
             return IpcOutcome::CloseWindow;
@@ -700,7 +1107,11 @@ fn handle_ipc_command(
                                 .map(|c| c.source_lang.clone())
                                 .unwrap_or_else(|_| "auto".to_string());
                             if let Ok(text) = crate::capture::ocr_image_bytes(&bytes, &src_lang) {
-                                s.send_webview_event(WebviewEvent::OpenTranslateWithText(text));
+                                let msg = serde_json::json!({
+                                    "type": "capture_ocr_result",
+                                    "data": { "ok": true, "text": text },
+                                });
+                                s.send_webview_event(WebviewEvent::PushJson(msg.to_string()));
                             }
                         }
                     });
@@ -885,7 +1296,11 @@ fn handle_ipc_command(
                                 .map(|c| c.source_lang.clone())
                                 .unwrap_or_else(|_| "auto".to_string());
                             if let Ok(text) = crate::capture::ocr_image_bytes(&bytes, &src_lang) {
-                                s.send_webview_event(WebviewEvent::OpenTranslateWithText(text));
+                                let msg = serde_json::json!({
+                                    "type": "capture_ocr_result",
+                                    "data": { "ok": true, "text": text },
+                                });
+                                s.send_webview_event(WebviewEvent::PushJson(msg.to_string()));
                             }
                         }
                     });
@@ -1474,6 +1889,7 @@ fn create_settings_host(
         initial_html,
         current_theme,
         proxy,
+        shared,
     ) {
         Ok(pair) => {
             diag::log("webview initialized with primary data dir");
@@ -1491,6 +1907,7 @@ fn create_settings_host(
                 initial_html,
                 current_theme,
                 proxy,
+                shared,
             ) {
                 Ok(pair) => {
                     diag::log("webview initialized with fallback data dir");
@@ -1699,6 +2116,63 @@ pub fn run_main_loop(
                         )
                     })) {
                         host = Some(h);
+                    }
+                }
+                WebviewEvent::OpenScanner => {
+                    if let Some(ref mut h) = host {
+                        if h.mode != WindowMode::Scanner {
+                            apply_window_mode(&shared_loop, h, WindowMode::Scanner);
+                        }
+                        reveal_host(h, &shared_loop, true);
+                        let st = serde_json::json!({
+                            "type": "scanner_status",
+                            "data": shared_loop.scanner_service.status_payload(),
+                        });
+                        push_json(&h.webview, &st.to_string());
+                    } else if let Ok(Some(h)) = catch_unwind(AssertUnwindSafe(|| {
+                        create_settings_host(&shared_loop, target, &proxy_loop, WindowMode::Scanner)
+                    })) {
+                        host = Some(h);
+                    }
+                }
+                WebviewEvent::OpenScannerWithPaths(paths) => {
+                    if let Some(ref mut h) = host {
+                        if h.mode != WindowMode::Scanner {
+                            apply_window_mode(&shared_loop, h, WindowMode::Scanner);
+                        }
+                        reveal_host(h, &shared_loop, true);
+                    } else if let Ok(Some(h)) = catch_unwind(AssertUnwindSafe(|| {
+                        create_settings_host(&shared_loop, target, &proxy_loop, WindowMode::Scanner)
+                    })) {
+                        host = Some(h);
+                    }
+                    let s = Arc::clone(&shared_loop);
+                    let _ = thread::Builder::new()
+                        .name("zgo-scan-open".to_string())
+                        .spawn(move || {
+                            let docs = s.scanner_service.ingest_paths(&paths);
+                            let msg = serde_json::json!({
+                                "type": "scanner_docs_added",
+                                "data": { "docs": docs },
+                            });
+                            s.send_webview_event(WebviewEvent::PushJson(msg.to_string()));
+                        });
+                }
+                WebviewEvent::FilesDropped(paths) => {
+                    if let Some(ref h) = host
+                        && h.mode == WindowMode::Scanner
+                    {
+                        let s = Arc::clone(&shared_loop);
+                        let _ = thread::Builder::new()
+                            .name("zgo-scan-drop".to_string())
+                            .spawn(move || {
+                                let docs = s.scanner_service.ingest_paths(&paths);
+                                let msg = serde_json::json!({
+                                    "type": "scanner_docs_added",
+                                    "data": { "docs": docs },
+                                });
+                                s.send_webview_event(WebviewEvent::PushJson(msg.to_string()));
+                            });
                     }
                 }
                 WebviewEvent::CaptureImageReady {

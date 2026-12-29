@@ -138,6 +138,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         cbItem.target = self
         statusMenu.addItem(cbItem)
 
+        let scanItem = NSMenuItem(
+            title: "Tài liệu & OCR (Option+Shift+S)...",
+            action: #selector(handleOpenScanner),
+            keyEquivalent: ""
+        )
+        scanItem.target = self
+        statusMenu.addItem(scanItem)
+
         let trSelItem = NSMenuItem(
             title: "Dịch vùng chọn (Cmd+Shift+D)",
             action: #selector(handleTranslateSelection),
@@ -285,6 +293,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func handleOpenClipboard() {
         settingsController.showClipboard()
+    }
+
+    @objc private func handleOpenScanner() {
+        settingsController.showScanner()
     }
 
     @objc private func handleToggleVietnamese() {

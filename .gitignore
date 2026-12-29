@@ -29,3 +29,9 @@ Thumbs.db
 *.keychain-db
 logs/
 *.log
+
+# Graphify transient cache & viewer artifacts (keep graph.json & GRAPH_REPORT.md queryable)
+/graphify-out/.graphify_*
+/graphify-out/hook.log
+/graphify-out/graph.html
+/graphify-out/cache/
