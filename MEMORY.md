@@ -595,4 +595,4 @@ Người dùng gõ thật 407 phím với `tools/key-trace` và báo ba lỗi:
 3. **Ô lệnh không tự về tiếng Anh:** khung WPF có con trỏ nhập giờ là ô nhập chữ (tự bật tiếng Việt), rời khung thì về tiếng Anh.
 4. **CI:** sửa hai lỗi clippy `bool::then` ở `zgo-ocr`.
 - **Kiểm chứng:** `cargo fmt`, `clippy` workspace, 133 test, `cargo xwin clippy` x64, build Windows x64/arm64 và macOS: **PASS**. **Chưa gõ thử trên Windows thật.**
-- **Phát hành:** bản thường cho Windows và macOS, không có `trace`; chủ dự án yêu cầu gỡ `v0.0.25`–`v0.0.27`. Chỉ tạo lại bản ghi log khi có yêu cầu.
+- **Phát hành:** đã công khai cho Windows x64/arm64 và macOS, không có `trace` (kiểm tra bằng chuỗi nhận biết, có đối chứng `v0.0.27`); CI đạt cả ba hệ điều hành. Đã xóa bản phát hành và tag `v0.0.25`–`v0.0.27`; đã cài lên máy Mac phát triển. Chỉ tạo lại bản ghi log khi có yêu cầu.
