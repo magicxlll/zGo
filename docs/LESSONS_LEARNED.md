@@ -178,3 +178,10 @@
 
 46. **Danh sách từ tiếng Anh lẫn mục rác (`v0.0.27`):**
     - `terr` có trong cả danh sách nhúng của zGo và danh sách riêng của lõi, nên `ter` bị tự sửa lại thành `terr`. Bỏ mục trong danh sách của zGo chưa đủ, phiên gõ còn phải tự giữ dạng đã hoàn tác dấu (`is_undone_tone`).
+
+47. **Chờ cố định không thay được xác nhận từ ô nhập (`v0.0.28`) [GLOBAL:uiux]:**
+    - Chờ 28 ms sau `Ctrl+V` là đoán: AutoCAD chậm hơn thì lần dán trước đọc nội dung của lần sau (`tốốc`). Theo dõi vị trí con trỏ sau từng bước, có giới hạn thời gian, rồi mới ghi clipboard tiếp.
+    - Log chỉ ghi phím đã gửi, không chứng minh ô đã nhận đúng. Muốn kết luận "không sai chữ" phải đọc lại nội dung ô.
+
+48. **Bật tay để bù cho nhận diện thiếu sẽ rò sang ô khác (`v0.0.28`) [GLOBAL:uiux]:**
+    - Khung trợ lý không được nhận là ô nhập chữ nên người dùng tự bật tiếng Việt; khi sang ô lệnh, ngữ cảnh không đổi nên không tự về tiếng Anh. Sửa ở chỗ nhận diện, không ép ngôn ngữ theo nhịp.

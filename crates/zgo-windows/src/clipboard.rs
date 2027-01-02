@@ -11,7 +11,8 @@ use windows::Win32::{
     System::{
         DataExchange::{
             CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber,
-            IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
+            GetOpenClipboardWindow, IsClipboardFormatAvailable, OpenClipboard,
+            RegisterClipboardFormatW, SetClipboardData,
         },
         Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock},
     },
@@ -82,6 +83,11 @@ impl Drop for GlobalLockGuard {
 /// Counter that changes whenever any application writes the clipboard.
 pub fn sequence_number() -> u32 {
     unsafe { GetClipboardSequenceNumber() }
+}
+
+/// Whether some program has the clipboard open right now.
+pub fn is_open() -> bool {
+    unsafe { GetOpenClipboardWindow() }.is_ok_and(|hwnd| !hwnd.0.is_null())
 }
 
 /// Returns whether the owner (typically a password manager) asked monitors to skip this content.

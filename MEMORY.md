@@ -587,3 +587,12 @@ Người dùng gõ thật 407 phím với `tools/key-trace` và báo ba lỗi:
 4. **Gõ chữ:** `thwur`/`thwus` ra `thử`/`thứ`; `terr` giữ `ter`. **Terminal:** mặc định tiếng Anh mỗi lần chuyển vào.
 - **Kiểm chứng:** `cargo fmt`, `clippy` workspace, 130 test, `cargo xwin clippy` x64 có và không có `trace`: **PASS**. **Chưa gõ thử trên Windows thật; chưa build lại macOS.**
 - **OTA `v0.0.27`:** đã công khai, chỉ có `zgo-x64.exe` và là bản chẩn đoán (chủ dự án yêu cầu); gỡ hoặc thay bằng bản không có `trace` khi có lệnh.
+
+## 35. Bản thường thay các bản chẩn đoán (`v0.0.28`, `2027-01-02`)
+
+1. **Log `v0.0.27`:** trình sửa chữ trên bản vẽ, khung trợ lý và ô lệnh không sai chữ. Ô sửa khối ATT (`RichEdit20A`) vẫn sai khi gõ nhanh (`tốốc`) và AutoCAD báo lỗi clipboard; nhận định "không sai chữ" ở mục 34 là sai.
+2. **Ô ATT:** `zgo_core::paste_in_order` chờ con trỏ của ô xác nhận phím vừa gõ, Backspace và lần dán, rồi mới ghi clipboard lần sau; chờ clipboard được đóng trước khi gửi `Ctrl+V`.
+3. **Ô lệnh không tự về tiếng Anh:** khung WPF có con trỏ nhập giờ là ô nhập chữ (tự bật tiếng Việt), rời khung thì về tiếng Anh.
+4. **CI:** sửa hai lỗi clippy `bool::then` ở `zgo-ocr`.
+- **Kiểm chứng:** `cargo fmt`, `clippy` workspace, 133 test, `cargo xwin clippy` x64, build Windows x64/arm64 và macOS: **PASS**. **Chưa gõ thử trên Windows thật.**
+- **Phát hành:** bản thường cho Windows và macOS, không có `trace`; chủ dự án yêu cầu gỡ `v0.0.25`–`v0.0.27`. Chỉ tạo lại bản ghi log khi có yêu cầu.

@@ -96,3 +96,8 @@
 - **Bối cảnh:** Người dùng hiếm khi gõ tiếng Việt trong terminal, nhưng ngôn ngữ nhớ theo ứng dụng có thể bật lại tiếng Việt.
 - **Quyết định:** `language_on_app_switch` (`zgo-core`) luôn bắt đầu bằng tiếng Anh khi chuyển vào terminal thật; IDE giữ ngôn ngữ riêng. Ngôn ngữ trước terminal được giữ lại để ứng dụng chưa có bộ nhớ không thừa hưởng tiếng Anh. Chỉ áp dụng khi bật chuyển thông minh, hiện mới nối vào bản Windows.
 - **Kết quả:** Test lõi đạt; chưa xác nhận trên Windows thật.
+
+### Case: Acknowledged Clipboard Pastes For ANSI Edit Boxes (`v0.0.28`)
+- **Bối cảnh:** `RichEdit20A` không nhận phím Unicode nên phải dán, nhưng clipboard là tài nguyên chung và AutoCAD đọc nó trễ.
+- **Quyết định:** `PasteTarget` + `paste_in_order` trong `zgo-core` (kiểm thử được bằng ô nhập giả lập chậm); `zgo-windows` chỉ hiện thực đọc con trỏ, ghi clipboard và gửi phím. Mỗi bước có giới hạn thời gian nên ô không phản hồi cũng không treo luồng gửi.
+- **Đánh đổi:** sửa dấu trong ô ATT nhanh chậm theo AutoCAD; chữ gõ tiếp xếp hàng chờ.

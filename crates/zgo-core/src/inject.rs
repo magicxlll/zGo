@@ -51,6 +51,76 @@ pub fn cad_insert_for(control_class: &str, unicode: bool) -> CadInsert {
     }
 }
 
+/// A text box that can only be corrected through the clipboard.
+pub trait PasteTarget {
+    /// Caret position, or `None` if the box does not tell.
+    fn caret(&mut self) -> Option<usize>;
+    /// Whether the keys behind `removed` have arrived before the caret.
+    fn shows(&mut self, removed: &str) -> bool;
+    fn write_clipboard(&mut self, text: &str) -> bool;
+    fn press_backspace(&mut self, count: usize);
+    fn press_paste(&mut self);
+    /// Pauses briefly between two looks at the box.
+    fn wait(&mut self);
+    fn elapsed_ms(&mut self) -> u64;
+}
+
+/// How long the box may take for keys typed just before, for the Backspaces, and for the paste.
+const TYPED_KEYS_MS: u64 = 80;
+const BACKSPACE_MS: u64 = 150;
+const PASTE_MS: u64 = 400;
+
+fn wait_until<T: PasteTarget>(target: &mut T, limit_ms: u64, done: impl Fn(&mut T) -> bool) {
+    let end = target.elapsed_ms() + limit_ms;
+    while !done(target) && target.elapsed_ms() < end {
+        target.wait();
+    }
+}
+
+/// Corrects text by pasting, and returns only once the box has taken the paste.
+///
+/// An application reads the clipboard when it gets round to Ctrl+V, so writing the next correction
+/// before that makes it paste the wrong text (`tốốc`). Returns `false`, having pressed nothing, if
+/// the clipboard cannot be written.
+pub fn paste_in_order(
+    target: &mut impl PasteTarget,
+    backspaces: usize,
+    removed: &str,
+    text: &str,
+) -> bool {
+    wait_until(target, TYPED_KEYS_MS, |t| t.shows(removed));
+    let start = target.caret();
+    // Written before the Backspaces, so clipboard monitors are done with it by the time of Ctrl+V.
+    if !target.write_clipboard(text) {
+        return false;
+    }
+    target.press_backspace(backspaces);
+    let erased = start.map(|caret| caret.saturating_sub(backspaces));
+    wait_until(target, BACKSPACE_MS, |t| t.caret() == erased);
+    target.press_paste();
+    let pasted = erased.map(|caret| caret + text.encode_utf16().count());
+    wait_until(target, PASTE_MS, |t| t.caret() == pasted);
+    true
+}
+
+/// Whether the plain letters of `removed` stand before the caret.
+///
+/// Accented letters are skipped: an ANSI box reports them as `?` or a similar letter.
+pub fn typed_keys_arrived(text: &[u16], caret: usize, removed: &str) -> bool {
+    let Some(before) = text.get(..caret) else {
+        return false;
+    };
+    let removed: Vec<u16> = removed.encode_utf16().collect();
+    let Some(from) = before.len().checked_sub(removed.len()) else {
+        return false;
+    };
+    let lower = |unit: u16| u8::try_from(unit).map_or(unit, |b| b.to_ascii_lowercase().into());
+    before[from..]
+        .iter()
+        .zip(&removed)
+        .all(|(&shown, &typed)| typed > 0x7F || lower(shown) == lower(typed))
+}
+
 /// UTF-16 range of an edit box to replace, or `None` while `removed` is not yet on screen.
 ///
 /// Keys typed just before may still be on their way to the control. The range also covers the
@@ -120,6 +190,12 @@ pub fn is_cad_text_field(window_title: &str, control_class: &str, control_title:
     ["edit", "mtext", "attribute"]
         .iter()
         .any(|part| class.contains(part))
+}
+
+/// Whether a docked CAD panel, such as an assistant's message box, is taking text. Its controls
+/// share one window, so the caret is what tells a text box from a button.
+pub fn is_cad_panel_text_box(control_class: &str, has_caret: bool) -> bool {
+    has_caret && control_class.to_lowercase().starts_with("hwndwrapper[")
 }
 
 #[cfg(test)]
@@ -199,6 +275,122 @@ mod tests {
         assert_eq!(edit_replace_range(&text("Ê"), (1, 1), "ê"), Some((0, 1)));
         // Out-of-range selections are refused.
         assert_eq!(edit_replace_range(&text("ab"), (2, 9), "b"), None);
+    }
+
+    enum Key {
+        Type(char),
+        Backspace,
+        Paste,
+    }
+
+    /// Text box that handles each key `LAG_MS` after the previous one.
+    #[derive(Default)]
+    struct SlowBox {
+        now: u64,
+        busy_until: u64,
+        queue: std::collections::VecDeque<Key>,
+        clipboard: String,
+        text: Vec<char>,
+    }
+
+    impl SlowBox {
+        const LAG_MS: u64 = 35;
+
+        fn press(&mut self, key: Key) {
+            if self.queue.is_empty() {
+                self.busy_until = self.now + Self::LAG_MS;
+            }
+            self.queue.push_back(key);
+        }
+
+        fn run_for(&mut self, ms: u64) {
+            for _ in 0..ms {
+                self.now += 1;
+                if self.now < self.busy_until {
+                    continue;
+                }
+                match self.queue.pop_front() {
+                    Some(Key::Type(c)) => self.text.push(c),
+                    Some(Key::Backspace) => drop(self.text.pop()),
+                    Some(Key::Paste) => self.text.extend(self.clipboard.chars()),
+                    None => {}
+                }
+                self.busy_until = self.now + Self::LAG_MS;
+            }
+        }
+    }
+
+    impl PasteTarget for SlowBox {
+        fn caret(&mut self) -> Option<usize> {
+            Some(self.text.len())
+        }
+        fn shows(&mut self, removed: &str) -> bool {
+            let text: Vec<u16> = self.text.iter().map(|&c| c as u16).collect();
+            typed_keys_arrived(&text, text.len(), removed)
+        }
+        fn write_clipboard(&mut self, text: &str) -> bool {
+            self.clipboard = text.to_string();
+            true
+        }
+        fn press_backspace(&mut self, count: usize) {
+            for _ in 0..count {
+                self.press(Key::Backspace);
+            }
+        }
+        fn press_paste(&mut self) {
+            self.press(Key::Paste);
+        }
+        fn wait(&mut self) {
+            self.run_for(2);
+        }
+        fn elapsed_ms(&mut self) -> u64 {
+            self.now
+        }
+    }
+
+    #[test]
+    fn fast_corrections_do_not_paste_each_other() {
+        // `toocs` typed quickly showed `tốốc` in the block attribute editor.
+        let typed = |slow: &mut SlowBox, text: &str| {
+            text.chars().for_each(|c| slow.press(Key::Type(c)));
+        };
+        let mut naive = SlowBox::default();
+        typed(&mut naive, "to");
+        for (backspaces, text, next) in [(1, "ô", "c"), (2, "ốc", "")] {
+            naive.write_clipboard(text);
+            naive.press_backspace(backspaces);
+            naive.press_paste();
+            naive.run_for(28);
+            typed(&mut naive, next);
+        }
+        naive.run_for(2000);
+        assert_eq!(naive.text.iter().collect::<String>(), "tốốc");
+
+        let mut slow = SlowBox::default();
+        typed(&mut slow, "to");
+        assert!(paste_in_order(&mut slow, 1, "o", "ô"));
+        typed(&mut slow, "c");
+        assert!(paste_in_order(&mut slow, 2, "ôc", "ốc"));
+        slow.run_for(2000);
+        assert_eq!(slow.text.iter().collect::<String>(), "tốc");
+    }
+
+    #[test]
+    fn ansi_text_box_is_read_leniently() {
+        let text = |s: &str| s.encode_utf16().collect::<Vec<u16>>();
+        assert!(typed_keys_arrived(&text("t?c"), 3, "ốc"));
+        assert!(typed_keys_arrived(&text("DO"), 2, "do"));
+        assert!(!typed_keys_arrived(&text("t?"), 2, "ốc"));
+        assert!(!typed_keys_arrived(&text(""), 0, "o"));
+        assert!(!typed_keys_arrived(&text("ab"), 9, "b"));
+    }
+
+    #[test]
+    fn cad_panel_takes_text_only_with_a_caret() {
+        let panel = "HwndWrapper[DefaultDomain;;21cf79bd]";
+        assert!(is_cad_panel_text_box(panel, true));
+        assert!(!is_cad_panel_text_box(panel, false));
+        assert!(!is_cad_panel_text_box("Afx:00007FF6058F0000:28:0", true));
     }
 
     #[test]

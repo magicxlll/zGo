@@ -150,7 +150,9 @@ fn is_cad_text_editor_focused() -> bool {
 
     let title = get_window_text(hwnd_active);
     let class = get_window_class(hwnd_focus);
-    if zgo_core::is_cad_text_field(&title, &class, &get_window_text(hwnd_focus)) {
+    if zgo_core::is_cad_text_field(&title, &class, &get_window_text(hwnd_focus))
+        || zgo_core::is_cad_panel_text_box(&class, !info.hwndCaret.0.is_null())
+    {
         return true;
     }
     // Text edited on the drawing: the canvas has the focus, next to the text toolbar.

@@ -24,7 +24,7 @@ use windows::Win32::{
     },
 };
 
-use zgo_core::{CadInsert, ReplaceStep};
+use zgo_core::{CadInsert, PasteTarget, ReplaceStep};
 
 use crate::{
     clipboard, diag, hook,
@@ -138,6 +138,78 @@ fn replace_in_edit(hwnd: HWND, removed: &str, text: &str) -> bool {
     let wide = to_wide_null(text);
     send_message(hwnd, EM_SETSEL, from, to as isize).is_some()
         && send_message(hwnd, EM_REPLACESEL, 1, wide.as_ptr() as isize).is_some()
+}
+
+/// Ctrl+V, with a held Shift lifted for its duration.
+fn push_paste_keys(buf: &mut Vec<INPUT>) {
+    let need_release_shift = hook::is_shift_down();
+    if need_release_shift {
+        buf.push(vk_input(VK_SHIFT, KEYEVENTF_KEYUP));
+    }
+    buf.push(vk_input(VK_LCONTROL, KEYBD_EVENT_FLAGS(0)));
+    push_vk_tap(buf, VK_V_CODE, false);
+    buf.push(vk_input(VK_LCONTROL, KEYEVENTF_KEYUP));
+    if need_release_shift {
+        buf.push(vk_input(VK_SHIFT, KEYBD_EVENT_FLAGS(0)));
+    }
+}
+
+/// ANSI edit box, such as the value field of AutoCAD's attribute editor.
+struct AnsiEdit {
+    hwnd: HWND,
+    started: Instant,
+    buf: Vec<u16>,
+    delivered: bool,
+}
+
+impl PasteTarget for AnsiEdit {
+    fn caret(&mut self) -> Option<usize> {
+        send_message(self.hwnd, EM_GETSEL, 0, 0).map(|selection| (selection >> 16) & 0xFFFF)
+    }
+
+    fn shows(&mut self, removed: &str) -> bool {
+        self.buf.resize(MAX_EDIT_TEXT, 0);
+        let Some(caret) = self.caret() else {
+            return false;
+        };
+        let (size, ptr) = (self.buf.len(), self.buf.as_mut_ptr() as isize);
+        send_message(self.hwnd, WM_GETTEXT, size, ptr).is_some_and(|len| {
+            zgo_core::typed_keys_arrived(&self.buf[..len.min(size)], caret, removed)
+        })
+    }
+
+    fn write_clipboard(&mut self, text: &str) -> bool {
+        clipboard::write_unicode(text)
+            .inspect_err(|err| diag::log(&format!("cad clipboard write failed: {err}")))
+            .is_ok()
+    }
+
+    fn press_backspace(&mut self, count: usize) {
+        let mut keys = Vec::with_capacity(count * 2);
+        for _ in 0..count {
+            push_vk_tap(&mut keys, VK_BACK, false);
+        }
+        self.delivered &= flush_inputs(&keys);
+    }
+
+    fn press_paste(&mut self) {
+        // AutoCAD reports an error if another program has the clipboard open at this moment.
+        let waiting = Instant::now();
+        while clipboard::is_open() && waiting.elapsed() < Duration::from_millis(100) {
+            self.wait();
+        }
+        let mut keys = Vec::with_capacity(6);
+        push_paste_keys(&mut keys);
+        self.delivered &= flush_inputs(&keys);
+    }
+
+    fn wait(&mut self) {
+        thread::sleep(Duration::from_millis(2));
+    }
+
+    fn elapsed_ms(&mut self) -> u64 {
+        self.started.elapsed().as_millis() as u64
+    }
 }
 
 #[inline]
@@ -283,34 +355,43 @@ pub fn run_sender_loop(shared: Arc<SharedApp>, rx: Receiver<SendJob>) {
                         saved_clipboard = clipboard::read_unicode().ok();
                     }
                     clipboard_ignore_until_ms.store(now_unix_ms() + 900, Ordering::Release);
-                    match clipboard::write_unicode(&text) {
-                        Ok(()) => {
-                            // Backspaces and Ctrl+V share one batch, so they arrive in order.
-                            for _ in 0..backspaces {
-                                push_vk_tap(&mut buf, VK_BACK, false);
+                    let mut edit = control
+                        .filter(|&hwnd| control_class(hwnd).to_lowercase().contains("edit"))
+                        .map(|hwnd| AnsiEdit {
+                            hwnd,
+                            started: Instant::now(),
+                            buf: Vec::new(),
+                            delivered: true,
+                        })
+                        .filter(|edit| send_message(edit.hwnd, EM_GETSEL, 0, 0).is_some());
+                    let pasted = edit.as_mut().is_some_and(|edit| {
+                        zgo_core::paste_in_order(edit, backspaces, &removed, &text)
+                    });
+                    if pasted {
+                        delivered &= edit.is_some_and(|edit| edit.delivered);
+                        // The box may have been slow; the monitor must not record the correction.
+                        clipboard_ignore_until_ms.store(now_unix_ms() + 900, Ordering::Release);
+                    } else {
+                        match clipboard::write_unicode(&text) {
+                            Ok(()) => {
+                                // Backspaces and Ctrl+V share one batch, so they arrive in order.
+                                for _ in 0..backspaces {
+                                    push_vk_tap(&mut buf, VK_BACK, false);
+                                }
+                                push_paste_keys(&mut buf);
+                                delivered &= flush_inputs(&buf);
+                                thread::sleep(Duration::from_millis(28));
                             }
-                            let need_release_shift = hook::is_shift_down();
-                            if need_release_shift {
-                                buf.push(vk_input(VK_SHIFT, KEYEVENTF_KEYUP));
+                            Err(err) => {
+                                diag::log(&format!(
+                                    "cad clipboard write failed; falling back to unicode input: {err}"
+                                ));
+                                for _ in 0..backspaces {
+                                    push_vk_tap(&mut buf, VK_BACK, false);
+                                }
+                                push_unicode_text(&mut buf, &text);
+                                delivered &= flush_inputs(&buf);
                             }
-                            buf.push(vk_input(VK_LCONTROL, KEYBD_EVENT_FLAGS(0)));
-                            push_vk_tap(&mut buf, VK_V_CODE, false);
-                            buf.push(vk_input(VK_LCONTROL, KEYEVENTF_KEYUP));
-                            if need_release_shift {
-                                buf.push(vk_input(VK_SHIFT, KEYBD_EVENT_FLAGS(0)));
-                            }
-                            delivered &= flush_inputs(&buf);
-                            thread::sleep(Duration::from_millis(28));
-                        }
-                        Err(err) => {
-                            diag::log(&format!(
-                                "cad clipboard write failed; falling back to unicode input: {err}"
-                            ));
-                            for _ in 0..backspaces {
-                                push_vk_tap(&mut buf, VK_BACK, false);
-                            }
-                            push_unicode_text(&mut buf, &text);
-                            delivered &= flush_inputs(&buf);
                         }
                     }
                 } else if address_bar {

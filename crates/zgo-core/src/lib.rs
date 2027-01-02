@@ -38,8 +38,9 @@ pub use english_check::{
 };
 pub use error::CoreError;
 pub use inject::{
-    CAD_TEXT_TOOLBAR, CadContext, CadInsert, ReplaceStep, address_bar_steps, cad_insert_for,
-    cad_language_change, edit_replace_range, is_cad_text_field,
+    CAD_TEXT_TOOLBAR, CadContext, CadInsert, PasteTarget, ReplaceStep, address_bar_steps,
+    cad_insert_for, cad_language_change, edit_replace_range, is_cad_panel_text_box,
+    is_cad_text_field, paste_in_order, typed_keys_arrived,
 };
 pub use lexicon::{
     GhostSuggestion, HabitStore, PhraseCount, WordCount, english_dict_lookup, fold_vi,

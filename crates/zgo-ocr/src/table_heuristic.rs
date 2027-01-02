@@ -127,7 +127,7 @@ fn build_table_from_words(lines: Vec<LineIr>, reading_order: u32) -> Option<Bloc
                     cur_bbox.x + cur_bbox.w,
                     cur_text.trim().to_string(),
                     cur_bbox,
-                    (cur_conf_n > 0).then(|| cur_conf_sum / cur_conf_n as f32),
+                    (cur_conf_n > 0).then_some(cur_conf_sum / cur_conf_n as f32),
                 ));
                 cur_text.clear();
                 cur_conf_sum = 0.0;
@@ -154,7 +154,7 @@ fn build_table_from_words(lines: Vec<LineIr>, reading_order: u32) -> Option<Bloc
                 cur_bbox.x + cur_bbox.w,
                 cur_text.trim().to_string(),
                 cur_bbox,
-                (cur_conf_n > 0).then(|| cur_conf_sum / cur_conf_n as f32),
+                (cur_conf_n > 0).then_some(cur_conf_sum / cur_conf_n as f32),
             ));
         }
 
