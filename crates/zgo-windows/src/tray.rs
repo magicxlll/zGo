@@ -80,6 +80,8 @@ const IDM_OPEN_ADVANCED: usize = 1022;
 const IDM_REINSTALL_HOOK: usize = 1023;
 const IDM_CHECK_UPDATE: usize = 1024;
 const IDM_TOGGLE_AUTOSTART: usize = 1025;
+#[cfg(feature = "trace")]
+const IDM_TOGGLE_TRACE: usize = 1040;
 const IDM_QUIT: usize = 1099;
 
 static SHARED: OnceLock<Arc<SharedApp>> = OnceLock::new();
@@ -134,6 +136,15 @@ fn build_nid(hwnd: HWND, shared: &SharedApp) -> NOTIFYICONDATAW {
         format!("zGo — Tiếng Việt ({})", input_method_label(method))
     } else {
         "zGo — Tiếng Anh".to_string()
+    };
+
+    #[cfg(feature = "trace")]
+    let (hicon, tip) = if crate::trace::is_on() {
+        use windows::Win32::UI::WindowsAndMessaging::{IDI_ERROR, LoadIconW};
+        let red = unsafe { LoadIconW(None, IDI_ERROR) }.unwrap_or(hicon);
+        (red, format!("{tip} — ĐANG GHI CHẨN ĐOÁN"))
+    } else {
+        (hicon, tip)
     };
 
     let mut nid = NOTIFYICONDATAW {
@@ -313,6 +324,12 @@ fn show_context_menu(hwnd: HWND, shared: &Arc<SharedApp>) {
         IDM_TOGGLE_AUTOSTART,
         "Khởi động cùng Windows",
         check_flag(auto_enabled),
+    );
+    #[cfg(feature = "trace")]
+    append(
+        IDM_TOGGLE_TRACE,
+        "Ghi chẩn đoán gõ phím (tự tắt sau 30 phút)",
+        check_flag(crate::trace::is_on()),
     );
     sep();
     append(IDM_QUIT, "Thoát", MF_STRING);
@@ -525,6 +542,11 @@ fn handle_menu_command(hwnd: HWND, shared: &Arc<SharedApp>, id: usize) {
             if let Some(cfg) = cfg_to_save {
                 shared.save_config_async(cfg);
             }
+            shared.notify_state_changed();
+        }
+        #[cfg(feature = "trace")]
+        IDM_TOGGLE_TRACE => {
+            crate::trace::set_on(!crate::trace::is_on());
             shared.notify_state_changed();
         }
         IDM_QUIT => unsafe {

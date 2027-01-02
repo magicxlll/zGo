@@ -23,6 +23,8 @@ use windows::Win32::{
     },
 };
 
+use zgo_core::ReplaceStep;
+
 use crate::{
     clipboard, diag, hook,
     state::{SendJob, SharedApp, ZGO_INJECTED_TAG, wide_slice_to_string},
@@ -215,6 +217,7 @@ pub fn run_sender_loop(shared: Arc<SharedApp>, rx: Receiver<SendJob>) {
                 use_shift_left,
                 pace_ms,
                 use_clipboard,
+                address_bar,
             } => {
                 // With Ctrl held (Ctrl+Right, Ctrl+Shift+R) each Backspace would delete a word.
                 let held_ctrl: Vec<_> = hook::held_ctrl_keys().collect();
@@ -266,6 +269,18 @@ pub fn run_sender_loop(shared: Arc<SharedApp>, rx: Receiver<SendJob>) {
                             delivered &= flush_inputs(&buf);
                         }
                     }
+                } else if address_bar {
+                    for step in zgo_core::address_bar_steps(backspaces, &text) {
+                        match step {
+                            ReplaceStep::Type(text) => push_unicode_text(&mut buf, &text),
+                            ReplaceStep::Backspace(count) => {
+                                for _ in 0..count {
+                                    push_vk_tap(&mut buf, VK_BACK, false);
+                                }
+                            }
+                        }
+                    }
+                    delivered &= flush_inputs(&buf);
                 // Paced VK_BACK + split UTF-16 injection for CodeTerminal & BrowserOmnibox:
                 // NEVER send Shift+Left, split backspace batch from UTF-16 batch with a small sleep.
                 } else if pace_ms > 0 {
@@ -414,6 +429,7 @@ pub fn run_sender_loop(shared: Arc<SharedApp>, rx: Receiver<SendJob>) {
             }
         }
 
+        trace_event!("ev": "sent", "ok": delivered);
         if !delivered {
             // The screen no longer matches the typing buffer: start the next word from scratch.
             diag::log("SendInput rejected part of a replacement; typing state reset");

@@ -5,6 +5,10 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+[features]
+# Records keystrokes for debugging. Enable for a release only when the owner asks for it.
+trace = []
+
 [[bin]]
 name = "zgo"
 path = "src/main.rs"

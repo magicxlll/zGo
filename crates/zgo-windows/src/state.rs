@@ -16,8 +16,8 @@ use windows::{
     core::PCWSTR,
 };
 use zgo_core::{
-    AppConfig, AppProfile, FieldHints, GhostSuggestion, GrammarEngineMode, HabitStore, InputMethod,
-    InputPolicy, ThemeMode, ToggleHotkey, TypingSession, UiStyle,
+    AppConfig, AppProfile, FieldHints, FieldKind, GhostSuggestion, GrammarEngineMode, HabitStore,
+    InputMethod, InputPolicy, ThemeMode, ToggleHotkey, TypingSession, UiStyle,
 };
 use zgo_search::SearchEngine;
 use zgo_translate::{TranslateConfig, TranslateEngine};
@@ -90,6 +90,8 @@ pub enum SendJob {
         use_shift_left: bool,
         pace_ms: u32,
         use_clipboard: bool,
+        /// Browser address bar, whose inline completion would swallow the first Backspace.
+        address_bar: bool,
     },
     ReplaceCursor {
         backspaces: usize,
@@ -210,6 +212,9 @@ pub struct SharedApp {
     pub active_excluded: AtomicBool,
     pub active_use_shift_left: AtomicBool,
     pub active_profile: AtomicU8,
+    /// The focused field is a browser address bar. Keeps its last value while a new field is being
+    /// identified: treating another field as one is harmless, the reverse doubles letters.
+    pub in_address_bar: AtomicBool,
     pub terminal_pace_ms: AtomicU32,
     pub accel_backspace_enabled: AtomicBool,
     pub accel_backspace_speed: AtomicU8,
@@ -328,6 +333,7 @@ impl SharedApp {
             active_excluded: AtomicBool::new(false),
             active_use_shift_left: AtomicBool::new(false),
             active_profile: AtomicU8::new(app_profile_to_u8(AppProfile::Normal)),
+            in_address_bar: AtomicBool::new(false),
             terminal_pace_ms: AtomicU32::new(config.terminal_pace_ms),
             accel_backspace_enabled: AtomicBool::new(config.accel_backspace_enabled),
             accel_backspace_speed: AtomicU8::new(config.accel_backspace_speed),
@@ -491,6 +497,8 @@ impl SharedApp {
     /// Enqueues a synthetic input job onto the FIFO sender channel while keeping `pending_jobs`
     /// accurately balanced even when the channel is full.
     pub fn enqueue_send(&self, job: SendJob) -> bool {
+        trace_event!("ev": "enqueue", "job": format!("{job:?}"),
+            "pending": self.pending_jobs.load(Ordering::Relaxed));
         self.pending_jobs.fetch_add(1, Ordering::AcqRel);
         if self.sender_tx.try_send(job).is_ok() {
             true
@@ -608,6 +616,10 @@ impl SharedApp {
         if generation.is_none_or(|g| g == self.focus_generation.load(Ordering::Acquire)) {
             self.is_field_protected
                 .store(!policy.compose || hints.is_password, Ordering::Release);
+            self.in_address_bar
+                .store(policy.field == FieldKind::AddressBar, Ordering::Release);
+            trace_event!("ev": "field", "role": hints.role, "label": hints.label,
+                "multiline": hints.multiline, "policy": policy);
             if let Ok(mut session) = self.session.lock() {
                 session.set_policy(policy);
             }

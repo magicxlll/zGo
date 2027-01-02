@@ -149,3 +149,16 @@
     - Custom protocol `zgo-local` có URL khác nhau trên WebView2 (`http://zgo-local.localhost/preview/<token>`) và WKWebView (`zgo-local://preview/<token>`), nên host phải dựng và truyền đủ `preview_url` trong JSON thay vì hardcode `http://` trong HTML.
     - Mọi nét vẽ SVG overlay tạo bằng JS phải đọc CSS variable sống (`getComputedStyle(document.documentElement).getPropertyValue("--accent")`) và re-render khi đổi `snapshot` theme để Dark Mode tự chuyển sang `#45B59B`/`#E5B454`.
     - `clippy::not_unsafe_ptr_arg_deref` trên Rust 1.100 bắt buộc mọi `pub extern "C" fn` nhận con trỏ thô phải gắn `pub unsafe extern "C" fn` + `// SAFETY:`.
+
+38. **Thanh địa chỉ trình duyệt: gợi ý đang bôi đen nuốt mất Backspace đầu tiên (`v0.0.25`) [GLOBAL:uiux]:**
+    - Gợi ý tự điền nằm trong vùng chọn sau con trỏ, nên Backspace đầu tiên chỉ xóa gợi ý và chừa lại một chữ (`hhoà`, `pphân`). Nhánh `Shift+Left` từng viết cho trình duyệt không bao giờ chạy vì `pace_ms > 0` được xét trước.
+    - Quy tắc: trong thanh địa chỉ, gõ một ký tự đệm (`U+202F`) rồi gửi thêm một Backspace, tất cả trong cùng một `SendInput`. Khi có nhiều nhánh gửi phím, kiểm tra thứ tự điều kiện để không có nhánh chết.
+
+39. **Mọi đường `return` trong bộ bắt phím phải tôn trọng hàng đợi (`v0.0.25`):**
+    - Khi `session.try_lock()` thất bại, phím từng đi thẳng ra ứng dụng và vượt lên trước chữ đang chờ gửi. Phím bỏ qua xử lý vẫn phải xếp sau `pending_jobs`.
+
+40. **Tự chuyển ngôn ngữ theo thay đổi, không theo trạng thái (`v0.0.25`) [GLOBAL:uiux]:**
+    - Áp lại ngôn ngữ ở mỗi nhịp 180 ms làm phím tắt của người dùng vô tác dụng. Chỉ chuyển khi ngữ cảnh đổi, và ô nhập chữ đang chọn được ưu tiên hơn tên lệnh.
+
+41. **Ghi phím để chẩn đoán phải tách khỏi bản phát hành (`v0.0.25`) [GLOBAL:security]:**
+    - Mã ghi phím nằm sau cargo feature `trace`, thư mục build riêng, mặc định tắt, có dấu hiệu rõ khi đang ghi và tự tắt. Địa chỉ nhận chỉ truyền lúc build, không đưa vào kho mã công khai.

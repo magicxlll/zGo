@@ -1,5 +1,19 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+/// Records a diagnostic typing event. Compiles to nothing unless built with the `trace` feature.
+#[cfg(all(windows, feature = "trace"))]
+macro_rules! trace_event {
+    ($($body:tt)*) => {
+        if crate::trace::is_on() {
+            crate::trace::emit(serde_json::json!({ $($body)* }));
+        }
+    };
+}
+#[cfg(all(windows, not(feature = "trace")))]
+macro_rules! trace_event {
+    ($($body:tt)*) => {};
+}
+
 #[cfg(windows)]
 mod autostart;
 #[cfg(windows)]
@@ -32,6 +46,8 @@ mod sender;
 mod smart_case;
 #[cfg(windows)]
 mod state;
+#[cfg(all(windows, feature = "trace"))]
+mod trace;
 #[cfg(windows)]
 mod translate_overlay;
 #[cfg(windows)]
@@ -522,6 +538,8 @@ fn run_windows() {
     focus::set_shared(Arc::clone(&shared));
     ghost_overlay::set_shared(Arc::clone(&shared));
     selection_icon::set_shared(Arc::clone(&shared));
+    #[cfg(feature = "trace")]
+    trace::start(Arc::clone(&shared));
 
     let ghost_rx = ghost_overlay::init_channel();
     let ghost_thread = thread::Builder::new()

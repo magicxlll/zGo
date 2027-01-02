@@ -6,6 +6,7 @@ pub mod context;
 pub mod convert;
 pub mod english_check;
 pub mod error;
+pub mod inject;
 pub mod lexicon;
 pub mod session;
 pub mod smart;
@@ -36,6 +37,9 @@ pub use english_check::{
     check_english_text_with_mode,
 };
 pub use error::CoreError;
+pub use inject::{
+    CadContext, ReplaceStep, address_bar_steps, cad_language_change, is_cad_text_field,
+};
 pub use lexicon::{
     GhostSuggestion, HabitStore, PhraseCount, WordCount, english_dict_lookup, fold_vi,
     is_known_english_word, is_sensitive_text, shrink_suggestion, split_first_word,

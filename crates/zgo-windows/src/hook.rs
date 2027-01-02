@@ -380,6 +380,7 @@ fn replace_job(
         use_shift_left,
         pace_ms,
         use_clipboard,
+        address_bar: is_browser && shared.in_address_bar.load(Ordering::Relaxed),
     }
 }
 
@@ -497,6 +498,13 @@ fn handle_keyboard(n_code: i32, w_param: WPARAM, l_param: LPARAM) -> Option<LRES
     let alt = is_alt_down();
     let shift = is_shift_down();
     let win = is_win_down();
+
+    // Diagnostic build: Ctrl+Alt+F9 marks "the text just went wrong".
+    #[cfg(feature = "trace")]
+    if crate::trace::is_on() && ctrl && alt && !shift && !win && vk == 0x78 {
+        crate::trace::mark();
+        return consume_key(vk);
+    }
 
     // Configurable hotkey: rescue last word.
     if matches_translate_hotkey(
@@ -820,7 +828,16 @@ fn handle_keyboard(n_code: i32, w_param: WPARAM, l_param: LPARAM) -> Option<LRES
     // CRITICAL: never block the low-level keyboard hook. If the session mutex is contended, pass through.
     let Ok(mut session) = shared.session.try_lock() else {
         MISSED_KEY.store(true, Ordering::Relaxed);
-        return None;
+        trace_event!("ev": "missed", "vk": vk);
+        // Still queue behind replacements in flight, or this key would land before them.
+        return dispatch_action(
+            shared,
+            vk,
+            extended,
+            shift,
+            profile,
+            SessionAction::PassThrough,
+        );
     };
     if MISSED_KEY.swap(false, Ordering::Relaxed) {
         session.reset();
@@ -1017,12 +1034,57 @@ fn dispatch_action(
     }
 }
 
+/// Records a key event together with what zGo decided and believes is on screen. zGo's own injected
+/// events come back through the hook too, which shows the order the system really used.
+#[cfg(feature = "trace")]
+fn trace_key(
+    n_code: i32,
+    w_param: WPARAM,
+    l_param: LPARAM,
+    consumed: bool,
+    started: std::time::Instant,
+) {
+    if n_code < 0 || l_param.0 == 0 || !crate::trace::is_on() {
+        return;
+    }
+    let Some(shared) = SHARED.get() else {
+        return;
+    };
+    if shared.is_field_protected.load(Ordering::Relaxed) {
+        return;
+    }
+    // SAFETY: for `n_code >= 0` the system passes a valid `KBDLLHOOKSTRUCT` for this call.
+    let kbd = unsafe { &*(l_param.0 as *const KBDLLHOOKSTRUCT) };
+    let down = matches!(w_param.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
+    let own = kbd.dwExtraInfo == ZGO_INJECTED_TAG;
+    let session = (down && !own)
+        .then(|| shared.session.try_lock().ok())
+        .flatten()
+        .map(|s| (s.raw_keys().to_string(), s.displayed().to_string()));
+    trace_event!("ev": "key", "vk": kbd.vkCode, "scan": kbd.scanCode, "down": down, "own": own,
+        "flags": kbd.flags.0, "consumed": consumed, "shift": is_shift_down(),
+        "ctrl": is_ctrl_down(), "alt": is_alt_down(),
+        "vn": shared.vn_enabled.load(Ordering::Relaxed),
+        "pending": shared.pending_jobs.load(Ordering::Relaxed),
+        "session": session, "us": started.elapsed().as_micros() as u64);
+}
+
 extern "system" fn low_level_keyboard_proc(
     n_code: i32,
     w_param: WPARAM,
     l_param: LPARAM,
 ) -> LRESULT {
+    #[cfg(feature = "trace")]
+    let started = std::time::Instant::now();
     let result = std::panic::catch_unwind(|| handle_keyboard(n_code, w_param, l_param));
+    #[cfg(feature = "trace")]
+    trace_key(
+        n_code,
+        w_param,
+        l_param,
+        matches!(result, Ok(Some(_))),
+        started,
+    );
     if let Ok(Some(consumed)) = result {
         return consumed;
     }

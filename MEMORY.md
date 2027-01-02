@@ -555,3 +555,13 @@ Người dùng gõ thật 407 phím với `tools/key-trace` và báo ba lỗi:
   - `ZGO_REQUIRE_FIXED_SIGNATURE=1 ./scripts/build-macos.sh` + `codesign --verify --deep --strict -R=...`: **PASS** (`dist/macos/zGo.app` **61M**, 0 Swift warnings)
   - Round-trip C-ABI + Apple `PDFKit`: `PDFKIT_VI_OK=true` (`Cộng hòa Xã hội Chủ nghĩa Việt Nam | Tổng thanh toán: 14.418.000 đ`), `.docx` ZIP 5 entry giữ nguyên UTF-8 tiếng Việt, `.xlsx` ZIP hợp lệ (`Tong_Hop` + `Nhat_Ky_Kiem_Tra`, và `Chi_Tiet` trong `export_and_extract_tests`)
   - `python3 scripts/release_scan.py dist/macos/zGo.app dist/windows`: **PASS** (`exit=0`, `files=18`, `block=0`, `errors=0`, `warn=15`, `partial=2`)
+
+---
+
+## 32. Sửa gõ ở thanh địa chỉ & AutoCAD, bẫy log chẩn đoán (`v0.0.25`, `2027-01-02`)
+
+1. **Thanh địa chỉ trình duyệt (`hhoa`, `pphan`):** gợi ý đang bôi đen nuốt Backspace đầu tiên. `address_bar_steps` (`crates/zgo-core/src/inject.rs`) gõ ký tự đệm rồi xóa thêm một lần, gửi trong một đợt.
+2. **AutoCAD:** chỉ chuyển ngôn ngữ khi ngữ cảnh đổi (`cad_language_change`), ô nhập chữ thắng tên lệnh, nhận thêm mọi lớp ô nhập có chữ `edit`. Trình sửa chữ tại chỗ có thể vẫn chưa nhận ra: cần log `cad_focus`.
+3. **Ô chat web (mất chữ, dính từ):** **chưa có nguyên nhân xác nhận.** Đã bịt một lỗ hổng thật (phím vượt hàng đợi khi phiên gõ bận, sự kiện `missed`), cần log để kết luận.
+4. **Bẫy log:** cargo feature `trace`, `scripts/build-windows-trace.sh HOST:PORT`, `tools/trace_receiver.py`. **OTA `v0.0.25` chỉ có `zgo-x64.exe` và là bản chẩn đoán** (chủ dự án yêu cầu); khi có lệnh thì gỡ bản này hoặc phát hành bản mới không có `trace`.
+- **Kiểm chứng:** `cargo fmt`, `clippy` workspace, `cargo test --workspace`, `cargo xwin clippy` x64 có và không có `trace`: **PASS**; `release_scan.py dist/windows` `exit=0`; hai tệp phát hành không chứa chuỗi của bộ ghi. **Chưa gõ thử trên Windows thật; chưa build lại macOS.**

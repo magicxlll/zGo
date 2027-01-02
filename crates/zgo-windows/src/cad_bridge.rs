@@ -25,6 +25,8 @@ use windows::{
 };
 use zgo_core::AppProfile;
 
+use zgo_core::CadContext;
+
 use crate::{
     diag,
     state::{SharedApp, to_wide_null, u8_to_app_profile, wide_slice_to_string},
@@ -143,29 +145,36 @@ fn is_cad_text_editor_focused() -> bool {
     let hwnd_active = info.hwndActive;
     let hwnd_focus = info.hwndFocus;
 
-    let active_title = get_window_text(hwnd_active).to_ascii_lowercase();
-    if active_title.contains("enhanced attribute editor")
-        || active_title.contains("edit attributes")
-        || active_title.contains("text formatting")
-        || active_title.contains("in-place text editor")
-        || active_title.contains("multiline text")
-        || active_title.contains("edit text")
-        || active_title.contains("mleader")
-    {
-        return true;
-    }
+    let title = get_window_text(hwnd_active);
+    let class = get_window_class(hwnd_focus);
+    zgo_core::is_cad_text_field(&title, &class, &get_window_text(hwnd_focus))
+}
 
-    let focus_class = get_window_class(hwnd_focus).to_ascii_lowercase();
-    let focus_title = get_window_text(hwnd_focus).to_ascii_lowercase();
-    // Avoid mistaking the command line window ("Command" / "MDIClient") for a text editor.
-    if focus_title.contains("command") || focus_class.contains("commandline") {
-        return false;
+/// Records the focused control and its parents whenever they change.
+#[cfg(feature = "trace")]
+fn trace_focus_chain(last: &mut String) {
+    use windows::Win32::UI::WindowsAndMessaging::GetParent;
+    let mut info = GUITHREADINFO {
+        cbSize: size_of::<GUITHREADINFO>() as u32,
+        ..Default::default()
+    };
+    if !crate::trace::is_on() || unsafe { GetGUIThreadInfo(0, &mut info) }.is_err() {
+        return;
     }
-    focus_class == "edit"
-        || focus_class == "richedit20w"
-        || focus_class == "richedit50w"
-        || focus_class.contains("mtext")
-        || focus_class.contains("attribute")
+    let mut chain = Vec::new();
+    let mut hwnd = info.hwndFocus;
+    while !hwnd.0.is_null() && chain.len() < 8 {
+        chain.push([get_window_class(hwnd), get_window_text(hwnd)]);
+        hwnd = unsafe { GetParent(hwnd) }.unwrap_or_default();
+    }
+    let has_caret = !info.hwndCaret.0.is_null();
+    let signal = poll_cad_signal();
+    let now = format!("{chain:?}{has_caret}{signal:?}");
+    if *last != now {
+        *last = now;
+        trace_event!("ev": "cad_focus", "chain": chain, "caret": has_caret,
+            "active": get_window_text(info.hwndActive), "signal": format!("{signal:?}"));
+    }
 }
 
 /// Samples Registry signals (AutoZGo.lsp or compatible keys) and focused dialog controls.
@@ -187,10 +196,10 @@ pub fn poll_cad_signal() -> CadSignal {
 }
 
 /// Applies one CAD poll tick into `SharedApp` when the foreground app is a CAD application.
-pub fn apply_cad_tick(shared: &SharedApp, last_in_text_editor: &mut bool) {
+pub fn apply_cad_tick(shared: &SharedApp, last: &mut CadContext) {
     let profile = u8_to_app_profile(shared.active_profile.load(Ordering::Acquire));
     if profile != AppProfile::CadClipboard {
-        *last_in_text_editor = false;
+        *last = CadContext::default();
         // Reset back to Unicode when leaving CAD.
         if let Ok(mut session) = shared.session.try_lock()
             && !session.output_charset().eq_ignore_ascii_case("Unicode")
@@ -216,24 +225,19 @@ pub fn apply_cad_tick(shared: &SharedApp, last_in_text_editor: &mut bool) {
             session.set_output_charset(desired_charset);
             diag::log(&format!("cad charset switched to {desired_charset}"));
         }
-        if let Some(lang) = sig.lang_override {
-            let cur = shared.vn_enabled.load(Ordering::Acquire);
-            if cur != lang {
-                session.set_enabled(lang);
-                shared.vn_enabled.store(lang, Ordering::Release);
-                changed_lang = true;
-            }
-        } else if sig.in_text_editor_ui != *last_in_text_editor {
-            // Transition-based fallback when AutoZGo.lsp is not loaded:
-            // entering a text/attribute editor -> VN; returning to command line/canvas -> EN.
-            let target_lang = sig.in_text_editor_ui;
-            if shared.vn_enabled.load(Ordering::Acquire) != target_lang {
-                session.set_enabled(target_lang);
-                shared.vn_enabled.store(target_lang, Ordering::Release);
-                changed_lang = true;
-            }
+        // Only changes switch the language, so Ctrl+Shift keeps working in between.
+        let now = CadContext {
+            in_text_field: sig.in_text_editor_ui,
+            script: sig.lang_override,
+        };
+        if let Some(target) = zgo_core::cad_language_change(*last, now)
+            && shared.vn_enabled.load(Ordering::Acquire) != target
+        {
+            session.set_enabled(target);
+            shared.vn_enabled.store(target, Ordering::Release);
+            changed_lang = true;
         }
-        *last_in_text_editor = sig.in_text_editor_ui;
+        *last = now;
     }
 
     if changed_lang {
@@ -245,17 +249,21 @@ pub fn apply_cad_tick(shared: &SharedApp, last_in_text_editor: &mut bool) {
 /// a CAD application is in the foreground.
 pub fn run_cad_bridge_loop(shared: Arc<SharedApp>) {
     let mut was_in_cad = false;
-    let mut last_in_text_editor = false;
+    let mut last = CadContext::default();
+    #[cfg(feature = "trace")]
+    let mut last_chain = String::new();
     while !shared.app_quitting.load(Ordering::Acquire) {
         let profile = u8_to_app_profile(shared.active_profile.load(Ordering::Acquire));
         if profile == AppProfile::CadClipboard {
             was_in_cad = true;
-            apply_cad_tick(&shared, &mut last_in_text_editor);
+            apply_cad_tick(&shared, &mut last);
+            #[cfg(feature = "trace")]
+            trace_focus_chain(&mut last_chain);
             std::thread::sleep(std::time::Duration::from_millis(180));
         } else {
             if was_in_cad {
                 was_in_cad = false;
-                last_in_text_editor = false;
+                last = CadContext::default();
                 if let Ok(mut session) = shared.session.lock() {
                     session.set_output_charset("Unicode");
                 }
