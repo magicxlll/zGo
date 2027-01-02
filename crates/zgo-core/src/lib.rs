@@ -38,7 +38,8 @@ pub use english_check::{
 };
 pub use error::CoreError;
 pub use inject::{
-    CadContext, ReplaceStep, address_bar_steps, cad_language_change, is_cad_text_field,
+    CAD_TEXT_TOOLBAR, CadContext, CadInsert, ReplaceStep, address_bar_steps, cad_insert_for,
+    cad_language_change, edit_replace_range, is_cad_text_field,
 };
 pub use lexicon::{
     GhostSuggestion, HabitStore, PhraseCount, WordCount, english_dict_lookup, fold_vi,

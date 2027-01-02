@@ -5,12 +5,13 @@ use std::{
         mpsc::{Receiver, RecvTimeoutError},
     },
     thread,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use windows::Win32::{
-    Foundation::{LPARAM, WPARAM},
+    Foundation::{HWND, LPARAM, WPARAM},
     UI::{
+        Controls::{EM_GETSEL, EM_REPLACESEL, EM_SETSEL},
         Input::KeyboardAndMouse::{
             INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY,
             KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MAPVK_VK_TO_VSC, MapVirtualKeyW, SendInput,
@@ -18,16 +19,16 @@ use windows::Win32::{
         },
         WindowsAndMessaging::{
             GUITHREADINFO, GetClassNameW, GetGUIThreadInfo, IsWindowUnicode, SMTO_ABORTIFHUNG,
-            SendMessageTimeoutW, WM_PASTE,
+            SendMessageTimeoutW, WM_GETTEXT,
         },
     },
 };
 
-use zgo_core::ReplaceStep;
+use zgo_core::{CadInsert, ReplaceStep};
 
 use crate::{
     clipboard, diag, hook,
-    state::{SendJob, SharedApp, ZGO_INJECTED_TAG, wide_slice_to_string},
+    state::{SendJob, SharedApp, ZGO_INJECTED_TAG, to_wide_null, wide_slice_to_string},
 };
 
 const VK_V_CODE: VIRTUAL_KEY = VIRTUAL_KEY(0x56);
@@ -64,45 +65,79 @@ fn vk_input(vk: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS) -> INPUT {
     }
 }
 
-/// Synchronously pastes `CF_UNICODETEXT` via `WM_PASTE` when the focused control is a standard
-/// Unicode Win32 Edit/RichEdit box (e.g., AutoCAD's Enhanced Attribute Editor Value field).
-fn try_wm_paste_focused_edit() -> bool {
+/// Longest edit-box text that is read back; longer ones are pasted into.
+const MAX_EDIT_TEXT: usize = 8192;
+/// How long keys typed just before may take to reach the edit box.
+const EDIT_CATCH_UP: Duration = Duration::from_millis(80);
+
+fn focused_control() -> Option<HWND> {
     let mut info = GUITHREADINFO {
         cbSize: size_of::<GUITHREADINFO>() as u32,
         ..Default::default()
     };
-    if unsafe { GetGUIThreadInfo(0, &mut info) }.is_err() || info.hwndFocus.0.is_null() {
-        return false;
-    }
-    let hwnd = info.hwndFocus;
-    let mut buf = [0u16; 64];
+    // SAFETY: `info` is a valid, correctly sized out-parameter.
+    unsafe { GetGUIThreadInfo(0, &mut info) }.ok()?;
+    (!info.hwndFocus.0.is_null()).then_some(info.hwndFocus)
+}
+
+fn control_class(hwnd: HWND) -> String {
+    let mut buf = [0u16; 128];
+    // SAFETY: the buffer outlives the call; a stale handle only makes it return 0.
     let len = unsafe { GetClassNameW(hwnd, &mut buf) };
-    if len <= 0 {
-        return false;
-    }
-    let class = wide_slice_to_string(&buf[..len as usize]).to_ascii_lowercase();
-    if !matches!(class.as_str(), "edit" | "richedit20w" | "richedit50w") {
-        return false;
-    }
-    if !unsafe { IsWindowUnicode(hwnd) }.as_bool() {
-        diag::log(&format!(
-            "cad focused edit control class={class} is ANSI (non-Unicode)"
-        ));
-        return false;
-    }
+    wide_slice_to_string(&buf[..len.max(0) as usize])
+}
+
+/// Sends a message without ever hanging on a busy application.
+fn send_message(hwnd: HWND, msg: u32, w: usize, l: isize) -> Option<usize> {
     let mut result = 0usize;
-    let res = unsafe {
+    // SAFETY: callers pass pointers that stay valid for the call; the system copies the buffers of
+    // these standard edit messages between processes.
+    let done = unsafe {
         SendMessageTimeoutW(
             hwnd,
-            WM_PASTE,
-            WPARAM(0),
-            LPARAM(0),
+            msg,
+            WPARAM(w),
+            LPARAM(l),
             SMTO_ABORTIFHUNG,
             120,
             Some(&mut result),
         )
     };
-    res.0 != 0
+    (done.0 != 0).then_some(result)
+}
+
+/// Replaces `removed` before the caret of a Win32 edit box in one step, without the clipboard.
+///
+/// Messages sent to a window overtake keys still waiting in its input queue, so this first waits
+/// until the box really shows the text to be replaced. Returns `false`, having changed nothing,
+/// if it never does.
+fn replace_in_edit(hwnd: HWND, removed: &str, text: &str) -> bool {
+    // SAFETY: only queries the window; a stale handle returns false.
+    if !unsafe { IsWindowUnicode(hwnd) }.as_bool() {
+        return false;
+    }
+    let started = Instant::now();
+    let mut buf = vec![0u16; MAX_EDIT_TEXT];
+    let (from, to) = loop {
+        let Some(len) = send_message(hwnd, WM_GETTEXT, buf.len(), buf.as_mut_ptr() as isize) else {
+            return false;
+        };
+        let Some(selection) = send_message(hwnd, EM_GETSEL, 0, 0) else {
+            return false;
+        };
+        let selection = (selection & 0xFFFF, (selection >> 16) & 0xFFFF);
+        let shown = &buf[..len.min(buf.len())];
+        if let Some(range) = zgo_core::edit_replace_range(shown, selection, removed) {
+            break range;
+        }
+        if started.elapsed() > EDIT_CATCH_UP {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(2));
+    };
+    let wide = to_wide_null(text);
+    send_message(hwnd, EM_SETSEL, from, to as isize).is_some()
+        && send_message(hwnd, EM_REPLACESEL, 1, wide.as_ptr() as isize).is_some()
 }
 
 #[inline]
@@ -213,6 +248,7 @@ pub fn run_sender_loop(shared: Arc<SharedApp>, rx: Receiver<SendJob>) {
         match job {
             SendJob::Replace {
                 backspaces,
+                removed,
                 text,
                 use_shift_left,
                 pace_ms,
@@ -226,45 +262,49 @@ pub fn run_sender_loop(shared: Arc<SharedApp>, rx: Receiver<SendJob>) {
                     delivered &= flush_inputs(&buf);
                     buf.clear();
                 }
-                // AutoCAD & legacy dialogs drop non-ASCII KEYEVENTF_UNICODE into '?'.
-                // Use clipboard paste (WM_PASTE on Unicode Edit controls, Ctrl+V fallback) for
-                // non-ASCII bursts, preserving the user's prior clipboard.
-                if use_clipboard && !text.is_empty() && !text.is_ascii() {
-                    if backspaces > 0 {
-                        for _ in 0..backspaces {
-                            push_vk_tap(&mut buf, VK_BACK, false);
-                        }
-                        delivered &= flush_inputs(&buf);
-                        buf.clear();
-                        thread::sleep(Duration::from_millis(4));
-                    }
+                let non_ascii = !text.is_empty() && !text.is_ascii();
+                let control = (use_clipboard && non_ascii).then(focused_control).flatten();
+                let route = control.map(|hwnd| zgo_core::cad_insert_for(&control_class(hwnd)));
+                let known = removed.chars().count() == backspaces;
+                let replaced = route == Some(CadInsert::EditControl)
+                    && known
+                    && control.is_some_and(|hwnd| replace_in_edit(hwnd, &removed, &text));
+                if use_clipboard && non_ascii {
+                    trace_event!("ev": "cad_insert", "route": format!("{route:?}"), "direct": replaced);
+                }
+                if replaced {
+                    // Already on screen.
+                } else if use_clipboard && non_ascii && route != Some(CadInsert::Keys) {
                     if saved_clipboard.is_none() {
                         saved_clipboard = clipboard::read_unicode().ok();
                     }
                     clipboard_ignore_until_ms.store(now_unix_ms() + 900, Ordering::Release);
                     match clipboard::write_unicode(&text) {
                         Ok(()) => {
-                            if try_wm_paste_focused_edit() {
-                                thread::sleep(Duration::from_millis(6));
-                            } else {
-                                let need_release_shift = hook::is_shift_down();
-                                if need_release_shift {
-                                    buf.push(vk_input(VK_SHIFT, KEYEVENTF_KEYUP));
-                                }
-                                buf.push(vk_input(VK_LCONTROL, KEYBD_EVENT_FLAGS(0)));
-                                push_vk_tap(&mut buf, VK_V_CODE, false);
-                                buf.push(vk_input(VK_LCONTROL, KEYEVENTF_KEYUP));
-                                if need_release_shift {
-                                    buf.push(vk_input(VK_SHIFT, KEYBD_EVENT_FLAGS(0)));
-                                }
-                                delivered &= flush_inputs(&buf);
-                                thread::sleep(Duration::from_millis(28));
+                            // Backspaces and Ctrl+V share one batch, so they arrive in order.
+                            for _ in 0..backspaces {
+                                push_vk_tap(&mut buf, VK_BACK, false);
                             }
+                            let need_release_shift = hook::is_shift_down();
+                            if need_release_shift {
+                                buf.push(vk_input(VK_SHIFT, KEYEVENTF_KEYUP));
+                            }
+                            buf.push(vk_input(VK_LCONTROL, KEYBD_EVENT_FLAGS(0)));
+                            push_vk_tap(&mut buf, VK_V_CODE, false);
+                            buf.push(vk_input(VK_LCONTROL, KEYEVENTF_KEYUP));
+                            if need_release_shift {
+                                buf.push(vk_input(VK_SHIFT, KEYBD_EVENT_FLAGS(0)));
+                            }
+                            delivered &= flush_inputs(&buf);
+                            thread::sleep(Duration::from_millis(28));
                         }
                         Err(err) => {
                             diag::log(&format!(
                                 "cad clipboard write failed; falling back to unicode input: {err}"
                             ));
+                            for _ in 0..backspaces {
+                                push_vk_tap(&mut buf, VK_BACK, false);
+                            }
                             push_unicode_text(&mut buf, &text);
                             delivered &= flush_inputs(&buf);
                         }
@@ -281,7 +321,7 @@ pub fn run_sender_loop(shared: Arc<SharedApp>, rx: Receiver<SendJob>) {
                         }
                     }
                     delivered &= flush_inputs(&buf);
-                // Paced VK_BACK + split UTF-16 injection for CodeTerminal & BrowserOmnibox:
+                // Paced VK_BACK + split UTF-16 injection for CodeTerminal:
                 // NEVER send Shift+Left, split backspace batch from UTF-16 batch with a small sleep.
                 } else if pace_ms > 0 {
                     if backspaces > 0 {

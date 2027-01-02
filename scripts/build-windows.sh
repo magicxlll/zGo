@@ -30,7 +30,7 @@ else
 fi
 
 cat > "$DIST_DIR/README-TEST.txt" <<'EOF'
-zGo v0.0.25 — Hướng dẫn chạy thử (Portable)
+zGo v0.0.26 — Hướng dẫn chạy thử (Portable)
 ==========================================
 
 1. Khởi chạy

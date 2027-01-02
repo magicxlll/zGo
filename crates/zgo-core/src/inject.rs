@@ -27,6 +27,47 @@ pub fn address_bar_steps(backspaces: usize, text: &str) -> Vec<ReplaceStep> {
     steps
 }
 
+/// How corrected text reaches the focused control of a CAD window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CadInsert {
+    /// Win32 edit box: replace the text directly. Its dialog loop turns typed Vietnamese into `?`.
+    EditControl,
+    /// WPF panel: plain typed characters.
+    Keys,
+    /// Drawing canvas and anything unknown: paste.
+    Clipboard,
+}
+
+pub fn cad_insert_for(control_class: &str) -> CadInsert {
+    let class = control_class.to_ascii_lowercase();
+    if matches!(class.as_str(), "edit" | "richedit20w" | "richedit50w") {
+        CadInsert::EditControl
+    } else if class.starts_with("hwndwrapper[") {
+        CadInsert::Keys
+    } else {
+        CadInsert::Clipboard
+    }
+}
+
+/// UTF-16 range of an edit box to replace, or `None` while `removed` is not yet on screen.
+///
+/// Keys typed just before may still be on their way to the control. The range also covers the
+/// selection, which is where the control keeps an inline completion. Case is ignored because the
+/// CAD command box capitalizes what is typed.
+pub fn edit_replace_range(
+    text: &[u16],
+    selection: (usize, usize),
+    removed: &str,
+) -> Option<(usize, usize)> {
+    let (start, end) = selection;
+    let from = start.checked_sub(removed.encode_utf16().count())?;
+    if end < start || end > text.len() {
+        return None;
+    }
+    let on_screen = String::from_utf16(&text[from..start]).ok()?;
+    (on_screen.to_lowercase() == removed.to_lowercase()).then_some((from, end))
+}
+
 /// What a CAD window currently reports.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct CadContext {
@@ -44,6 +85,13 @@ pub fn cad_language_change(last: CadContext, now: CadContext) -> Option<bool> {
     (last != now).then(|| now.in_text_field || now.script.unwrap_or(false))
 }
 
+/// Command box next to the crosshair. It is an `Edit` control, but it takes commands.
+const CAD_COMMAND_BOX: &str = "cacdyninputwndcontrol";
+
+/// Title of the toolbar AutoCAD shows while text is edited on the drawing. The canvas keeps the
+/// focus meanwhile, so the toolbar is the only sign of it.
+pub const CAD_TEXT_TOOLBAR: &str = "Text Formatting";
+
 /// Whether the focused control of a CAD window is a text field rather than the command line.
 pub fn is_cad_text_field(window_title: &str, control_class: &str, control_title: &str) -> bool {
     const EDITOR_TITLES: &[&str] = &[
@@ -56,6 +104,9 @@ pub fn is_cad_text_field(window_title: &str, control_class: &str, control_title:
         "mleader",
     ];
     let window_title = window_title.to_lowercase();
+    if window_title == CAD_COMMAND_BOX {
+        return false;
+    }
     if EDITOR_TITLES.iter().any(|t| window_title.contains(t)) {
         return true;
     }
@@ -125,6 +176,43 @@ mod tests {
     }
 
     #[test]
+    fn edit_box_is_replaced_only_once_the_typed_keys_arrived() {
+        let text = |s: &str| s.encode_utf16().collect::<Vec<u16>>();
+        // `phai` + `r` showed `phaả` when the insertion overtook the Backspaces.
+        assert_eq!(
+            edit_replace_range(&text("phai"), (4, 4), "ai"),
+            Some((2, 4))
+        );
+        assert_eq!(edit_replace_range(&text("pha"), (3, 3), "ai"), None);
+        assert_eq!(edit_replace_range(&text(""), (0, 0), "ai"), None);
+        // Text after the caret stays; a selected completion goes.
+        assert_eq!(
+            edit_replace_range(&text("bie nam"), (3, 3), "e"),
+            Some((2, 3))
+        );
+        assert_eq!(
+            edit_replace_range(&text("CURVE"), (3, 5), "cur"),
+            Some((0, 5))
+        );
+        assert_eq!(edit_replace_range(&text("Ê"), (1, 1), "ê"), Some((0, 1)));
+        // Out-of-range selections are refused.
+        assert_eq!(edit_replace_range(&text("ab"), (2, 9), "b"), None);
+    }
+
+    #[test]
+    fn cad_controls_get_a_fitting_insertion() {
+        assert_eq!(cad_insert_for("Edit"), CadInsert::EditControl);
+        assert_eq!(
+            cad_insert_for("HwndWrapper[DefaultDomain;;21cf79bd]"),
+            CadInsert::Keys
+        );
+        assert_eq!(
+            cad_insert_for("Afx:00007FF6058F0000:28:0"),
+            CadInsert::Clipboard
+        );
+    }
+
+    #[test]
     fn cad_text_fields_win_over_the_script() {
         let ctx = |in_text_field, script| CadContext {
             in_text_field,
@@ -156,6 +244,8 @@ mod tests {
             "WindowsForms10.EDIT.app.0.1",
             ""
         ));
+        assert!(is_cad_text_field("Edit Attribute Definition", "Edit", ""));
+        assert!(!is_cad_text_field("CAcDynInputWndControl", "Edit", ""));
         assert!(!is_cad_text_field("AutoCAD", "Edit", "Command line"));
         assert!(!is_cad_text_field("Drawing1.dwg", "AfxFrameOrView140u", ""));
     }

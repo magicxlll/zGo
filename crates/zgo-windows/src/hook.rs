@@ -362,20 +362,20 @@ fn replace_job(
     let is_cad = profile == AppProfile::CadClipboard;
     let is_browser = profile == AppProfile::BrowserOmnibox;
     let use_clipboard = is_cad && shared.cad_auto_clipboard.load(Ordering::Relaxed);
-    let use_shift_left = if is_terminal || is_cad {
+    let use_shift_left = if is_terminal || is_cad || is_browser {
         false
     } else {
         shared.active_use_shift_left.load(Ordering::Relaxed)
     };
+    // Browsers get deletion and text in one batch: a pause lets the page draw the gap.
     let pace_ms = if is_terminal {
         shared.terminal_pace_ms.load(Ordering::Relaxed)
-    } else if is_browser {
-        1
     } else {
         0
     };
     SendJob::Replace {
         backspaces,
+        removed: String::new(),
         text,
         use_shift_left,
         pace_ms,
@@ -837,6 +837,7 @@ fn handle_keyboard(n_code: i32, w_param: WPARAM, l_param: LPARAM) -> Option<LRES
             shift,
             profile,
             SessionAction::PassThrough,
+            "",
         );
     };
     if MISSED_KEY.swap(false, Ordering::Relaxed) {
@@ -902,9 +903,14 @@ fn handle_keyboard(n_code: i32, w_param: WPARAM, l_param: LPARAM) -> Option<LRES
             return None;
         }
 
-        return dispatch_action(shared, vk, extended, shift, profile, action);
+        return dispatch_action(shared, vk, extended, shift, profile, action, "");
     }
 
+    let displayed_before = if profile == AppProfile::CadClipboard {
+        session.displayed().to_string()
+    } else {
+        String::new()
+    };
     let action = session.process_key(key);
     let learned_override = session.take_learned_vn_override();
     let line_after = if matches!(key, SessionKey::Char(_) | SessionKey::Space) {
@@ -969,7 +975,15 @@ fn handle_keyboard(n_code: i32, w_param: WPARAM, l_param: LPARAM) -> Option<LRES
         _ => hide_ghost(shared),
     }
 
-    dispatch_action(shared, vk, extended, shift, profile, final_action)
+    dispatch_action(
+        shared,
+        vk,
+        extended,
+        shift,
+        profile,
+        final_action,
+        &displayed_before,
+    )
 }
 
 fn dispatch_action(
@@ -979,6 +993,7 @@ fn dispatch_action(
     shift: bool,
     profile: AppProfile,
     action: SessionAction,
+    displayed_before: &str,
 ) -> Option<LRESULT> {
     match action {
         SessionAction::PassThrough => {
@@ -998,7 +1013,12 @@ fn dispatch_action(
         }
         SessionAction::Consume => consume_key(vk),
         SessionAction::Replace { backspaces, text } => {
-            let job = replace_job(shared, backspaces, text, profile);
+            let mut job = replace_job(shared, backspaces, text, profile);
+            if let SendJob::Replace { removed, .. } = &mut job {
+                let kept = displayed_before.chars().count().checked_sub(backspaces);
+                *removed =
+                    kept.map_or_else(String::new, |n| displayed_before.chars().skip(n).collect());
+            }
             if shared.enqueue_send(job) {
                 consume_key(vk)
             } else {

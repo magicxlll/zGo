@@ -86,3 +86,8 @@
 - **Bối cảnh:** Lỗi gõ chỉ xuất hiện trên máy Windows thật, còn việc sửa lỗi diễn ra trên máy khác. Đọc mã không đủ để kết luận về ô chat web và trình sửa chữ tại chỗ của AutoCAD.
 - **Quyết định:** Thêm cargo feature `trace` cho `zgo-windows` (`scripts/build-windows-trace.sh`): bộ bắt phím chỉ `try_send`; luồng riêng ghi JSON Lines, so chữ trước con trỏ (UI Automation) với phiên gõ; luồng khác gửi file tới `tools/trace_receiver.py` qua kết nối đi ra. Không chọn SSH vì phải mở cổng trên máy thử.
 - **Kết quả:** Mặc định bản phát hành không chứa mã ghi phím; riêng OTA `v0.0.25` (Windows x64) là bản chẩn đoán theo quyết định của chủ dự án, phải gỡ hoặc thay khi gỡ lỗi xong. Kiểm tra lint hai cấu hình đạt; chưa chạy thử trên máy Windows thật.
+
+### Case: Per-Control Text Insertion In CAD Windows (`v0.0.26`)
+- **Bối cảnh:** Log gõ thật cho thấy mọi ô trong AutoCAD dùng chung đường clipboard: ô thuộc tính sai chữ vì `WM_PASTE` vượt Backspace, khung WPF mất khoảng 70 ms mỗi lần bỏ dấu và lặp chữ.
+- **Quyết định:** `cad_insert_for` (`zgo-core`) chọn đường theo lớp điều khiển: ô `Edit`/`RichEdit` thay trực tiếp, `HwndWrapper[` dùng phím Unicode, còn lại dùng clipboard. `SendJob::Replace` mang thêm phần chữ sẽ bị xóa để luồng gửi chờ đến khi nó hiện trên màn hình (tối đa 80 ms). Việc chờ nằm ở luồng gửi, không ở bộ bắt phím.
+- **Kết quả:** Test lõi và lint Windows đạt; chưa xác nhận trên AutoCAD thật.

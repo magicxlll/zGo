@@ -86,6 +86,8 @@ pub enum WindowMode {
 pub enum SendJob {
     Replace {
         backspaces: usize,
+        /// The characters those Backspaces remove, where known.
+        removed: String,
         text: String,
         use_shift_left: bool,
         pace_ms: u32,

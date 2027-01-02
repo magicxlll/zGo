@@ -14,12 +14,15 @@ use std::{
 
 use windows::{
     Win32::{
-        Foundation::HWND,
+        Foundation::{BOOL, HWND, LPARAM},
         System::Registry::{
             HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, REG_SZ, RegCloseKey, RegOpenKeyExW,
             RegQueryValueExW,
         },
-        UI::WindowsAndMessaging::{GUITHREADINFO, GetClassNameW, GetGUIThreadInfo, GetWindowTextW},
+        UI::WindowsAndMessaging::{
+            EnumThreadWindows, GUITHREADINFO, GetClassNameW, GetGUIThreadInfo, GetWindowTextW,
+            GetWindowThreadProcessId, IsWindowVisible,
+        },
     },
     core::PCWSTR,
 };
@@ -147,7 +150,39 @@ fn is_cad_text_editor_focused() -> bool {
 
     let title = get_window_text(hwnd_active);
     let class = get_window_class(hwnd_focus);
-    zgo_core::is_cad_text_field(&title, &class, &get_window_text(hwnd_focus))
+    if zgo_core::is_cad_text_field(&title, &class, &get_window_text(hwnd_focus)) {
+        return true;
+    }
+    // Text edited on the drawing: the canvas has the focus, next to the text toolbar.
+    class.starts_with("Afx:")
+        && visible_window_titles(hwnd_active)
+            .iter()
+            .any(|t| t == zgo_core::CAD_TEXT_TOOLBAR)
+}
+
+/// Titles of the visible top-level windows of the thread that owns `hwnd`.
+fn visible_window_titles(hwnd: HWND) -> Vec<String> {
+    unsafe extern "system" fn collect(hwnd: HWND, l_param: LPARAM) -> BOOL {
+        // SAFETY: `l_param` is the vector passed below, which outlives the enumeration.
+        let titles = unsafe { &mut *(l_param.0 as *mut Vec<String>) };
+        // SAFETY: only queries the window handed over by the system.
+        if unsafe { IsWindowVisible(hwnd) }.as_bool() {
+            let title = get_window_text(hwnd);
+            if !title.is_empty() {
+                titles.push(title);
+            }
+        }
+        true.into()
+    }
+    let mut titles: Vec<String> = Vec::new();
+    // SAFETY: the callback only runs during this call, while `titles` is alive.
+    unsafe {
+        let thread = GetWindowThreadProcessId(hwnd, None);
+        if thread != 0 {
+            let _ = EnumThreadWindows(thread, Some(collect), LPARAM(&raw mut titles as isize));
+        }
+    }
+    titles
 }
 
 /// Records the focused control and its parents whenever they change.
@@ -169,10 +204,11 @@ fn trace_focus_chain(last: &mut String) {
     }
     let has_caret = !info.hwndCaret.0.is_null();
     let signal = poll_cad_signal();
-    let now = format!("{chain:?}{has_caret}{signal:?}");
+    let windows = visible_window_titles(info.hwndActive);
+    let now = format!("{chain:?}{has_caret}{signal:?}{windows:?}");
     if *last != now {
         *last = now;
-        trace_event!("ev": "cad_focus", "chain": chain, "caret": has_caret,
+        trace_event!("ev": "cad_focus", "chain": chain, "caret": has_caret, "windows": windows,
             "active": get_window_text(info.hwndActive), "signal": format!("{signal:?}"));
     }
 }

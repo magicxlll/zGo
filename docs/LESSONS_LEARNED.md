@@ -162,3 +162,13 @@
 
 41. **Ghi phím để chẩn đoán phải tách khỏi bản phát hành (`v0.0.25`) [GLOBAL:security]:**
     - Mã ghi phím nằm sau cargo feature `trace`, thư mục build riêng, mặc định tắt, có dấu hiệu rõ khi đang ghi và tự tắt. Địa chỉ nhận chỉ truyền lúc build, không đưa vào kho mã công khai.
+
+42. **Thông điệp gửi thẳng vượt lên trước phím đang chờ (`v0.0.26`) [GLOBAL:uiux]:**
+    - `WM_PASTE` qua `SendMessage` được xử lý trước các Backspace vừa gửi bằng `SendInput`, nên `phair` ra `phaả`. Hai lệnh `Ctrl+V` liên tiếp dùng chung clipboard nên lần ghi sau đè lần trước (`mô` ra `mỗỗi`).
+    - Quy tắc: không trộn hai đường gửi trong một lần thay chữ. Ô `Edit`/`RichEdit` thay trực tiếp bằng `EM_SETSEL` + `EM_REPLACESEL`, chỉ sau khi đọc thấy đúng phần chữ sắp thay; khung WPF dùng phím Unicode; chỉ vùng vẽ còn dùng clipboard, với Backspace và `Ctrl+V` chung một `SendInput`.
+
+43. **Nghỉ giữa xóa và gõ lại làm chữ chớp (`v0.0.26`) [GLOBAL:uiux]:**
+    - Trong trình duyệt, khoảng nghỉ 1 ms giữa Backspace và chữ mới kéo dài thực tế 3–7 ms, đủ để trang vẽ trạng thái đã mất chữ. Gửi cả hai trong một `SendInput`.
+
+44. **Lớp `Edit` chưa chắc là ô nhập chữ (`v0.0.26`):**
+    - Ô lệnh cạnh con trỏ của AutoCAD (`CAcDynInputWndControl`) cũng là `Edit` nhưng nhận lệnh. Khi sửa chữ trên bản vẽ, tiêu điểm vẫn ở vùng vẽ; dấu hiệu là cửa sổ "Text Formatting" đang hiện, không phải đang được chọn.

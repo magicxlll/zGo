@@ -565,3 +565,13 @@ Người dùng gõ thật 407 phím với `tools/key-trace` và báo ba lỗi:
 3. **Ô chat web (mất chữ, dính từ):** **chưa có nguyên nhân xác nhận.** Đã bịt một lỗ hổng thật (phím vượt hàng đợi khi phiên gõ bận, sự kiện `missed`), cần log để kết luận.
 4. **Bẫy log:** cargo feature `trace`, `scripts/build-windows-trace.sh HOST:PORT`, `tools/trace_receiver.py`. **OTA `v0.0.25` chỉ có `zgo-x64.exe` và là bản chẩn đoán** (chủ dự án yêu cầu); khi có lệnh thì gỡ bản này hoặc phát hành bản mới không có `trace`.
 - **Kiểm chứng:** `cargo fmt`, `clippy` workspace, `cargo test --workspace`, `cargo xwin clippy` x64 có và không có `trace`: **PASS**; `release_scan.py dist/windows` `exit=0`; hai tệp phát hành không chứa chuỗi của bộ ghi. **Chưa gõ thử trên Windows thật; chưa build lại macOS.**
+
+---
+
+## 33. Sửa theo log gõ thật: AutoCAD & chữ chớp (`v0.0.26`, `2027-01-02`)
+
+1. **Log `v0.0.25`:** ô chat web và thanh địa chỉ không có lỗi nào ở các lần đối chiếu đọc được. Lỗi nằm ở AutoCAD.
+2. **Ô thuộc tính (ATT):** thay chữ trực tiếp trong ô, bỏ `WM_PASTE`. **Khung WPF trong AutoCAD:** bỏ clipboard, dùng phím Unicode (nếu ra `?` thì phải quay lại clipboard).
+3. **Ngôn ngữ AutoCAD:** ô lệnh cạnh con trỏ không còn bật tiếng Việt; sửa chữ trên bản vẽ giữ tiếng Việt khi cửa sổ "Text Formatting" còn hiện (chưa rõ có hiện khi dùng ribbon).
+4. **Trình duyệt:** xóa và gõ lại trong một đợt để bớt chớp. Excel vốn đã gửi một đợt, **chưa có cách sửa**.
+- **Kiểm chứng:** `cargo fmt`, `clippy` workspace, `cargo test --workspace`, `cargo xwin clippy` x64 có và không có `trace`: **PASS**. **Chưa gõ thử trên Windows thật; chưa build lại macOS; chưa phát hành OTA.**
