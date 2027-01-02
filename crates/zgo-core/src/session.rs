@@ -39,14 +39,15 @@ fn is_listed_word(word: &str) -> bool {
 }
 
 /// Whether two neighbouring lowercase keys are a likely slip: two consonants (`gn`, `ht`) or two
-/// vowels (`eiu`). Mark and tone keys may come at any place already, and moving them would turn names
-/// such as `tmux` or `cron` into Vietnamese.
+/// vowels (`eiu`), or the horn key before its `u` (`thwur`). Other mark and tone keys may come at any
+/// place already, and moving them would turn names such as `tmux` or `cron` into Vietnamese.
 fn are_often_swapped(a: u8, b: u8, at_start: bool) -> bool {
     let vowel = |k: u8| b"aeiouy".contains(&k);
     let consonant = |k: u8| b"bcdghklmnpqtv".contains(&k);
     a != b
         && (vowel(a) && vowel(b)
             || consonant(a) && consonant(b)
+            || !at_start && (a, b) == (b'w', b'u')
             || at_start && (a, b) == (b'r', b't'))
 }
 
@@ -56,6 +57,20 @@ fn tone_removal_key(method: InputMethod) -> char {
         InputMethod::Telex | InputMethod::SimpleTelex | InputMethod::TelexW => 'z',
         InputMethod::Vni | InputMethod::Viqr => '0',
     }
+}
+
+/// Whether the last key of `raw` only took back the tone of the key before it (`terr` shows `ter`).
+///
+/// The engine gives `terr` back because its own English list has it. Limited to the tone keys that
+/// English hardly ever doubles; real words such as `purr` are listed and keep both letters.
+fn is_undone_tone(method: InputMethod, raw: &str, shown: &str) -> bool {
+    let mut keys = raw.bytes().rev().map(|b| b.to_ascii_lowercase());
+    let (last, before) = (keys.next(), keys.next());
+    last == before
+        && last.is_some_and(|k| b"rxj".contains(&k) && is_tone_key(method, k.into()))
+        && raw.is_ascii()
+        && shown == &raw[..raw.len() - 1]
+        && !is_listed_word(raw)
 }
 
 /// Whether `word` is built like one Vietnamese syllable, its tone possibly missing (`viêt`).
@@ -460,7 +475,7 @@ fn compose_raw_with_tone(
         }
         InputMethod::Vni => body
             .iter()
-            .all(|b| b.is_ascii_alphabetic() || matches!(*b, b'6' | b'7' | b'8' | b'9')),
+            .all(|b| b.is_ascii_alphabetic() || matches!(*b, b'6'..=b'9')),
         InputMethod::Viqr => false,
     };
     if !valid_body {
@@ -1960,6 +1975,9 @@ impl TypingSession {
             return stripped.clone();
         }
         if self.last_vn_override_applied && !shown.is_empty() {
+            return shown.to_string();
+        }
+        if is_undone_tone(self.config.input_method, raw, shown) {
             return shown.to_string();
         }
         // The tone was removed on purpose (`vieetjz`): a missing tone is not a sign of English.

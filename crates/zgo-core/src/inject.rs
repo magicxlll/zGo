@@ -32,17 +32,19 @@ pub fn address_bar_steps(backspaces: usize, text: &str) -> Vec<ReplaceStep> {
 pub enum CadInsert {
     /// Win32 edit box: replace the text directly. Its dialog loop turns typed Vietnamese into `?`.
     EditControl,
-    /// WPF panel: plain typed characters.
+    /// WPF panel or drawing canvas: plain typed characters.
     Keys,
-    /// Drawing canvas and anything unknown: paste.
+    /// ANSI controls and anything unknown: paste.
     Clipboard,
 }
 
-pub fn cad_insert_for(control_class: &str) -> CadInsert {
+/// `unicode` tells whether the control's window procedure takes UTF-16. The drawing canvas does, so
+/// typed characters arrive whole there; in an ANSI control they would turn into `?`.
+pub fn cad_insert_for(control_class: &str, unicode: bool) -> CadInsert {
     let class = control_class.to_ascii_lowercase();
     if matches!(class.as_str(), "edit" | "richedit20w" | "richedit50w") {
         CadInsert::EditControl
-    } else if class.starts_with("hwndwrapper[") {
+    } else if class.starts_with("hwndwrapper[") || (unicode && class.starts_with("afx:")) {
         CadInsert::Keys
     } else {
         CadInsert::Clipboard
@@ -201,15 +203,15 @@ mod tests {
 
     #[test]
     fn cad_controls_get_a_fitting_insertion() {
-        assert_eq!(cad_insert_for("Edit"), CadInsert::EditControl);
+        assert_eq!(cad_insert_for("Edit", true), CadInsert::EditControl);
         assert_eq!(
-            cad_insert_for("HwndWrapper[DefaultDomain;;21cf79bd]"),
+            cad_insert_for("HwndWrapper[DefaultDomain;;21cf79bd]", true),
             CadInsert::Keys
         );
-        assert_eq!(
-            cad_insert_for("Afx:00007FF6058F0000:28:0"),
-            CadInsert::Clipboard
-        );
+        let canvas = "Afx:00007FF6058F0000:28:0";
+        assert_eq!(cad_insert_for(canvas, true), CadInsert::Keys);
+        assert_eq!(cad_insert_for(canvas, false), CadInsert::Clipboard);
+        assert_eq!(cad_insert_for("RichEdit20A", false), CadInsert::Clipboard);
     }
 
     #[test]

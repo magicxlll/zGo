@@ -576,3 +576,14 @@ Người dùng gõ thật 407 phím với `tools/key-trace` và báo ba lỗi:
 4. **Trình duyệt:** xóa và gõ lại trong một đợt để bớt chớp. Excel vốn đã gửi một đợt, **chưa có cách sửa**.
 - **Kiểm chứng:** `cargo fmt`, `clippy` workspace, `cargo test --workspace`, `cargo xwin clippy` x64 có và không có `trace`: **PASS**. **Chưa gõ thử trên Windows thật; chưa build lại macOS.**
 - **OTA `v0.0.26`:** đã công khai, chỉ có `zgo-x64.exe` và là bản chẩn đoán (chủ dự án yêu cầu); gỡ hoặc thay bằng bản không có `trace` khi có lệnh.
+
+---
+
+## 34. Sửa theo log `v0.0.26` (`v0.0.27`, `2027-01-02`)
+
+1. **Log `v0.0.26`:** ô thuộc tính lớp `Edit`, khung WPF, ô lệnh và thanh địa chỉ đều đúng. Còn lỗi ở trình sửa chữ trên bản vẽ khi gõ nhanh.
+2. **Vùng vẽ AutoCAD (`Afx:`, cửa sổ Unicode):** chuyển từ clipboard sang phím Unicode. Nếu ra `?` thì phải quay lại clipboard.
+3. **Trình sửa khối ATT (`RichEdit20A`):** vẫn dùng clipboard (khoảng 76 ms, không sai chữ); lớp ANSI nên chưa có đường nhanh hơn an toàn.
+4. **Gõ chữ:** `thwur`/`thwus` ra `thử`/`thứ`; `terr` giữ `ter`. **Terminal:** mặc định tiếng Anh mỗi lần chuyển vào.
+- **Kiểm chứng:** `cargo fmt`, `clippy` workspace, 130 test, `cargo xwin clippy` x64 có và không có `trace`: **PASS**. **Chưa gõ thử trên Windows thật; chưa build lại macOS.**
+- **OTA:** chưa phát hành, chờ lệnh của chủ dự án.

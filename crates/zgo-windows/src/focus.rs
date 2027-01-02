@@ -198,6 +198,12 @@ fn query_exe_info(hwnd: HWND) -> Option<(u32, String)> {
     Some((pid, name))
 }
 
+thread_local! {
+    /// Language in use before a terminal got the focus. Only the focus thread switches apps.
+    static LANG_BEFORE_TERMINAL: std::cell::RefCell<Option<bool>> =
+        const { std::cell::RefCell::new(None) };
+}
+
 fn handle_foreground_change(hwnd: HWND) {
     let Some(shared) = SHARED.get() else {
         return;
@@ -237,9 +243,19 @@ fn handle_foreground_change(hwnd: HWND) {
                         config_to_save = Some(state.config.clone());
                     }
                 }
-                if let Some(&remembered) = state.config.app_lang_memory.get(&exe_name) {
-                    state.config.enabled = remembered;
-                    new_enabled = Some(remembered);
+                let remembered = state.config.app_lang_memory.get(&exe_name).copied();
+                let enabled = LANG_BEFORE_TERMINAL.with_borrow_mut(|before| {
+                    zgo_core::language_on_app_switch(
+                        &state.active_app.name,
+                        &exe_name,
+                        prev_enabled,
+                        remembered,
+                        before,
+                    )
+                });
+                if remembered.is_some() || enabled != prev_enabled {
+                    state.config.enabled = enabled;
+                    new_enabled = Some(enabled);
                 }
             }
 

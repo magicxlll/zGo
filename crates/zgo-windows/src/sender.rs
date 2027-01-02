@@ -264,7 +264,11 @@ pub fn run_sender_loop(shared: Arc<SharedApp>, rx: Receiver<SendJob>) {
                 }
                 let non_ascii = !text.is_empty() && !text.is_ascii();
                 let control = (use_clipboard && non_ascii).then(focused_control).flatten();
-                let route = control.map(|hwnd| zgo_core::cad_insert_for(&control_class(hwnd)));
+                let route = control.map(|hwnd| {
+                    // SAFETY: only queries the window; a stale handle returns false.
+                    let unicode = unsafe { IsWindowUnicode(hwnd) }.as_bool();
+                    zgo_core::cad_insert_for(&control_class(hwnd), unicode)
+                });
                 let known = removed.chars().count() == backspaces;
                 let replaced = route == Some(CadInsert::EditControl)
                     && known

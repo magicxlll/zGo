@@ -21,8 +21,8 @@ pub use config::{
     DEFAULT_CAD_APPS, DEFAULT_CODE_TERMINAL_APPS, DEFAULT_EXCLUDED_APPS, DEFAULT_OTA_REPO,
     DEFAULT_SHIFT_LEFT_APPS, GrammarEngineMode, InputMethod, MacroEntry, RESCUE_HOTKEY_PRESETS,
     SEARCH_HOTKEY_PRESETS, SMART_CASE_HOTKEY_PRESETS, ThemeMode, ToggleHotkey, UiStyle,
-    find_hotkey_conflicts, is_valid_hotkey_key_token, is_valid_hotkey_slug, matches_app_pattern,
-    normalize_hotkey_slug,
+    find_hotkey_conflicts, is_valid_hotkey_key_token, is_valid_hotkey_slug, language_on_app_switch,
+    matches_app_pattern, normalize_hotkey_slug,
 };
 pub use context::{
     DEFAULT_BANKING_HOSTS, FieldHints, FieldKind, InputPolicy, classify_field, is_banking_location,

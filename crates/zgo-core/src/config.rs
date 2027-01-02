@@ -622,6 +622,40 @@ impl Default for AppConfig {
     }
 }
 
+/// Terminals proper, without the IDEs of [`DEFAULT_CODE_TERMINAL_APPS`]: these take commands.
+const TERMINAL_APPS: &[&str] = &[
+    "windowsterminal.exe",
+    "wt.exe",
+    "powershell.exe",
+    "pwsh.exe",
+    "cmd.exe",
+    "alacritty.exe",
+    "wezterm-gui.exe",
+    "mintty.exe",
+];
+
+/// Whether Vietnamese is on after switching between two applications.
+///
+/// A terminal always starts in English. `before_terminal` carries the language used before it, so
+/// that an application without a remembered language does not inherit English from the terminal.
+pub fn language_on_app_switch(
+    from: &str,
+    to: &str,
+    current: bool,
+    remembered: Option<bool>,
+    before_terminal: &mut Option<bool>,
+) -> bool {
+    let is_terminal = |app: &str| TERMINAL_APPS.contains(&normalize_app_id(app).as_str());
+    if is_terminal(to) {
+        if !is_terminal(from) {
+            *before_terminal = Some(current);
+        }
+        return false;
+    }
+    let before = before_terminal.take();
+    remembered.or(before).unwrap_or(current)
+}
+
 /// Normalizes an application identifier or path to a lowercase basename.
 fn normalize_app_id(app_id: &str) -> String {
     let trimmed = app_id.trim();

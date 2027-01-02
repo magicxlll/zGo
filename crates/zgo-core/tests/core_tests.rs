@@ -1578,6 +1578,9 @@ fn swapped_neighbour_keys_are_fixed_when_the_word_ends() {
         ("tieegns ", "tiếng "),
         ("htuowng ", "thương "),
         ("nawgn.", "năng. "),
+        ("thwur ", "thử "),
+        ("thwus ", "thứ "),
+        ("nhwung ", "nhưng "),
         ("nawgn\n", "năng\n"),
         ("tooi nawgn dduwowcj ", "tôi năng được "),
     ] {
@@ -1593,7 +1596,7 @@ fn swapped_key_fix_never_touches_plain_text_or_known_words() {
     let cfg = config_with_method(InputMethod::Telex);
     for typed in [
         "tmux ", "lsof ", "cron ", "href ", "objs ", "gti ", "khogn ", "nginx ", "kubectl ",
-        "status ", "github ", "awk ", "gawk ", "kas ", "windows ", "dns ", "https ",
+        "status ", "github ", "wuhan ", "awk ", "gawk ", "kas ", "windows ", "dns ", "https ",
     ] {
         let mut session = TypingSession::new(&cfg);
         assert_eq!(type_str(&mut session, typed), typed);
@@ -1604,6 +1607,21 @@ fn swapped_key_fix_never_touches_plain_text_or_known_words() {
     };
     let mut session = TypingSession::new(&off);
     assert_eq!(type_str(&mut session, "nawgn "), "nawgn ");
+}
+
+#[test]
+fn a_tone_undone_by_its_second_key_stays_undone() {
+    let cfg = config_with_method(InputMethod::Telex);
+    for (typed, expected) in [
+        ("terr ", "ter "),
+        ("Terr ", "Ter "),
+        ("error ", "error "),
+        ("purr ", "purr "),
+        ("tarr ", "tar "),
+    ] {
+        let mut session = TypingSession::new(&cfg);
+        assert_eq!(type_str(&mut session, typed), expected, "{typed:?}");
+    }
 }
 
 #[test]
@@ -2072,4 +2090,26 @@ fn free_tone_nonsense_words_and_double_z_restore() {
         let mut session = TypingSession::new(&vni);
         assert_eq!(type_str(&mut session, typed), expected, "vni {typed:?}");
     }
+}
+
+#[test]
+fn terminals_start_in_english_without_leaking_it_to_other_apps() {
+    let mut before = None;
+    let mut switch = |from, to, current, remembered| {
+        zgo_core::language_on_app_switch(from, to, current, remembered, &mut before)
+    };
+    // A remembered Vietnamese does not win over the default.
+    assert!(!switch(
+        "chrome.exe",
+        "WindowsTerminal.exe",
+        true,
+        Some(true)
+    ));
+    assert!(!switch("windowsterminal.exe", "cmd.exe", false, None));
+    // An application never seen before goes on with what was used before the terminal.
+    assert!(switch("cmd.exe", "notepad.exe", false, None));
+    assert!(!switch("notepad.exe", "excel.exe", true, Some(false)));
+    assert!(!switch("excel.exe", "paint.exe", false, None));
+    // IDEs hold prose too, so they keep their own language.
+    assert!(switch("paint.exe", "code.exe", false, Some(true)));
 }

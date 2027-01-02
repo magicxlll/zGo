@@ -91,3 +91,8 @@
 - **Bối cảnh:** Log gõ thật cho thấy mọi ô trong AutoCAD dùng chung đường clipboard: ô thuộc tính sai chữ vì `WM_PASTE` vượt Backspace, khung WPF mất khoảng 70 ms mỗi lần bỏ dấu và lặp chữ.
 - **Quyết định:** `cad_insert_for` (`zgo-core`) chọn đường theo lớp điều khiển: ô `Edit`/`RichEdit` thay trực tiếp, `HwndWrapper[` dùng phím Unicode, còn lại dùng clipboard. `SendJob::Replace` mang thêm phần chữ sẽ bị xóa để luồng gửi chờ đến khi nó hiện trên màn hình (tối đa 80 ms). Việc chờ nằm ở luồng gửi, không ở bộ bắt phím.
 - **Kết quả:** Test lõi và lint Windows đạt; chưa xác nhận trên AutoCAD thật.
+
+### Case: Terminal Starts In English (`v0.0.27`)
+- **Bối cảnh:** Người dùng hiếm khi gõ tiếng Việt trong terminal, nhưng ngôn ngữ nhớ theo ứng dụng có thể bật lại tiếng Việt.
+- **Quyết định:** `language_on_app_switch` (`zgo-core`) luôn bắt đầu bằng tiếng Anh khi chuyển vào terminal thật; IDE giữ ngôn ngữ riêng. Ngôn ngữ trước terminal được giữ lại để ứng dụng chưa có bộ nhớ không thừa hưởng tiếng Anh. Chỉ áp dụng khi bật chuyển thông minh, hiện mới nối vào bản Windows.
+- **Kết quả:** Test lõi đạt; chưa xác nhận trên Windows thật.

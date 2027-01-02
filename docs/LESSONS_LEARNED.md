@@ -172,3 +172,9 @@
 
 44. **Lớp `Edit` chưa chắc là ô nhập chữ (`v0.0.26`):**
     - Ô lệnh cạnh con trỏ của AutoCAD (`CAcDynInputWndControl`) cũng là `Edit` nhưng nhận lệnh. Khi sửa chữ trên bản vẽ, tiêu điểm vẫn ở vùng vẽ; dấu hiệu là cửa sổ "Text Formatting" đang hiện, không phải đang được chọn.
+
+45. **Clipboard dùng chung không chịu được gõ nhanh (`v0.0.27`) [GLOBAL:uiux]:**
+    - Ứng dụng chỉ đọc clipboard khi xử lý tới `Ctrl+V`. Gõ nhanh thì lần ghi sau đè lần trước, nên trình sửa chữ trên bản vẽ AutoCAD sai khi gõ nhanh và đúng khi gõ chậm. Ưu tiên phím Unicode theo thứ tự hàng đợi nếu cửa sổ nhận UTF-16 (`IsWindowUnicode`).
+
+46. **Danh sách từ tiếng Anh lẫn mục rác (`v0.0.27`):**
+    - `terr` có trong cả danh sách nhúng của zGo và danh sách riêng của lõi, nên `ter` bị tự sửa lại thành `terr`. Bỏ mục trong danh sách của zGo chưa đủ, phiên gõ còn phải tự giữ dạng đã hoàn tác dấu (`is_undone_tone`).

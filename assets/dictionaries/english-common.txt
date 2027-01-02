@@ -78283,7 +78283,6 @@ ternaries
 ternary
 terns
 terpsichore
-terr
 terra
 terrace
 terraced
