@@ -574,4 +574,5 @@ Người dùng gõ thật 407 phím với `tools/key-trace` và báo ba lỗi:
 2. **Ô thuộc tính (ATT):** thay chữ trực tiếp trong ô, bỏ `WM_PASTE`. **Khung WPF trong AutoCAD:** bỏ clipboard, dùng phím Unicode (nếu ra `?` thì phải quay lại clipboard).
 3. **Ngôn ngữ AutoCAD:** ô lệnh cạnh con trỏ không còn bật tiếng Việt; sửa chữ trên bản vẽ giữ tiếng Việt khi cửa sổ "Text Formatting" còn hiện (chưa rõ có hiện khi dùng ribbon).
 4. **Trình duyệt:** xóa và gõ lại trong một đợt để bớt chớp. Excel vốn đã gửi một đợt, **chưa có cách sửa**.
-- **Kiểm chứng:** `cargo fmt`, `clippy` workspace, `cargo test --workspace`, `cargo xwin clippy` x64 có và không có `trace`: **PASS**. **Chưa gõ thử trên Windows thật; chưa build lại macOS; chưa phát hành OTA.**
+- **Kiểm chứng:** `cargo fmt`, `clippy` workspace, `cargo test --workspace`, `cargo xwin clippy` x64 có và không có `trace`: **PASS**. **Chưa gõ thử trên Windows thật; chưa build lại macOS.**
+- **OTA `v0.0.26`:** đã công khai, chỉ có `zgo-x64.exe` và là bản chẩn đoán (chủ dự án yêu cầu); gỡ hoặc thay bằng bản không có `trace` khi có lệnh.
