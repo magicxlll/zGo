@@ -586,4 +586,4 @@ Người dùng gõ thật 407 phím với `tools/key-trace` và báo ba lỗi:
 3. **Trình sửa khối ATT (`RichEdit20A`):** vẫn dùng clipboard (khoảng 76 ms, không sai chữ); lớp ANSI nên chưa có đường nhanh hơn an toàn.
 4. **Gõ chữ:** `thwur`/`thwus` ra `thử`/`thứ`; `terr` giữ `ter`. **Terminal:** mặc định tiếng Anh mỗi lần chuyển vào.
 - **Kiểm chứng:** `cargo fmt`, `clippy` workspace, 130 test, `cargo xwin clippy` x64 có và không có `trace`: **PASS**. **Chưa gõ thử trên Windows thật; chưa build lại macOS.**
-- **OTA:** chưa phát hành, chờ lệnh của chủ dự án.
+- **OTA `v0.0.27`:** đã công khai, chỉ có `zgo-x64.exe` và là bản chẩn đoán (chủ dự án yêu cầu); gỡ hoặc thay bằng bản không có `trace` khi có lệnh.
